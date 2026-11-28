@@ -3946,7 +3946,7 @@ test("Ayar market snapshot rejects overflowing derived order-book metrics",async
     const value=String(url);
     if(value.includes("Instrument/GetInstrumentSearch")) return new Response(JSON.stringify({instrumentSearch:[{lVal18AFC:"عیار",insCode:code}]}),{status:200});
     if(value.includes("ClosingPrice/GetClosingPriceInfo")) return new Response(JSON.stringify({closingPriceInfo:{insCode:code,dEven:deven,hEven:heven,pDrCotVal:105000,pClosing:104500,instrumentState:{cEtaval:"A"}}}),{status:200});
-    if(value.includes("Fund/GetETFByInsCode")) return new Response(JSON.stringify({etf:{insCode:code,deven,hEven,pRedTran:100000,pSubTran:100500}}),{status:200});
+    if(value.includes("Fund/GetETFByInsCode")) return new Response(JSON.stringify({etf:{insCode:code,deven,hEven:heven,pRedTran:100000,pSubTran:100500}}),{status:200});
     if(value.includes("BestLimits")) return new Response(JSON.stringify({bestLimits:[{pd:100000,qd:1e308,po:100100,qo:1e308}]}),{status:200});
     if(value.includes("Trade/GetTrade")) return new Response(JSON.stringify({trade:[]}),{status:200});
     throw new Error("Unexpected TSETMC URL "+value);
