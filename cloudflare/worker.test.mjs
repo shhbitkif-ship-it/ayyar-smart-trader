@@ -2141,6 +2141,16 @@ test("paper trading simulation returns a trade journal and virtual equity withou
  assert.ok(body.final_equity>0);
  assert.ok(body.trades.length>0,JSON.stringify(body));
  assert.ok(body.trades.every(t=>Number.isFinite(t.net_pnl)&&t.exit_reason));
+ for(const trade of body.trades){
+  const entryIndex=body.equity_curve.findIndex(point=>point.timestamp===trade.entry_time);
+  assert.ok(entryIndex>0,"entry must occur on a later candle than its signal");
+  const signalPoint=body.equity_curve[entryIndex-1];
+  const priorClosed=body.trades.filter(closed=>Date.parse(closed.exit_time)<=Date.parse(signalPoint.timestamp))
+   .sort((a,b)=>Date.parse(a.exit_time)-Date.parse(b.exit_time));
+  const realizedBeforeEntry=priorClosed.length?priorClosed[priorClosed.length-1].equity_after:body.starting_capital;
+  assert.equal(signalPoint.equity,realizedBeforeEntry,
+   "a position must not affect equity before its next-candle-open entry");
+ }
 });
 
 test("paper simulation charges commission once per side and applies spread separately",async()=>{
