@@ -3926,10 +3926,11 @@ test("Ayar quality endpoint evaluates explicit liquidity limits without issuing 
     const response=await isolatedWorker.fetch(new Request("https://unit.test/v1/market/ayar/quality"),env);
     const body=await response.json();
     assert.equal(body.status,"EVALUATED");
-    assert.equal(body.liquidity_status,"PASS");
-    assert.equal(body.trade_readiness,"LIQUIDITY_CHECKS_PASSED_NOT_A_SIGNAL");
+    assert.equal(body.liquidity_status,"FAIL");
+    assert.equal(body.trade_readiness,"BLOCKED");
     assert.equal(body.premium_state,"PREMIUM");
     assert.equal(body.execution_enabled,false);
-    assert.deepEqual(body.failed_checks,[]);
+    assert.deepEqual(body.failed_checks,["daily_traded_value_ok"]);
+    assert.ok(body.reasons.includes("PROVIDER_TURNOVER_FIELD_SEMANTICS_UNVERIFIED"));
   } finally {globalThis.fetch=originalFetch;}
 });
