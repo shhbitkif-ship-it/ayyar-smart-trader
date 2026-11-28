@@ -172,9 +172,15 @@ def test_signal_endpoint_requires_server_verified_multi_source_consensus(monkeyp
     assert response.status_code == 200
     assert called["value"] is True
     body = response.json()
+    assert body["action"] == "NO_TRADE"
+    assert body["status"] == "NO_SETUP"
     assert body["analysis"]["market_data_quality"] == "CONVERGED"
     assert body["analysis"]["market_data_sources"] == 3
     assert body["analysis"]["signal_blocked_by_data_quality"] is False
+    assert body["analysis"]["candle_data_origin"] == "CLIENT_REQUEST_UNVERIFIED"
+    assert body["analysis"]["signal_blocked_by_candle_provenance"] is True
+    assert body["analysis"]["setup_detected"] is False
+    assert body["analysis"]["signal_key"] is None
 
 
 def test_signal_endpoint_blocks_unknown_instrument_reference(monkeypatch):
