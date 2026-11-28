@@ -1873,8 +1873,8 @@ async function fetchAyarMarketSnapshot(insCode,now=Date.now()) {
       trade_tape_sample_count:validTrades.length,
       trade_tape_sample_volume:tradedVolume,
       trade_tape_sample_value_rial:tradedValue,
-      provider_reported_daily_traded_volume:Number.isFinite(Number(quote.qTotTran5J))?Number(quote.qTotTran5J):null,
-      provider_reported_daily_traded_value_rial:Number.isFinite(Number(quote.qTotCap))?Number(quote.qTotCap):null,
+      provider_reported_qTotTran5J:Number.isFinite(Number(quote.qTotTran5J))?Number(quote.qTotTran5J):null,
+      provider_reported_qTotCap:Number.isFinite(Number(quote.qTotCap))?Number(quote.qTotCap):null,
       execution_enabled:false,
       note:"TSETMC is an undocumented public data surface. This is a market-data diagnostic, not broker execution or an investment signal."
     };
@@ -1907,7 +1907,8 @@ function evaluateAyarMarketQuality(market,env={}) {
     premium_discount_pct:premium,trade_readiness:"BLOCKED",
     required_configuration:missing,
     measures:{spread_bps:market.order_book_spread_bps,
-      daily_traded_value_rial:market.provider_reported_daily_traded_value_rial,
+      daily_traded_value_rial:null,
+      unverified_qTotCap:market.provider_reported_qTotCap,
       bid_depth_rial:market.order_book_bid_depth_rial,
       ask_depth_rial:market.order_book_ask_depth_rial},
     reasons:["LIQUIDITY_THRESHOLDS_NOT_CONFIGURED"],
@@ -1917,13 +1918,13 @@ function evaluateAyarMarketQuality(market,env={}) {
   const limits=Object.fromEntries(Object.entries(config).map(([k,v])=>[k,Number(v)]));
   const measures={
     spread_bps:Number(market.order_book_spread_bps),
-    daily_traded_value_rial:Number(market.provider_reported_daily_traded_value_rial),
+    daily_traded_value_rial:null,
     bid_depth_rial:Number(market.order_book_bid_depth_rial),
     ask_depth_rial:Number(market.order_book_ask_depth_rial)
   };
   const checks={
     spread_ok:Number.isFinite(measures.spread_bps)&&measures.spread_bps<=limits.max_spread_bps,
-    daily_traded_value_ok:Number.isFinite(measures.daily_traded_value_rial)&&measures.daily_traded_value_rial>=limits.min_daily_traded_value_rial,
+    daily_traded_value_ok:false,
     bid_depth_ok:Number.isFinite(measures.bid_depth_rial)&&measures.bid_depth_rial>=limits.min_bid_depth_rial,
     ask_depth_ok:Number.isFinite(measures.ask_depth_rial)&&measures.ask_depth_rial>=limits.min_ask_depth_rial
   };
@@ -1933,7 +1934,7 @@ function evaluateAyarMarketQuality(market,env={}) {
     premium_state:premiumState,premium_discount_pct:premium,
     trade_readiness:failed.length?"BLOCKED":"LIQUIDITY_CHECKS_PASSED_NOT_A_SIGNAL",
     measures,limits,checks,failed_checks:failed,
-    reasons:failed.length?["LIQUIDITY_THRESHOLDS_NOT_MET"]:[],
+    reasons:failed.length?["LIQUIDITY_THRESHOLDS_NOT_MET","PROVIDER_TURNOVER_FIELD_SEMANTICS_UNVERIFIED"]:[],
     note:"Premium/discount is measured against redemption NAV only. Passing liquidity checks does not create a BUY/SELL signal.",
     execution_enabled:false
   };
