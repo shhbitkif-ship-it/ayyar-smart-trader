@@ -85,7 +85,7 @@ export function simulatePaperTrading(payload) {
     }
     // A signal on candle i enters at candle i+1 open. Do not mark the
     // newly-created position against candle i's close: that price predates entry.
-    const positionHasEntered=position&&Date.parse(position.entry_time)<=c.timestamp;
+    const positionHasEntered=position&&Date.parse(position.entry_time)<=Date.parse(c.timestamp);
     const mark=positionHasEntered?equity+(c.close*(1-executionCostRate)-position.entry_price)*position.quantity*contract-position.entry_fee-
       c.close*(1-executionCostRate)*position.quantity*contract*fee/10000:equity;
     if(!Number.isFinite(mark)) throw new Error("Paper equity exceeded numeric limits");
