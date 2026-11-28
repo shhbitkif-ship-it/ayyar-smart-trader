@@ -288,14 +288,13 @@ def test_server_verified_candle_client_accepts_only_authenticated_consensus_payl
             return self
         async def __aexit__(self, *_args):
             return False
-        async def get(self, url, *, params, headers):
-            assert url == "https://worker.example/v1/internal/market/candles"
-            assert params == {"symbol": "xau", "interval": "15m"}
+        async def get(self, url, *, headers):
+            assert url == "https://worker.example/v1/internal/market/candles?symbol=xau&interval=15m"
             assert headers["Authorization"] == "Bearer " + "a" * 64
             return FakeResponse()
 
     monkeypatch.setattr(verified_module.httpx, "AsyncClient", FakeClient)
-    result = client_result = None
+    result = None
     import asyncio
     result = asyncio.run(verified_module.fetch_server_verified_candles("XAUUSD", "15m"))
     assert result["status"] == "LIVE"
