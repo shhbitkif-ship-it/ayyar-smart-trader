@@ -162,8 +162,10 @@ def test_signal_endpoint_requires_server_verified_multi_source_consensus(monkeyp
         from app.schemas import SignalResponse
         from datetime import datetime, timezone
         return SignalResponse(
-            symbol=payload.symbol, action="NO_TRADE", status="NO_SETUP",
-            reason="Test evaluator", evaluated_at=datetime.now(timezone.utc), analysis={},
+            symbol=payload.symbol, action="WAIT", status="VALID",
+            reason="Test evaluator found a directional setup",
+            evaluated_at=datetime.now(timezone.utc),
+            analysis={"setup_direction": "LONG", "setup_detected": True, "signal_key": "test-fingerprint"},
         )
 
     monkeypatch.setattr("app.main.market_snapshot", snapshot)
