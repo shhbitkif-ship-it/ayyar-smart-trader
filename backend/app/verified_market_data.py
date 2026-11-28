@@ -43,6 +43,8 @@ async def fetch_server_verified_candles(symbol: str, timeframe: str) -> dict:
             return {"status": "UNAVAILABLE", "reason": f"SERVER_OHLC_HTTP_{response.status_code}",
                     "candles": [], "metadata": {"provenance_verified": False}}
         body = response.json()
+        if not isinstance(body, dict):
+            raise ValueError("Worker response must be a JSON object")
         metadata = {
             "origin": body.get("origin"),
             "provider": body.get("provider"),
@@ -54,8 +56,7 @@ async def fetch_server_verified_candles(symbol: str, timeframe: str) -> dict:
             "provenance_verified": body.get("provenance_verified") is True,
         }
         if (
-            not isinstance(body, dict)
-            or body.get("status") != "LIVE"
+            body.get("status") != "LIVE"
             or body.get("analysis_ready") is not True
             or body.get("origin") != "SERVER_PROVIDER_CONSENSUS"
             or body.get("provenance_verified") is not True
