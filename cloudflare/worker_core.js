@@ -1852,11 +1852,16 @@ async function fetchAyarMarketSnapshot(insCode,now=Date.now()) {
        top.ask_price<top.bid_price)
       throw new Error("TSETMC order book is empty or invalid");
     const spreadBps=((top.ask_price-top.bid_price)/((top.ask_price+top.bid_price)/2))*10000;
+    const bidDepth=levels.reduce((sum,level)=>sum+level.bid_price*level.bid_volume,0);
+    const askDepth=levels.reduce((sum,level)=>sum+level.ask_price*level.ask_volume,0);
     const validTrades=trades.filter(trade=>Number.isFinite(Number(trade?.pTran))&&
       Number(trade.pTran)>0&&Number.isFinite(Number(trade?.qTitTran))&&Number(trade.qTitTran)>0);
     const tradedVolume=validTrades.reduce((sum,trade)=>sum+Number(trade.qTitTran),0);
     const tradedValue=validTrades.reduce((sum,trade)=>sum+Number(trade.pTran)*Number(trade.qTitTran),0);
     const premium=(last/redemptionNav-1)*100;
+    if(![spreadBps,bidDepth,askDepth,tradedVolume,tradedValue,premium].every(Number.isFinite)||
+       spreadBps<0)
+      throw new Error("TSETMC order book or trade-tape derived metrics are outside safe numeric bounds");
     return {
       status:"LIVE",symbol:"AYAR",source:"TSETMC",ins_code:String(insCode),
       currency_unit:"RIAL",price:last,closing_price:close,
@@ -1868,8 +1873,8 @@ async function fetchAyarMarketSnapshot(insCode,now=Date.now()) {
       best_ask:{price:top.ask_price,volume:top.ask_volume},
       order_book_levels:levels.length,
       order_book_spread_bps:Number(spreadBps.toFixed(2)),
-      order_book_bid_depth_rial:levels.reduce((sum,level)=>sum+level.bid_price*level.bid_volume,0),
-      order_book_ask_depth_rial:levels.reduce((sum,level)=>sum+level.ask_price*level.ask_volume,0),
+      order_book_bid_depth_rial:bidDepth,
+      order_book_ask_depth_rial:askDepth,
       trade_tape_sample_count:validTrades.length,
       trade_tape_sample_volume:tradedVolume,
       trade_tape_sample_value_rial:tradedValue,
