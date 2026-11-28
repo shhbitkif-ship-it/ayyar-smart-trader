@@ -100,7 +100,10 @@ def evaluate(request: EvaluateRequest, now: datetime | None = None) -> SignalRes
         return SignalResponse(**base,action="NO_TRADE",status="STALE",reason="Confirmation candle timestamps are out of order; input history must be strictly chronological.")
     confirm_time=confirm[-1].timestamp
     confirm_time=confirm_time.astimezone(timezone.utc)
-    if confirm_time>now+timedelta(seconds=30) or confirm_time>latest_time+timedelta(seconds=30) or now-confirm_time>timedelta(minutes=max_age*2):
+    confirmation_max_age = (
+        TIMEFRAME_AGE["1d"] if request.timeframe == "1h" else max_age * 2
+    )
+    if confirm_time>now+timedelta(seconds=30) or confirm_time>latest_time+timedelta(seconds=30) or now-confirm_time>timedelta(minutes=confirmation_max_age):
         return SignalResponse(**base,action="NO_TRADE",status="STALE",reason="Higher-timeframe confirmation data is stale or future-dated.")
     cc=[c.close for c in confirm]; cf,cs=ema(cc,20),ema(cc,50)
     if not cf or not cs: return SignalResponse(**base,action="NO_TRADE",status="INSUFFICIENT_DATA",reason="At least 50 confirmation candles are required.")
