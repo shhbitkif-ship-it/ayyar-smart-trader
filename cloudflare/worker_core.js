@@ -1630,6 +1630,19 @@ function classifyXauWeekendSession(nowMs=Date.now()) {
   };
 }
 
+function bearerTokenMatches(request, expected) {
+  const authorization=request.headers.get("authorization")||"";
+  const prefix="Bearer ";
+  if(typeof expected!=="string"||expected.length<32||expected.length>256||
+     !authorization.startsWith(prefix)) return false;
+  const supplied=authorization.slice(prefix.length);
+  const length=Math.max(supplied.length,expected.length);
+  let difference=supplied.length^expected.length;
+  for(let i=0;i<length;i++)
+    difference|=(supplied.charCodeAt(i)||0)^(expected.charCodeAt(i)||0);
+  return difference===0;
+}
+
 function json(data, status=200) {
   return new Response(JSON.stringify(data), {status,headers:{
     "content-type":"application/json; charset=utf-8","cache-control":"no-store",
@@ -2350,6 +2363,36 @@ export default {
       try { const market=await fetchGoldCandles(symbol,interval); return json({...classifyMarketRegime(market.candles),symbol,interval,provider:market.provider,last_candle_at:market.last_candle_at,execution_enabled:false}); }
       catch(e) { return json({status:"UNAVAILABLE",tradeable:false,symbol,interval,reason:String(e?.message||"Market regime unavailable"),execution_enabled:false},502); }
     }
+    if(url.pathname==="/v1/internal/market/candles"&&request.method==="GET") {
+      if(!bearerTokenMatches(request,env?.BACKEND_CANDLES_TOKEN))
+        return json({status:"UNAUTHORIZED",error:"Valid backend bearer token required",
+          execution_enabled:false},401);
+      const symbol=url.searchParams.get("symbol")||"xau";
+      const interval=url.searchParams.get("interval")||"60m";
+      if(symbol!=="xau"||!["15m","60m","1d"].includes(interval))
+        return json({status:"INVALID_REQUEST",error:"Only xau with 15m, 60m, or 1d is supported",
+          execution_enabled:false},400);
+      try {
+        const market=await fetchGoldCandlesWithConsensus(symbol,interval);
+        if(market.status!=="LIVE"||market.analysis_ready!==true||
+           market.source_quality!=="CONVERGED"||market.source_consensus?.status!=="CONVERGED"||
+           market.data_quality?.status!=="CLEAN"||!Array.isArray(market.candles)||market.candles.length<60)
+          return json({status:"UNCONFIRMED",symbol,interval,candles:[],
+            source_quality:market.source_quality??"UNKNOWN",
+            source_consensus:market.source_consensus??null,
+            data_quality:market.data_quality??null,
+            analysis_ready:false,execution_enabled:false,
+            note:"Server-side candles are withheld unless both OHLC providers pass freshness, continuity, alignment, and consensus checks."},409);
+        return json({...market,origin:"SERVER_PROVIDER_CONSENSUS",
+          provenance_verified:true,execution_enabled:false});
+      } catch(error) {
+        return json({status:"UNAVAILABLE",symbol,interval,candles:[],
+          error:String(error?.message||"Verified OHLC unavailable"),
+          provider_failures:error?.provider_failures??[],
+          analysis_ready:false,execution_enabled:false},502);
+      }
+    }
+
     if(url.pathname==="/v1/market/candles"&&request.method==="GET") {
       const symbol=url.searchParams.get("symbol")||"xau";
       const interval=url.searchParams.get("interval")||"60m";
