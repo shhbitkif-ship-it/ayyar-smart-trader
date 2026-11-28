@@ -114,7 +114,21 @@ async def evaluate_signal(payload: EvaluateRequest):
                 "execution_enabled": False,
             },
         )
+    # The reference quote is server-verified, but OHLC candles and
+    # confirmation_candles are submitted by the caller. They have no
+    # authenticated provider provenance, so they may be used for diagnostics
+    # only and must never produce a directional setup.
     result = evaluate(payload)
+    result.action = "NO_TRADE"
+    result.status = "NO_SETUP"
+    result.reason = (
+        "Signal blocked: OHLC and higher-timeframe candles were supplied by "
+        "the client and their provider origin cannot be independently verified."
+    )
+    result.entry = None
+    result.stop_loss = None
+    result.take_profit_1 = None
+    result.risk_reward = None
     result.analysis = {
         **result.analysis,
         "market_data_quality": source_quality,
@@ -122,6 +136,11 @@ async def evaluate_signal(payload: EvaluateRequest):
         "market_data_spread_pct": spread_pct,
         "market_data_status": quote.get("status"),
         "signal_blocked_by_data_quality": False,
+        "candle_data_origin": "CLIENT_REQUEST_UNVERIFIED",
+        "signal_blocked_by_candle_provenance": True,
+        "setup_direction": "NONE",
+        "setup_detected": False,
+        "signal_key": None,
         "execution_enabled": False,
     }
     return result
