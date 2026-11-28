@@ -146,7 +146,20 @@ def test_signal_endpoint_blocks_unavailable_or_single_source_market_data(monkeyp
     assert body["analysis"]["market_data_quality"] == "SINGLE_SOURCE"
 
 
-def test_signal_endpoint_requires_server_verified_multi_source_consensus(monkeypatch):
+def _server_verified_candles(count=80):
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone.utc)
+    rows = []
+    for index in range(count):
+        price = 4000 + index * 0.1
+        rows.append({
+            "timestamp": now - timedelta(minutes=15 * (count - index)),
+            "open": price, "high": price + 1, "low": price - 1, "close": price,
+        })
+    return rows
+
+
+def test_signal_endpoint_uses_only_server_verified_multi_source_candles(monkeypatch):
     async def snapshot():
         return {
             "status": "LIVE",
@@ -156,11 +169,20 @@ def test_signal_endpoint_requires_server_verified_multi_source_consensus(monkeyp
             }],
         }
 
+    async def verified(symbol, timeframe):
+        assert symbol == "XAUUSD"
+        assert timeframe == "15m"
+        return {"status": "LIVE", "reason": None, "candles": _server_verified_candles(),
+                "metadata": {"provenance_verified": True, "source_quality": "CONVERGED"}}
+
     called = {"value": False}
     def fake_evaluate(payload):
         called["value"] = True
         from app.schemas import SignalResponse
         from datetime import datetime, timezone
+        assert len(payload.candles) == 80
+        assert payload.candles[-1].close > 4000
+        assert payload.confirmation_candles == []
         return SignalResponse(
             symbol=payload.symbol, action="WAIT", status="VALID",
             reason="Test evaluator found a directional setup",
@@ -169,20 +191,56 @@ def test_signal_endpoint_requires_server_verified_multi_source_consensus(monkeyp
         )
 
     monkeypatch.setattr("app.main.market_snapshot", snapshot)
+    monkeypatch.setattr("app.main.fetch_server_verified_candles", verified)
     monkeypatch.setattr("app.main.evaluate", fake_evaluate)
-    response = client.post("/v1/signals/evaluate", json=_signal_request())
+    request = _signal_request()
+    request["timeframe"] = "15m"
+    response = client.post("/v1/signals/evaluate", json=request)
     assert response.status_code == 200
     assert called["value"] is True
     body = response.json()
-    assert body["action"] == "NO_TRADE"
-    assert body["status"] == "NO_SETUP"
+    assert body["action"] == "WAIT"
+    assert body["status"] == "VALID"
     assert body["analysis"]["market_data_quality"] == "CONVERGED"
     assert body["analysis"]["market_data_sources"] == 3
     assert body["analysis"]["signal_blocked_by_data_quality"] is False
-    assert body["analysis"]["candle_data_origin"] == "CLIENT_REQUEST_UNVERIFIED"
+    assert body["analysis"]["candle_data_origin"] == "SERVER_PROVIDER_CONSENSUS"
+    assert body["analysis"]["signal_blocked_by_candle_provenance"] is False
+    assert body["analysis"]["client_candles_ignored"] is True
+    assert body["analysis"]["client_confirmation_candles_ignored"] is True
+
+
+def test_signal_endpoint_fails_closed_when_server_candle_auth_is_not_configured(monkeypatch):
+    async def snapshot():
+        return {
+            "status": "LIVE",
+            "quotes": [{
+                "symbol": "XAUUSD", "status": "LIVE", "price": 3000,
+                "meta": {"source_quality": "CONVERGED", "sources": 3, "spread_pct": 0.3},
+            }],
+        }
+
+    async def unavailable(symbol, timeframe):
+        return {"status": "UNAVAILABLE", "reason": "SERVER_OHLC_AUTH_NOT_CONFIGURED",
+                "candles": [], "metadata": {"provenance_verified": False}}
+
+    def forbidden_evaluate(_payload):
+        raise AssertionError("Evaluator must not run without server-verified OHLC")
+
+    monkeypatch.setattr("app.main.market_snapshot", snapshot)
+    monkeypatch.setattr("app.main.fetch_server_verified_candles", unavailable)
+    monkeypatch.setattr("app.main.evaluate", forbidden_evaluate)
+    request = _signal_request()
+    request["timeframe"] = "15m"
+    response = client.post("/v1/signals/evaluate", json=request)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["action"] == "NO_TRADE"
+    assert body["status"] == "NO_SETUP"
     assert body["analysis"]["signal_blocked_by_candle_provenance"] is True
-    assert body["analysis"]["setup_detected"] is False
-    assert body["analysis"]["signal_key"] is None
+    assert body["analysis"]["candle_data_reason"] == "SERVER_OHLC_AUTH_NOT_CONFIGURED"
+    assert body["entry"] is None
+    assert body["execution_enabled"] is False
 
 
 def test_signal_endpoint_blocks_unknown_instrument_reference(monkeypatch):
