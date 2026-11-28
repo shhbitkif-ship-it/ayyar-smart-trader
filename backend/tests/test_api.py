@@ -253,3 +253,88 @@ def test_signal_endpoint_blocks_unknown_instrument_reference(monkeypatch):
     body = response.json()
     assert body["action"] == "NO_TRADE"
     assert body["analysis"]["signal_blocked_by_data_quality"] is True
+
+
+def test_server_verified_candle_client_accepts_only_authenticated_consensus_payload(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    import app.verified_market_data as verified_module
+
+    monkeypatch.setenv("WORKER_CANDLES_URL", "https://worker.example")
+    monkeypatch.setenv("BACKEND_CANDLES_TOKEN", "a" * 64)
+    now = datetime.now(timezone.utc)
+    candles = []
+    for index in range(60):
+        price = 4000 + index
+        candles.append({
+            "timestamp": (now - timedelta(minutes=15 * (59 - index))).isoformat(),
+            "open": price, "high": price + 2, "low": price - 2, "close": price + 1,
+        })
+    payload = {
+        "status": "LIVE", "analysis_ready": True, "origin": "SERVER_PROVIDER_CONSENSUS",
+        "provenance_verified": True, "source_quality": "CONVERGED",
+        "source_consensus": {"status": "CONVERGED"}, "data_quality": {"status": "CLEAN"},
+        "interval": "15m", "candles": candles, "provider": "XAUS+BIQUOTE",
+    }
+
+    class FakeResponse:
+        status_code = 200
+        def json(self):
+            return payload
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            pass
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *_args):
+            return False
+        async def get(self, url, *, params, headers):
+            assert url == "https://worker.example/v1/internal/market/candles"
+            assert params == {"symbol": "xau", "interval": "15m"}
+            assert headers["Authorization"] == "Bearer " + "a" * 64
+            return FakeResponse()
+
+    monkeypatch.setattr(verified_module.httpx, "AsyncClient", FakeClient)
+    result = client_result = None
+    import asyncio
+    result = asyncio.run(verified_module.fetch_server_verified_candles("XAUUSD", "15m"))
+    assert result["status"] == "LIVE"
+    assert len(result["candles"]) == 60
+    assert result["metadata"]["provenance_verified"] is True
+
+
+def test_server_verified_candle_client_rejects_unconfirmed_or_malformed_worker_payload(monkeypatch):
+    import app.verified_market_data as verified_module
+
+    monkeypatch.setenv("WORKER_CANDLES_URL", "https://worker.example")
+    monkeypatch.setenv("BACKEND_CANDLES_TOKEN", "b" * 64)
+    payload = {
+        "status": "UNCONFIRMED", "analysis_ready": False,
+        "origin": "SERVER_PROVIDER_CONSENSUS", "provenance_verified": True,
+        "source_quality": "SINGLE_SOURCE", "source_consensus": {"status": "UNCONFIRMED"},
+        "data_quality": {"status": "CLEAN"}, "interval": "60m",
+        "candles": [{"timestamp": "2026-11-28T00:00:00Z", "open": 1, "high": 2, "low": 0.5, "close": 1}],
+    }
+
+    class FakeResponse:
+        status_code = 200
+        def json(self):
+            return payload
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            pass
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *_args):
+            return False
+        async def get(self, *_args, **_kwargs):
+            return FakeResponse()
+
+    monkeypatch.setattr(verified_module.httpx, "AsyncClient", FakeClient)
+    import asyncio
+    result = asyncio.run(verified_module.fetch_server_verified_candles("XAUUSD", "1h"))
+    assert result["status"] == "UNAVAILABLE"
+    assert result["candles"] == []
+    assert result["reason"] == "SERVER_OHLC_PROVENANCE_OR_QUALITY_FAILED"
+
