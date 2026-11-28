@@ -171,7 +171,7 @@ def test_signal_endpoint_uses_only_server_verified_multi_source_candles(monkeypa
 
     async def verified(symbol, timeframe):
         assert symbol == "XAUUSD"
-        assert timeframe == "15m"
+        assert timeframe in {"15m", "1h"}
         return {"status": "LIVE", "reason": None, "candles": _server_verified_candles(),
                 "metadata": {"provenance_verified": True, "source_quality": "CONVERGED"}}
 
@@ -182,7 +182,8 @@ def test_signal_endpoint_uses_only_server_verified_multi_source_candles(monkeypa
         from datetime import datetime, timezone
         assert len(payload.candles) == 80
         assert payload.candles[-1].close > 4000
-        assert payload.confirmation_candles == []
+        assert len(payload.confirmation_candles) == 80
+        assert payload.confirmation_candles[-1].close > 4000
         return SignalResponse(
             symbol=payload.symbol, action="WAIT", status="VALID",
             reason="Test evaluator found a directional setup",
