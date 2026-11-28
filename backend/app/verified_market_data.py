@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 import os
+from urllib.parse import urlencode
 from datetime import datetime, timezone
 
 import httpx
@@ -10,6 +11,27 @@ import httpx
 WORKER_INTERVALS = {"15m": "15m", "1h": "60m", "1d": "1d"}
 MAX_CANDLES = 5000
 MIN_CANDLES = 60
+
+
+async def _fetch_worker_payload(url: str, token: str, interval: str) -> dict:
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+    query = urlencode({"symbol": "xau", "interval": interval})
+    try:
+        from pyodide.http import pyfetch
+    except ImportError:
+        async with httpx.AsyncClient(timeout=12.0, follow_redirects=False) as client:
+            response = await client.get(
+                f"{url}/v1/internal/market/candles?{query}", headers=headers
+            )
+            if response.status_code != 200:
+                raise RuntimeError(f"Worker returned HTTP {response.status_code}")
+            return response.json()
+    response = await pyfetch(
+        f"{url}/v1/internal/market/candles?{query}", method="GET", headers=headers
+    )
+    if not response.ok:
+        raise RuntimeError(f"Worker returned HTTP {response.status}")
+    return await response.json()
 
 
 async def fetch_server_verified_candles(symbol: str, timeframe: str) -> dict:
@@ -33,16 +55,7 @@ async def fetch_server_verified_candles(symbol: str, timeframe: str) -> dict:
                 "candles": [], "metadata": {"provenance_verified": False}}
 
     try:
-        async with httpx.AsyncClient(timeout=12.0, follow_redirects=False) as client:
-            response = await client.get(
-                f"{base_url}/v1/internal/market/candles",
-                params={"symbol": "xau", "interval": interval},
-                headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
-            )
-        if response.status_code != 200:
-            return {"status": "UNAVAILABLE", "reason": f"SERVER_OHLC_HTTP_{response.status_code}",
-                    "candles": [], "metadata": {"provenance_verified": False}}
-        body = response.json()
+        body = await _fetch_worker_payload(base_url, token, interval)
         if not isinstance(body, dict):
             raise ValueError("Worker response must be a JSON object")
         metadata = {
@@ -98,6 +111,6 @@ async def fetch_server_verified_candles(symbol: str, timeframe: str) -> dict:
                               "close": close})
         return {"status": "LIVE", "reason": None, "candles": validated,
                 "metadata": metadata}
-    except (httpx.HTTPError, ValueError, TypeError, KeyError):
+    except Exception:
         return {"status": "UNAVAILABLE", "reason": "SERVER_OHLC_RESPONSE_INVALID_OR_UNREACHABLE",
                 "candles": [], "metadata": {"provenance_verified": False}}
