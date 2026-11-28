@@ -117,6 +117,50 @@ test("OHLC provider failures receive explicit diagnostic classes without weakeni
   }finally{globalThis.fetch=originalFetch;}
 });
 
+test("internal candle endpoint requires a configured backend bearer token before provider access",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?internal-candle-auth-test")).default;
+  const originalFetch=globalThis.fetch;
+  let providerCalls=0;
+  globalThis.fetch=async()=>{providerCalls++;throw new Error("Provider must not be called");};
+  try{
+    const url="https://unit.test/v1/internal/market/candles?symbol=xau&interval=60m";
+    const missing=await isolatedWorker.fetch(new Request(url),{});
+    assert.equal(missing.status,401);
+    assert.equal((await missing.json()).status,"UNAUTHORIZED");
+    const wrong=await isolatedWorker.fetch(new Request(url,{headers:{authorization:"Bearer "+"x".repeat(40)}}),
+      {BACKEND_CANDLES_TOKEN:"y".repeat(40)});
+    assert.equal(wrong.status,401);
+    const shortSecret=await isolatedWorker.fetch(new Request(url,{headers:{authorization:"Bearer short"}}),
+      {BACKEND_CANDLES_TOKEN:"short"});
+    assert.equal(shortSecret.status,401);
+    assert.equal(providerCalls,0,"unauthorized requests must not trigger provider calls");
+  }finally{globalThis.fetch=originalFetch;}
+});
+
+test("internal candle endpoint never returns single-source candles to an authenticated backend",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?internal-candle-single-source-test")).default;
+  const originalFetch=globalThis.fetch;
+  const token="backend-test-secret-".padEnd(40,"x");
+  globalThis.fetch=async url=>{
+    if(String(url).includes("xaus.com/api/v1/chart"))
+      return new Response("provider unavailable",{status:503});
+    if(String(url).includes("biquote.io/api/XAUUSD/ohlc"))
+      return new Response("provider unavailable",{status:503});
+    throw new Error("Unexpected provider URL "+url);
+  };
+  try{
+    const response=await isolatedWorker.fetch(new Request(
+      "https://unit.test/v1/internal/market/candles?symbol=xau&interval=60m",
+      {headers:{authorization:"Bearer "+token}}),{BACKEND_CANDLES_TOKEN:token});
+    const body=await response.json();
+    assert.equal(response.status,502,JSON.stringify(body));
+    assert.equal(body.status,"UNAVAILABLE");
+    assert.deepEqual(body.candles,[]);
+    assert.equal(body.analysis_ready,false);
+    assert.equal(body.execution_enabled,false);
+  }finally{globalThis.fetch=originalFetch;}
+});
+
 test("health endpoint responds", async () => {
   const response = await worker.fetch(new Request("https://unit.test/health"));
   assert.equal(response.status,200);
