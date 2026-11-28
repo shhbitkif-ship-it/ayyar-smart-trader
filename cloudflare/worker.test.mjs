@@ -3934,3 +3934,30 @@ test("Ayar quality endpoint evaluates explicit liquidity limits without issuing 
     assert.ok(body.reasons.includes("PROVIDER_TURNOVER_FIELD_SEMANTICS_UNVERIFIED"));
   } finally {globalThis.fetch=originalFetch;}
 });
+
+
+test("Ayar market snapshot rejects overflowing derived order-book metrics",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?ayar-overflowing-depth-test")).default;
+  const now=Date.now(),local=new Date(now+210*60*1000);
+  const deven=Number(local.getUTCFullYear()+String(local.getUTCMonth()+1).padStart(2,"0")+String(local.getUTCDate()).padStart(2,"0"));
+  const heven=Number(String(local.getUTCHours()).padStart(2,"0")+String(local.getUTCMinutes()).padStart(2,"0")+String(local.getUTCSeconds()).padStart(2,"0"));
+  const code="12345678901234567",originalFetch=globalThis.fetch;
+  globalThis.fetch=async url=>{
+    const value=String(url);
+    if(value.includes("Instrument/GetInstrumentSearch")) return new Response(JSON.stringify({instrumentSearch:[{lVal18AFC:"عیار",insCode:code}]}),{status:200});
+    if(value.includes("ClosingPrice/GetClosingPriceInfo")) return new Response(JSON.stringify({closingPriceInfo:{insCode:code,dEven:deven,hEven:heven,pDrCotVal:105000,pClosing:104500,instrumentState:{cEtaval:"A"}}}),{status:200});
+    if(value.includes("Fund/GetETFByInsCode")) return new Response(JSON.stringify({etf:{insCode:code,deven,hEven,pRedTran:100000,pSubTran:100500}}),{status:200});
+    if(value.includes("BestLimits")) return new Response(JSON.stringify({bestLimits:[{pd:100000,qd:1e308,po:100100,qo:1e308}]}),{status:200});
+    if(value.includes("Trade/GetTrade")) return new Response(JSON.stringify({trade:[]}),{status:200});
+    throw new Error("Unexpected TSETMC URL "+value);
+  };
+  try {
+    const response=await isolatedWorker.fetch(new Request("https://unit.test/v1/market/ayar/snapshot"));
+    const body=await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.status,"UNAVAILABLE");
+    assert.match(body.reason,/outside safe numeric bounds/i);
+    assert.equal(body.price,undefined);
+    assert.equal(body.execution_enabled,false);
+  } finally {globalThis.fetch=originalFetch;}
+});
