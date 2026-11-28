@@ -137,10 +137,48 @@ async def evaluate_signal(payload: EvaluateRequest):
             },
         )
 
+    # Confirmation candles must come from the same authenticated provider-consensus
+    # pipeline. Never accept client-supplied higher-timeframe candles.
+    confirmation_timeframes = {"15m": "1h", "1h": "1d"}
+    confirmation_timeframe = confirmation_timeframes.get(payload.timeframe)
+    if confirmation_timeframe is None:
+        return SignalResponse(
+            symbol=payload.symbol.upper(), action="NO_TRADE", status="NO_SETUP",
+            reason="Signal blocked: no verified higher-timeframe confirmation pipeline exists for this timeframe.",
+            evaluated_at=datetime.now(timezone.utc),
+            analysis={
+                "candle_data_origin": "SERVER_PROVIDER_CONSENSUS",
+                "signal_blocked_by_confirmation_provenance": True,
+                "confirmation_timeframe": None,
+                "execution_enabled": False,
+            },
+        )
+    verified_confirmation = await fetch_server_verified_candles(
+        payload.symbol, confirmation_timeframe
+    )
+    if verified_confirmation.get("status") != "LIVE":
+        return SignalResponse(
+            symbol=payload.symbol.upper(), action="NO_TRADE", status="NO_SETUP",
+            reason="Signal blocked: server-side higher-timeframe confirmation candles are unavailable or not verified.",
+            evaluated_at=datetime.now(timezone.utc),
+            analysis={
+                "market_data_quality": source_quality,
+                "market_data_sources": sources,
+                "market_data_spread_pct": spread_pct,
+                "candle_data_origin": "SERVER_PROVIDER_CONSENSUS",
+                "signal_blocked_by_confirmation_provenance": True,
+                "confirmation_timeframe": confirmation_timeframe,
+                "confirmation_data_reason": verified_confirmation.get("reason"),
+                "confirmation_data_metadata": verified_confirmation.get("metadata", {}),
+                "execution_enabled": False,
+            },
+        )
+
     server_payload = payload.model_copy(update={
         "candles": [Candle.model_validate(row) for row in verified["candles"]],
-        # Client-supplied higher-timeframe confirmation is never trusted.
-        "confirmation_candles": [],
+        "confirmation_candles": [
+            Candle.model_validate(row) for row in verified_confirmation["candles"]
+        ],
     })
     result = evaluate(server_payload)
     result.analysis = {
