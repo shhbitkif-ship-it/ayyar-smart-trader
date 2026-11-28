@@ -240,7 +240,7 @@ def test_signal_endpoint_fails_closed_when_server_candle_auth_is_not_configured(
     assert body["analysis"]["signal_blocked_by_candle_provenance"] is True
     assert body["analysis"]["candle_data_reason"] == "SERVER_OHLC_AUTH_NOT_CONFIGURED"
     assert body["entry"] is None
-    assert body["execution_enabled"] is False
+    assert body["analysis"]["execution_enabled"] is False
 
 
 def test_signal_endpoint_blocks_unknown_instrument_reference(monkeypatch):
