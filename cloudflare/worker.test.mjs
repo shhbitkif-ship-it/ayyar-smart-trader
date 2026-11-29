@@ -403,7 +403,7 @@ test("consensus diagnostic reports converged XAUS and BIQUOTE data for all requi
   const token="consensus-diagnostic-success-token-".padEnd(40,"x");
   const calls=[];
   globalThis.fetch=async input=>{
-    const url=new URL(String(input));
+    const url=new URL(input.url??String(input));
     calls.push(url.href);
     const providerInterval=url.searchParams.get("interval");
     const interval=providerInterval==="1h"?"60m":providerInterval;
