@@ -1616,6 +1616,8 @@ test("multi-timeframe signal reports the actual BIQUOTE fallback provider per ti
 
 test("multi-timeframe endpoint blocks signals when any timeframe has candle gaps", async () => {
   const originalFetch=globalThis.fetch;
+  const originalNow=Date.now;
+  Date.now=()=>Date.parse("2026-11-25T18:00:00Z");
   const candlesByInterval={};
   for(const [interval,intervalMs,count] of [["15m",900000,120],["60m",3600000,120],["1d",86400000,80]]){
     const lastClosed=Math.floor(Date.now()/intervalMs)*intervalMs-intervalMs;
@@ -1647,7 +1649,7 @@ test("multi-timeframe endpoint blocks signals when any timeframe has candle gaps
     assert.equal(body.signal_quality.checks.find(x=>x.id==="all_timeframe_data_quality_and_source_consensus").passed,false);
     assert.ok(body.signal_quality.blocked_reasons.some(x=>/candle gaps|source consensus/i.test(x)));
     assert.equal(body.execution_enabled,false);
-  }finally{globalThis.fetch=originalFetch;}
+  }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
 });
 
 test("multi-timeframe signal is archived once per completed 60m candle after stable confirmation", async () => {
