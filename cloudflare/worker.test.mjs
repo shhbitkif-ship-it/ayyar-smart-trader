@@ -109,6 +109,7 @@ test("OHLC provider failures receive explicit diagnostic classes without weakeni
     const body=await response.json();
     assert.equal(response.status,200,JSON.stringify(body));
     assert.equal(body.signal,"NO_TRADE");
+    assert.equal(body.signal_eligible,false);
     assert.equal(body.confidence,0);
     assert.equal(body.execution_enabled,false);
     assert.deepEqual(body.provider_diagnostics.map(item=>item.status),
@@ -1689,6 +1690,7 @@ test("multi-timeframe endpoint requires 15m, 60m, daily trend and temporally sta
     const firstBody=await firstResponse.json();
     assert.equal(firstResponse.status,200);
     assert.equal(firstBody.signal,"NO_TRADE");
+    assert.equal(firstBody.signal_eligible,false);
     assert.equal(firstBody.signal_stability.status,"AWAITING_CONFIRMATION");
     assert.equal(firstBody.archive_status,"WAITING_FOR_STABILITY");
     fakeNow+=21_000;
@@ -1699,6 +1701,7 @@ test("multi-timeframe endpoint requires 15m, 60m, daily trend and temporally sta
     assert.ok(["AVAILABLE","UNAVAILABLE"].includes(body.gold18_parity.status));
     assert.equal(body.execution_enabled,false);
     assert.equal(body.signal,"BUY","Parity diagnostics must not override the independently validated XAU signal");
+    assert.equal(body.signal_eligible,true);
     assert.ok(body.market_sources.every(source=>source.market_status==="LIVE"&&source.analysis_ready===true),
       "Every timeframe must be explicitly LIVE and analysis-ready before a directional signal is allowed");
     assert.equal(body.signal_stability.status,"CONFIRMED");
@@ -1806,6 +1809,7 @@ test("multi-timeframe endpoint blocks signals when any timeframe has candle gaps
     const body=await response.json();
     assert.equal(response.status,200);
     assert.equal(body.signal,"NO_TRADE");
+    assert.equal(body.signal_eligible,false);
     assert.equal(body.market_data_status,"DEGRADED");
     assert.equal(body.timeframes["15m"].data_status,"GAPPED");
     assert.equal(body.signal_quality.status,"BLOCKED");
