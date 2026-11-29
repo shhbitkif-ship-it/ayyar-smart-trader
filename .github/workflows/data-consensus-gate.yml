@@ -225,6 +225,17 @@ jobs:
                   result["quality_error"] = str(error)[:400]
               print("UPSTREAM_PROBE", "algospecial_xau_" + tf.lower(), json.dumps(result, ensure_ascii=False))
 
+          market_status_payload = {}
+          try:
+              market_request = urllib.request.Request(
+                  base + "/v1/market/status",
+                  headers={"Accept": "application/json", "User-Agent": "AyyarSmartTrader-ConsensusGate/1.0"}
+              )
+              with urllib.request.urlopen(market_request, timeout=20) as market_response:
+                  market_status_payload = json.loads(market_response.read().decode("utf-8"))
+          except Exception as error:
+              print("MARKET_SESSION_PROBE_ERROR", str(error)[:300])
+
           request = urllib.request.Request(
               base + "/v1/signals/multi-timeframe?symbol=xau",
               headers={"Accept": "application/json", "User-Agent": "AyyarSmartTrader-ConsensusGate/1.0"}
@@ -286,7 +297,7 @@ jobs:
               print("NO_TRADE_FAIL_CLOSED", json.dumps({
                   "blocked_reasons": payload.get("signal_quality", {}).get("blocked_reasons"),
                   "market_data_status": payload.get("market_data_status"),
-                  "session_estimate": payload.get("session_estimate") or market.get("session_estimate"),
+                  "session_estimate": payload.get("session_estimate") or market_status_payload.get("session_estimate"),
                   "provider_diagnostics": payload.get("provider_diagnostics"),
                   "timeframe_reasons": {
                       key: (value.get("reason") or (value.get("data_quality") or {}).get("reason"))
