@@ -2514,6 +2514,7 @@ export default {
             reason:failure?.reason||null};
         });
         const sessionEstimate=classifyXauWeekendSession();
+        const marketDataStatus=sessionEstimate.is_weekend_closed_estimate?"MARKET_CLOSED":"DEGRADED";
         const unavailableTimeframes=Object.fromEntries(intervals.map(interval=>[interval,{
           signal:"NO_TRADE",proposed_signal:"NO_TRADE",confidence:0,
           data_status:"UNAVAILABLE",data_quality:{status:"UNAVAILABLE",reason},
@@ -2527,7 +2528,7 @@ export default {
             checks:[{id:"all_timeframe_data_quality_and_source_consensus",passed:false}],
             passed_checks:0,required_checks:1,
             blocked_reasons:["Multi-timeframe market data is unavailable; directional signals are blocked."]},
-          data_status:"UNAVAILABLE",market_data_status:"DEGRADED",
+          data_status:"UNAVAILABLE",market_data_status:marketDataStatus,
           signal_stability:{status:"UNAVAILABLE",confirmed:false,confirmations:0,required_confirmations:2},
           timeframes:unavailableTimeframes,provider_diagnostics:providerDiagnostics,
           session_estimate:sessionEstimate,
