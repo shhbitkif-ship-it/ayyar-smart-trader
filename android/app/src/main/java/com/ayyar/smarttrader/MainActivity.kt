@@ -160,6 +160,7 @@ class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState
                 Text("تغییر بازه: ${String.format(Locale.US,"%.2f",change)}٪",color=if(change>=0) Color(0xFF8FD6A8) else Color(0xFFFF8D8D),fontWeight=FontWeight.Bold)
                 h.points.takeLast(7).reversed().forEach { p -> Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(p.date,color=muted,fontSize=12.sp);Text(String.format(Locale.US,"%,.2f",p.value),color=Color.White,fontSize=12.sp)} }
                 Text(h.note,color=muted,fontSize=10.sp)
+     Text("این بررسی تک‌منبعی است؛ سیگنال فقط پس از توافق دو منبع مستقل معتبر می‌شود.",color=muted,fontSize=10.sp)
               }
             }
             OutlinedButton(onClick={historyRefresh++},modifier=Modifier.fillMaxWidth()){Text("تازه‌سازی تاریخچه")}
