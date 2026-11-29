@@ -146,7 +146,20 @@ def test_signal_endpoint_blocks_unavailable_or_single_source_market_data(monkeyp
     assert body["analysis"]["market_data_quality"] == "SINGLE_SOURCE"
 
 
-def test_signal_endpoint_requires_server_verified_multi_source_consensus(monkeypatch):
+def _server_verified_candles(count=80, interval_minutes=15):
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone.utc)
+    rows = []
+    for index in range(count):
+        price = 4000 + index * 0.1
+        rows.append({
+            "timestamp": now - timedelta(minutes=interval_minutes * (count - index)),
+            "open": price, "high": price + 1, "low": price - 1, "close": price,
+        })
+    return rows
+
+
+def test_signal_endpoint_uses_only_server_verified_multi_source_candles(monkeypatch):
     async def snapshot():
         return {
             "status": "LIVE",
@@ -156,25 +169,81 @@ def test_signal_endpoint_requires_server_verified_multi_source_consensus(monkeyp
             }],
         }
 
+    async def verified(symbol, timeframe):
+        assert symbol == "XAUUSD"
+        assert timeframe in {"15m", "1h", "1d"}
+        interval_minutes = {"15m": 15, "1h": 60, "1d": 1440}[timeframe]
+        return {"status": "LIVE", "reason": None,
+                "candles": _server_verified_candles(interval_minutes=interval_minutes),
+                "metadata": {"provenance_verified": True, "source_quality": "CONVERGED"}}
+
     called = {"value": False}
     def fake_evaluate(payload):
         called["value"] = True
         from app.schemas import SignalResponse
         from datetime import datetime, timezone
+        assert len(payload.candles) == 80
+        assert payload.candles[-1].close > 4000
+        assert len(payload.confirmation_candles) == 80
+        assert payload.confirmation_candles[-1].close > 4000
         return SignalResponse(
-            symbol=payload.symbol, action="NO_TRADE", status="NO_SETUP",
-            reason="Test evaluator", evaluated_at=datetime.now(timezone.utc), analysis={},
+            symbol=payload.symbol, action="WAIT", status="VALID",
+            reason="Test evaluator found a directional setup",
+            evaluated_at=datetime.now(timezone.utc),
+            analysis={"setup_direction": "LONG", "setup_detected": True, "signal_key": "test-fingerprint"},
         )
 
     monkeypatch.setattr("app.main.market_snapshot", snapshot)
+    monkeypatch.setattr("app.main.fetch_server_verified_candles", verified)
     monkeypatch.setattr("app.main.evaluate", fake_evaluate)
-    response = client.post("/v1/signals/evaluate", json=_signal_request())
+    request = _signal_request()
+    request["timeframe"] = "15m"
+    response = client.post("/v1/signals/evaluate", json=request)
     assert response.status_code == 200
     assert called["value"] is True
     body = response.json()
+    assert body["action"] == "WAIT"
+    assert body["status"] == "VALID"
     assert body["analysis"]["market_data_quality"] == "CONVERGED"
     assert body["analysis"]["market_data_sources"] == 3
     assert body["analysis"]["signal_blocked_by_data_quality"] is False
+    assert body["analysis"]["candle_data_origin"] == "SERVER_PROVIDER_CONSENSUS"
+    assert body["analysis"]["signal_blocked_by_candle_provenance"] is False
+    assert body["analysis"]["client_candles_ignored"] is True
+    assert body["analysis"]["client_confirmation_candles_ignored"] is True
+
+
+def test_signal_endpoint_fails_closed_when_server_candle_auth_is_not_configured(monkeypatch):
+    async def snapshot():
+        return {
+            "status": "LIVE",
+            "quotes": [{
+                "symbol": "XAUUSD", "status": "LIVE", "price": 3000,
+                "meta": {"source_quality": "CONVERGED", "sources": 3, "spread_pct": 0.3},
+            }],
+        }
+
+    async def unavailable(symbol, timeframe):
+        return {"status": "UNAVAILABLE", "reason": "SERVER_OHLC_AUTH_NOT_CONFIGURED",
+                "candles": [], "metadata": {"provenance_verified": False}}
+
+    def forbidden_evaluate(_payload):
+        raise AssertionError("Evaluator must not run without server-verified OHLC")
+
+    monkeypatch.setattr("app.main.market_snapshot", snapshot)
+    monkeypatch.setattr("app.main.fetch_server_verified_candles", unavailable)
+    monkeypatch.setattr("app.main.evaluate", forbidden_evaluate)
+    request = _signal_request()
+    request["timeframe"] = "15m"
+    response = client.post("/v1/signals/evaluate", json=request)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["action"] == "NO_TRADE"
+    assert body["status"] == "NO_SETUP"
+    assert body["analysis"]["signal_blocked_by_candle_provenance"] is True
+    assert body["analysis"]["candle_data_reason"] == "SERVER_OHLC_AUTH_NOT_CONFIGURED"
+    assert body["entry"] is None
+    assert body["analysis"]["execution_enabled"] is False
 
 
 def test_signal_endpoint_blocks_unknown_instrument_reference(monkeypatch):
@@ -187,3 +256,140 @@ def test_signal_endpoint_blocks_unknown_instrument_reference(monkeypatch):
     body = response.json()
     assert body["action"] == "NO_TRADE"
     assert body["analysis"]["signal_blocked_by_data_quality"] is True
+
+
+def test_server_verified_candle_client_accepts_only_authenticated_consensus_payload(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    import app.verified_market_data as verified_module
+
+    monkeypatch.setenv("WORKER_CANDLES_URL", "https://worker.example")
+    monkeypatch.setenv("BACKEND_CANDLES_TOKEN", "a" * 64)
+    now = datetime.now(timezone.utc)
+    candles = []
+    for index in range(60):
+        price = 4000 + index
+        candles.append({
+            "timestamp": (now - timedelta(minutes=15 * (59 - index))).isoformat(),
+            "open": price, "high": price + 2, "low": price - 2, "close": price + 1,
+        })
+    payload = {
+        "status": "LIVE", "analysis_ready": True, "origin": "SERVER_PROVIDER_CONSENSUS",
+        "provenance_verified": True, "source_quality": "CONVERGED",
+        "source_consensus": {"status": "CONVERGED"}, "data_quality": {"status": "CLEAN"},
+        "interval": "15m", "candles": candles, "provider": "XAUS+BIQUOTE",
+    }
+
+    class FakeResponse:
+        status_code = 200
+        def json(self):
+            return payload
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            pass
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *_args):
+            return False
+        async def get(self, url, *, headers):
+            assert url == "https://worker.example/v1/internal/market/candles?symbol=xau&interval=15m"
+            assert headers["Authorization"] == "Bearer " + "a" * 64
+            return FakeResponse()
+
+    monkeypatch.setattr(verified_module.httpx, "AsyncClient", FakeClient)
+    result = None
+    import asyncio
+    result = asyncio.run(verified_module.fetch_server_verified_candles("XAUUSD", "15m"))
+    assert result["status"] == "LIVE"
+    assert len(result["candles"]) == 60
+    assert result["metadata"]["provenance_verified"] is True
+
+
+def test_server_verified_candle_client_supports_all_confirmed_timeframes(monkeypatch):
+    import asyncio
+    from datetime import datetime, timedelta, timezone
+    import app.verified_market_data as verified_module
+
+    monkeypatch.setenv("WORKER_CANDLES_URL", "https://worker.example")
+    monkeypatch.setenv("BACKEND_CANDLES_TOKEN", "c" * 64)
+
+    for timeframe, interval, interval_minutes in (
+        ("15m", "15m", 15),
+        ("1h", "60m", 60),
+        ("1d", "1d", 1440),
+    ):
+        now = datetime.now(timezone.utc)
+        candles = []
+        for index in range(60):
+            price = 4000 + index
+            candles.append({
+                "timestamp": (now - timedelta(minutes=interval_minutes * (59 - index))).isoformat(),
+                "open": price, "high": price + 2, "low": price - 2, "close": price + 1,
+            })
+        payload = {
+            "status": "LIVE", "analysis_ready": True, "origin": "SERVER_PROVIDER_CONSENSUS",
+            "provenance_verified": True, "source_quality": "CONVERGED",
+            "source_consensus": {"status": "CONVERGED"}, "data_quality": {"status": "CLEAN"},
+            "interval": interval, "candles": candles, "provider": "XAUS+BIQUOTE",
+        }
+
+        class FakeResponse:
+            status_code = 200
+            def json(self):
+                return payload
+
+        class FakeClient:
+            def __init__(self, **_kwargs):
+                pass
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *_args):
+                return False
+            async def get(self, url, *, headers):
+                assert url == f"https://worker.example/v1/internal/market/candles?symbol=xau&interval={interval}"
+                assert headers["Authorization"] == "Bearer " + "c" * 64
+                return FakeResponse()
+
+        monkeypatch.setattr(verified_module.httpx, "AsyncClient", FakeClient)
+        result = asyncio.run(verified_module.fetch_server_verified_candles("XAUUSD", timeframe))
+        assert result["status"] == "LIVE"
+        assert len(result["candles"]) == 60
+        assert result["metadata"]["interval"] == interval
+        assert (result["candles"][-1]["timestamp"] - result["candles"][-2]["timestamp"]).total_seconds() == interval_minutes * 60
+
+
+def test_server_verified_candle_client_rejects_unconfirmed_or_malformed_worker_payload(monkeypatch):
+    import app.verified_market_data as verified_module
+
+    monkeypatch.setenv("WORKER_CANDLES_URL", "https://worker.example")
+    monkeypatch.setenv("BACKEND_CANDLES_TOKEN", "b" * 64)
+    payload = {
+        "status": "UNCONFIRMED", "analysis_ready": False,
+        "origin": "SERVER_PROVIDER_CONSENSUS", "provenance_verified": True,
+        "source_quality": "SINGLE_SOURCE", "source_consensus": {"status": "UNCONFIRMED"},
+        "data_quality": {"status": "CLEAN"}, "interval": "60m",
+        "candles": [{"timestamp": "2026-11-28T00:00:00Z", "open": 1, "high": 2, "low": 0.5, "close": 1}],
+    }
+
+    class FakeResponse:
+        status_code = 200
+        def json(self):
+            return payload
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            pass
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *_args):
+            return False
+        async def get(self, *_args, **_kwargs):
+            return FakeResponse()
+
+    monkeypatch.setattr(verified_module.httpx, "AsyncClient", FakeClient)
+    import asyncio
+    result = asyncio.run(verified_module.fetch_server_verified_candles("XAUUSD", "1h"))
+    assert result["status"] == "UNAVAILABLE"
+    assert result["candles"] == []
+    assert result["reason"] == "SERVER_OHLC_PROVENANCE_OR_QUALITY_FAILED"
+

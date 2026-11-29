@@ -1,7 +1,8 @@
 from datetime import datetime, timezone
 from fastapi import FastAPI, HTTPException
 from .engine import evaluate
-from .schemas import EvaluateRequest, SignalResponse
+from .schemas import Candle, EvaluateRequest, SignalResponse
+from .verified_market_data import fetch_server_verified_candles
 from .market_data import market_snapshot
 from .config import DEFAULT_RISK_PER_TRADE, MAX_DAILY_LOSS, MAX_DRAWDOWN
 from .risk import PositionSizeRequest, calculate_position_size, TradePlanRequest, validate_trade_plan, AtrTradePlanRequest, build_atr_trade_plan
@@ -114,7 +115,72 @@ async def evaluate_signal(payload: EvaluateRequest):
                 "execution_enabled": False,
             },
         )
-    result = evaluate(payload)
+    # Ignore all client-provided candles. The only signal-eligible OHLC input
+    # comes from the authenticated Worker endpoint after two-provider consensus.
+    verified = await fetch_server_verified_candles(payload.symbol, payload.timeframe)
+    if verified.get("status") != "LIVE":
+        return SignalResponse(
+            symbol=payload.symbol.upper(), action="NO_TRADE", status="NO_SETUP",
+            reason="Signal blocked: server-side provider-consensus candles are unavailable or not verified.",
+            evaluated_at=datetime.now(timezone.utc),
+            analysis={
+                "market_data_quality": source_quality,
+                "market_data_sources": sources,
+                "market_data_spread_pct": spread_pct,
+                "market_data_status": quote.get("status"),
+                "signal_blocked_by_data_quality": False,
+                "candle_data_origin": "SERVER_PROVIDER_CONSENSUS_UNAVAILABLE",
+                "signal_blocked_by_candle_provenance": True,
+                "candle_data_reason": verified.get("reason"),
+                "candle_data_metadata": verified.get("metadata", {}),
+                "execution_enabled": False,
+            },
+        )
+
+    # Confirmation candles must come from the same authenticated provider-consensus
+    # pipeline. Never accept client-supplied higher-timeframe candles.
+    confirmation_timeframes = {"15m": "1h", "1h": "1d"}
+    confirmation_timeframe = confirmation_timeframes.get(payload.timeframe)
+    if confirmation_timeframe is None:
+        return SignalResponse(
+            symbol=payload.symbol.upper(), action="NO_TRADE", status="NO_SETUP",
+            reason="Signal blocked: no verified higher-timeframe confirmation pipeline exists for this timeframe.",
+            evaluated_at=datetime.now(timezone.utc),
+            analysis={
+                "candle_data_origin": "SERVER_PROVIDER_CONSENSUS",
+                "signal_blocked_by_confirmation_provenance": True,
+                "confirmation_timeframe": None,
+                "execution_enabled": False,
+            },
+        )
+    verified_confirmation = await fetch_server_verified_candles(
+        payload.symbol, confirmation_timeframe
+    )
+    if verified_confirmation.get("status") != "LIVE":
+        return SignalResponse(
+            symbol=payload.symbol.upper(), action="NO_TRADE", status="NO_SETUP",
+            reason="Signal blocked: server-side higher-timeframe confirmation candles are unavailable or not verified.",
+            evaluated_at=datetime.now(timezone.utc),
+            analysis={
+                "market_data_quality": source_quality,
+                "market_data_sources": sources,
+                "market_data_spread_pct": spread_pct,
+                "candle_data_origin": "SERVER_PROVIDER_CONSENSUS",
+                "signal_blocked_by_confirmation_provenance": True,
+                "confirmation_timeframe": confirmation_timeframe,
+                "confirmation_data_reason": verified_confirmation.get("reason"),
+                "confirmation_data_metadata": verified_confirmation.get("metadata", {}),
+                "execution_enabled": False,
+            },
+        )
+
+    server_payload = payload.model_copy(update={
+        "candles": [Candle.model_validate(row) for row in verified["candles"]],
+        "confirmation_candles": [
+            Candle.model_validate(row) for row in verified_confirmation["candles"]
+        ],
+    })
+    result = evaluate(server_payload)
     result.analysis = {
         **result.analysis,
         "market_data_quality": source_quality,
@@ -122,6 +188,11 @@ async def evaluate_signal(payload: EvaluateRequest):
         "market_data_spread_pct": spread_pct,
         "market_data_status": quote.get("status"),
         "signal_blocked_by_data_quality": False,
+        "candle_data_origin": "SERVER_PROVIDER_CONSENSUS",
+        "signal_blocked_by_candle_provenance": False,
+        "candle_data_metadata": verified.get("metadata", {}),
+        "client_candles_ignored": True,
+        "client_confirmation_candles_ignored": True,
         "execution_enabled": False,
     }
     return result

@@ -14,3 +14,7 @@ services:
         value: "0.03"
       - key: MAX_DRAWDOWN
         value: "0.08"
+      - key: WORKER_CANDLES_URL
+        sync: false
+      - key: BACKEND_CANDLES_TOKEN
+        sync: false
