@@ -395,6 +395,28 @@ test("internal candle endpoint never returns single-source candles to an authent
   }finally{globalThis.fetch=originalFetch;}
 });
 
+test("consensus diagnostic is bearer protected and rejects unsupported intervals without provider access",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?consensus-diagnostic-auth-test")).default;
+  const originalFetch=globalThis.fetch;
+  let providerCalls=0;
+  const token="consensus-diagnostic-test-token-".padEnd(40,"x");
+  globalThis.fetch=async()=>{providerCalls++;throw new Error("Provider must not be called");};
+  try{
+    const url="https://unit.test/v1/internal/market/consensus-diagnostic";
+    const missing=await isolatedWorker.fetch(new Request(url),{});
+    assert.equal(missing.status,401);
+    const invalid=await isolatedWorker.fetch(new Request(url+"?symbol=xau&interval=5m",{
+      headers:{authorization:"Bearer "+token}
+    }),{BACKEND_CANDLES_TOKEN:token});
+    assert.equal(invalid.status,400);
+    const duplicate=await isolatedWorker.fetch(new Request(url+"?interval=15m&interval=15m",{
+      headers:{authorization:"Bearer "+token}
+    }),{BACKEND_CANDLES_TOKEN:token});
+    assert.equal(duplicate.status,400);
+    assert.equal(providerCalls,0);
+  }finally{globalThis.fetch=originalFetch;}
+});
+
 test("health endpoint responds", async () => {
   const response = await worker.fetch(new Request("https://unit.test/health"));
   assert.equal(response.status,200);
