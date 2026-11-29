@@ -404,16 +404,17 @@ test("consensus diagnostic reports converged XAUS and BIQUOTE data for all requi
   globalThis.fetch=async input=>{
     const url=new URL(String(input));
     calls.push(url.href);
-    const interval=url.searchParams.get("interval");
+    const providerInterval=url.searchParams.get("interval");
+    const interval=providerInterval==="1h"?"60m":providerInterval;
     const intervalMs=({"15m":900000,"60m":3600000,"1d":86400000})[interval];
-    const lastClosed=Math.floor(Date.now()/intervalMs)*intervalMs-intervalMs;
+    const lastClosed=Math.floor(fixedNow/intervalMs)*intervalMs-intervalMs;
     const candles=Array.from({length:80},(_,i)=>{
       const close=2500+i*.1;
       return {timestamp:new Date(lastClosed-(79-i)*intervalMs).toISOString(),
         open:close-.05,high:close+.1,low:close-.1,close};
     });
     if(url.hostname==="xaus.com")
-      return new Response(JSON.stringify(xausChartFixture(candles)),{status:200});
+      return new Response(JSON.stringify({data_state:{status:"fresh",as_of:new Date(fixedNow).toISOString(),age_seconds:1},points:candles.map(c=>({t:Date.parse(c.timestamp)/1000,o:c.open,h:c.high,l:c.low,c:c.close}))}),{status:200});
     if(url.hostname==="biquote.io")
       return new Response(JSON.stringify(biquoteFixture(candles,interval)),{status:200});
     throw new Error("Unexpected provider URL "+url.href);
@@ -511,7 +512,7 @@ test("consensus diagnostic remains unconfirmed when one provider is unavailable"
   globalThis.fetch=async url=>{
     const parsed=new URL(url.url??String(url));
     if(parsed.hostname==="biquote.io") return new Response("unavailable",{status:503});
-    return new Response(JSON.stringify(xausChartFixture(candles)),{status:200});
+    return new Response(JSON.stringify({data_state:{status:"fresh",as_of:new Date(fixedNow).toISOString(),age_seconds:1},points:candles.map(c=>({t:Date.parse(c.timestamp)/1000,o:c.open,h:c.high,l:c.low,c:c.close}))}),{status:200});
   };
   try{
     const response=await isolatedWorker.fetch(new Request(
