@@ -53,3 +53,18 @@ If either secret is absent, invalid, or the providers disagree, the API returns
    never expose the token to a browser or mobile client.
 5. Confirm the signal endpoint reports `SERVER_PROVIDER_CONSENSUS` before
    considering any directional signal eligible. Broker execution remains disabled.
+
+## Higher-timeframe confirmation for signal evaluation
+
+The backend obtains both the signal timeframe and its confirmation timeframe from the authenticated Worker consensus endpoint. Client-provided OHLC arrays are ignored.
+
+| Signal timeframe | Required confirmation timeframe |
+| --- | --- |
+| 15m | 60m (1h) |
+| 1h | 1d |
+
+A response is eligible only when the Worker reports LIVE, analysis_ready: true, origin: SERVER_PROVIDER_CONSENSUS, provenance_verified: true, source_quality: CONVERGED, source_consensus.status: CONVERGED, data_quality.status: CLEAN, and the exact requested interval. The backend independently validates candle count, timezone-aware timestamps, finite positive OHLC values, OHLC bounds, and strictly increasing timestamps.
+
+The evaluator applies the freshness limit of the confirmation timeframe, not twice the signal timeframe's limit. For example, 15m signals use the 1h confirmation limit; 1h signals use the daily confirmation limit. Missing, stale, future-dated, malformed, or unverified confirmation data returns NO_TRADE. Unsupported signal timeframes also remain fail-closed.
+
+Broker execution remains disabled. A verified confirmation is a data-quality prerequisite, not a BUY/SELL instruction or proof of profitability.
