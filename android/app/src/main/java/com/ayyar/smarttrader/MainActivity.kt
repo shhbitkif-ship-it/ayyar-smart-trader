@@ -788,16 +788,17 @@ private fun fetchLatestSignal():SignalUi{
    val verifiedIntervals=mutableSetOf<String>()
    var sourcesVerified=sources.length()==3
    for(i in 0 until sources.length()){
-     val source=sources.optJSONObject(i) ?: run { sourcesVerified=false; continue }
+     val source=sources.optJSONObject(i)
+     if(source==null){sourcesVerified=false;continue}
      val interval=source.optString("interval")
      val consensus=source.optJSONObject("source_consensus")
      val dataQuality=source.optJSONObject("data_quality")
      val validSource=interval in requiredIntervals && verifiedIntervals.add(interval) &&
        source.optString("source_quality")=="CONVERGED" &&
-       consensus?.optString("status")=="CONVERGED" &&
+       consensus!=null && consensus.optString("status")=="CONVERGED" &&
        consensus.optBoolean("latest_timestamp_match",false) &&
        consensus.optInt("overlap_candles")>=3 &&
-       dataQuality?.optString("status")=="CLEAN"
+       dataQuality!=null && dataQuality.optString("status")=="CLEAN"
      if(!validSource) sourcesVerified=false
    }
    val rawSignal=root.optString("signal","NO_TRADE")
@@ -811,7 +812,7 @@ private fun fetchLatestSignal():SignalUi{
      root.optString("market_data_status")=="LIVE" &&
      quality?.optString("status")=="PASSED" &&
      root.has("execution_enabled")&&!root.optBoolean("execution_enabled",true) &&
-     stability?.optString("status")=="CONFIRMED" &&
+     stability!=null && stability.optString("status")=="CONFIRMED" &&
      stability.optBoolean("confirmed",false) &&
      stability.optInt("confirmations")>=2 &&
      stability.optInt("required_confirmations")==2 &&
