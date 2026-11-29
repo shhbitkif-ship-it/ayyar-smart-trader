@@ -67,12 +67,20 @@ async def fetch_server_verified_candles(symbol: str, timeframe: str) -> dict:
             "last_candle_at": body.get("last_candle_at"),
             "interval": body.get("interval"),
             "provenance_verified": body.get("provenance_verified") is True,
+            "source_independence_verified": body.get("source_independence_verified") is True,
+            "source_independence_status": (
+                body.get("source_consensus", {}).get("independence_status")
+                if isinstance(body.get("source_consensus"), dict) else None
+            ),
         }
         if (
             body.get("status") != "LIVE"
             or body.get("analysis_ready") is not True
             or body.get("origin") != "SERVER_PROVIDER_CONSENSUS"
             or body.get("provenance_verified") is not True
+            or body.get("source_independence_verified") is not True
+            or not isinstance(body.get("source_consensus"), dict)
+            or body["source_consensus"].get("independence_status") != "VERIFIED"
             or body.get("source_quality") != "CONVERGED"
             or not isinstance(body.get("source_consensus"), dict)
             or body["source_consensus"].get("status") != "CONVERGED"
