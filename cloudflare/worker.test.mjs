@@ -444,6 +444,90 @@ test("consensus diagnostic reports converged XAUS and BIQUOTE data for all requi
   }finally{globalThis.fetch=originalFetch;}
 });
 
+test("consensus diagnostic reports converged XAUS and BIQUOTE data for all required intervals",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?consensus-diagnostic-converged-test")).default;
+  const originalFetch=globalThis.fetch,originalNow=Date.now;
+  const fixedNow=Date.parse("2026-11-25T18:00:00Z");
+  Date.now=()=>fixedNow;
+  const token="consensus-diagnostic-test-token-".padEnd(40,"x");
+  const candlesByInterval={};
+  for(const [interval,ms] of [["15m",900000],["60m",3600000],["1d",86400000]]){
+    const lastClosed=Math.floor(fixedNow/ms)*ms-ms;
+    candlesByInterval[interval]=Array.from({length:80},(_,i)=>{
+      const close=2500+i*.2;
+      return {timestamp:new Date(lastClosed-(79-i)*ms).toISOString(),
+        open:close-.05,high:close+.15,low:close-.15,close};
+    });
+  }
+  globalThis.fetch=async url=>{
+    const parsed=new URL(String(url));
+    const interval=parsed.searchParams.get("interval");
+    const key=interval==="1h"?"60m":interval;
+    const candles=candlesByInterval[key];
+    if(!candles) throw new Error("Unexpected interval "+interval);
+    if(parsed.hostname==="biquote.io")
+      return new Response(JSON.stringify(biquoteFixture(candles,key)),{status:200});
+    return new Response(JSON.stringify({data_state:{status:"fresh",
+      as_of:new Date(fixedNow).toISOString(),age_seconds:1},
+      points:candles.map(c=>({t:Date.parse(c.timestamp)/1000,
+        o:c.open*1.0001,h:c.high*1.0001,l:c.low*1.0001,c:c.close*1.0001}))}),{status:200});
+  };
+  try{
+    const response=await isolatedWorker.fetch(new Request(
+      "https://unit.test/v1/internal/market/consensus-diagnostic",{
+        headers:{authorization:"Bearer "+token}
+      }),{BACKEND_CANDLES_TOKEN:token});
+    const body=await response.json();
+    assert.equal(response.status,200,JSON.stringify(body));
+    assert.equal(body.status,"CONVERGED");
+    assert.equal(body.signal_eligible,false);
+    assert.equal(body.execution_enabled,false);
+    assert.deepEqual(body.intervals.map(item=>item.interval),["15m","60m","1d"]);
+    for(const item of body.intervals){
+      assert.equal(item.status,"LIVE");
+      assert.equal(item.source_quality,"CONVERGED");
+      assert.equal(item.consensus.status,"CONVERGED");
+      assert.equal(item.consensus.latest_timestamp_match,true);
+      assert.ok(item.consensus.overlap_candles>=3);
+      assert.ok(item.consensus.max_ohlc_spread_pct<=0.5);
+      assert.deepEqual(item.providers.map(provider=>provider.provider),["XAUS","BIQUOTE"]);
+    }
+  }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
+});
+
+test("consensus diagnostic remains unconfirmed when one provider is unavailable",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?consensus-diagnostic-single-source-test")).default;
+  const originalFetch=globalThis.fetch,originalNow=Date.now;
+  const fixedNow=Date.parse("2026-11-25T18:00:00Z");
+  Date.now=()=>fixedNow;
+  const token="consensus-diagnostic-test-token-".padEnd(40,"x");
+  const ms=3600000,lastClosed=Math.floor(fixedNow/ms)*ms-ms;
+  const candles=Array.from({length:80},(_,i)=>{
+    const close=2500+i*.2;
+    return {timestamp:new Date(lastClosed-(79-i)*ms).toISOString(),
+      open:close-.05,high:close+.15,low:close-.15,close};
+  });
+  globalThis.fetch=async url=>{
+    if(String(url).includes("biquote.io")) return new Response("unavailable",{status:503});
+    return new Response(JSON.stringify(xausChartFixture(candles)),{status:200});
+  };
+  try{
+    const response=await isolatedWorker.fetch(new Request(
+      "https://unit.test/v1/internal/market/consensus-diagnostic?interval=60m",{
+        headers:{authorization:"Bearer "+token}
+      }),{BACKEND_CANDLES_TOKEN:token});
+    const body=await response.json();
+    assert.equal(response.status,200,JSON.stringify(body));
+    assert.equal(body.status,"UNCONFIRMED");
+    assert.equal(body.signal_eligible,false);
+    assert.equal(body.execution_enabled,false);
+    assert.equal(body.intervals[0].status,"UNCONFIRMED");
+    assert.equal(body.intervals[0].source_quality,"SINGLE_SOURCE");
+    assert.deepEqual(body.intervals[0].providers.map(provider=>provider.provider),["XAUS","BIQUOTE"]);
+    assert.equal(body.intervals[0].providers[1].request_status,"REJECTED");
+  }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
+});
+
 test("consensus diagnostic is bearer protected and rejects unsupported intervals without provider access",async()=>{
   const isolatedWorker=(await import("./worker_core.js?consensus-diagnostic-auth-test")).default;
   const originalFetch=globalThis.fetch;
