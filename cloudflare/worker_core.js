@@ -727,11 +727,13 @@ function evaluateSignal(payload) {
       irregular_intervals:irregularIntervals.slice(0,20),last_candle_at:last.iso,
       age_seconds:Math.round(ageSeconds),timeframe_minutes:timeframe,execution_enabled:false};
   }
-  if(gaps.length){
-    return {signal:"NO_TRADE",confidence:0,reason:"Candle history contains missing intervals; signal generation is blocked until a continuous history is available.",
+  const gapDiagnostics=diagnoseCandleGaps(gaps,timeframe*60);
+  if(gapDiagnostics.unexpected_gap_count>0){
+    return {signal:"NO_TRADE",confidence:0,reason:"Candle history contains missing intervals outside the known XAUUSD market schedule; signal generation is blocked.",
       data_status:"GAPPED",gap_count:gaps.length,
       missing_intervals:gaps.reduce((sum,g)=>sum+g.missing_intervals,0),
       largest_gap_intervals:gaps.reduce((max,g)=>Math.max(max,g.missing_intervals),0),
+      gap_diagnostics:gapDiagnostics,
       gaps:gaps.slice(0,20),last_candle_at:last.iso,age_seconds:Math.round(ageSeconds),
       timeframe_minutes:timeframe,execution_enabled:false};
   }
@@ -790,6 +792,7 @@ function evaluateSignal(payload) {
     entry:side==="NO_TRADE"?null:round6(entry),stop_loss:stop===null?null:round6(stop),
     take_profit:target===null?null:round6(target),risk_reward_ratio:side==="NO_TRADE"?null:2,
     last_candle_at:last.iso,age_seconds:Math.round(ageSeconds),timeframe_minutes:timeframe,
+    gap_diagnostics:gapDiagnostics,
     reasons,execution_enabled:false,
     warning:"Analysis only. Requires genuine, correctly timestamped OHLC candles. Confidence is a confluence score, not a probability. No broker orders are placed."};
 }
@@ -814,9 +817,41 @@ function classifyMarketRegime(candles) {
 }
 
 
-function diagnoseCandleGaps(gaps) {
+// Session convention: FOREX.com publishes spot gold Sunday 18:00-Friday 17:00 New York, with a 17:00-18:00 daily break. Broker/provider holiday schedules can differ; anything outside this regular window remains a blocking gap. See https://www.forex.com/en/help-and-support/market-trading-hours/ .
+const XAU_GAP_TIME_FORMATTER = new Intl.DateTimeFormat("en-US",{
+  timeZone:"America/New_York",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"
+});
+
+function isExpectedXauClosedMinute(timestamp) {
+  if(!Number.isFinite(timestamp)) return false;
+  const parts=Object.fromEntries(XAU_GAP_TIME_FORMATTER.formatToParts(new Date(timestamp))
+    .map(part=>[part.type,part.value]));
+  const weekday=parts.weekday;
+  const minuteOfDay=Number(parts.hour)*60+Number(parts.minute);
+  if(!Number.isFinite(minuteOfDay)) return false;
+  if(weekday==="Sat") return true;
+  if(weekday==="Sun") return minuteOfDay<18*60;
+  if(weekday==="Fri") return minuteOfDay>=17*60;
+  return minuteOfDay>=17*60&&minuteOfDay<18*60;
+}
+
+function classifyXauCandleGap(gap,intervalSeconds) {
+  const from=Date.parse(gap?.from),to=Date.parse(gap?.to);
+  const step=Number(intervalSeconds)*1000;
+  if(!Number.isFinite(from)||!Number.isFinite(to)||!Number.isFinite(step)||step<=0||to<=from)
+    return "UNCLASSIFIED";
+  const missing=Math.round((to-from)/step)-1;
+  if(missing<1||missing>10000) return "UNCLASSIFIED";
+  for(let index=1;index<=missing;index++) {
+    if(!isExpectedXauClosedMinute(from+index*step)) return "UNCLASSIFIED";
+  }
+  return "EXPECTED_MARKET_CLOSURE";
+}
+
+function diagnoseCandleGaps(gaps,intervalSeconds) {
   const windows=new Map();
-  const gapDetails=gaps.slice(0,50).map(gap=>{
+  const classified=gaps.map(gap=>({...gap,classification:classifyXauCandleGap(gap,intervalSeconds)}));
+  const gapDetails=classified.slice(0,50).map(gap=>{
     const from=Date.parse(gap.from),to=Date.parse(gap.to);
     const valid=Number.isFinite(from)&&Number.isFinite(to)&&to>from;
     return {
@@ -824,10 +859,10 @@ function diagnoseCandleGaps(gaps) {
       missing_intervals:Number(gap.missing_intervals)||null,
       elapsed_minutes:valid?Math.round((to-from)/60000*100)/100:null,
       weekday_utc:valid?new Date(from).toLocaleDateString("en-US",{timeZone:"UTC",weekday:"short"}):null,
-      classification:"UNCLASSIFIED"
+      classification:gap.classification
     };
   });
-  for(const gap of gaps){
+  for(const gap of classified){
     const from=Date.parse(gap.from),to=Date.parse(gap.to);
     if(!Number.isFinite(from)||!Number.isFinite(to)) continue;
     const start=new Date(from).toISOString().slice(11,16);
@@ -841,15 +876,23 @@ function diagnoseCandleGaps(gaps) {
     if(!item.dates.includes(date)) item.dates.push(date);
   }
   const recurring=[...windows.values()].filter(item=>item.occurrences>=2);
-  return {classification:"UNCLASSIFIED",gap_details:gapDetails,
-    recurring_windows_utc:recurring,
-    isolated_gap_count:gaps.filter(gap=>{
+  const expected=classified.filter(gap=>gap.classification==="EXPECTED_MARKET_CLOSURE");
+  const unexpected=classified.filter(gap=>gap.classification!=="EXPECTED_MARKET_CLOSURE");
+  return {classification:!gaps.length?"NO_GAPS":unexpected.length
+      ?"UNCLASSIFIED_GAPS_PRESENT":"EXPECTED_MARKET_CLOSURES_ONLY",
+    gap_details:gapDetails,recurring_windows_utc:recurring,
+    expected_closure_gap_count:expected.length,unexpected_gap_count:unexpected.length,
+    expected_closure_missing_intervals:expected.reduce((sum,gap)=>sum+(Number(gap.missing_intervals)||0),0),
+    unexpected_missing_intervals:unexpected.reduce((sum,gap)=>sum+(Number(gap.missing_intervals)||0),0),
+    isolated_gap_count:unexpected.filter(gap=>{
       const from=Date.parse(gap.from),to=Date.parse(gap.to);
       if(!Number.isFinite(from)||!Number.isFinite(to)) return true;
       const key=new Date(from).toISOString().slice(11,16)+"-"+new Date(to).toISOString().slice(11,16);
       return !recurring.some(item=>key===item.start_time_utc+"-"+item.end_time_utc);
     }).length,
-    note:"A repeated timing pattern does not prove a market closure. Per-gap timing and duration are diagnostic only; no missing candle is filled, interpolated, or ignored."};
+    market_schedule:{timezone:"America/New_York",weekly_open:"Sunday 18:00",weekly_close:"Friday 17:00",
+      daily_maintenance:"17:00-18:00 Monday-Friday",source:"FOREX.com published spot-gold market hours",source_url:"https://www.forex.com/en/help-and-support/market-trading-hours/"},
+    note:"Only missing intervals wholly inside the standard XAUUSD weekend closure or 17:00-18:00 New York daily break are classified as expected. Holidays, provider outages, and all other gaps remain unclassified and block signal eligibility. No candle is filled or interpolated."};
 }
 
 function classifyOhlcProviderFailure(reason) {
@@ -943,15 +986,20 @@ async function fetchGoldCandlesFromXaus(symbol, interval) {
     const delta=(Date.parse(candles[i].timestamp)-Date.parse(candles[i-1].timestamp))/intervalMs;
     if(delta>1.01) gaps.push({from:candles[i-1].timestamp,to:candles[i].timestamp,missing_intervals:Math.max(1,Math.round(delta)-1)});
   }
-  const dataQuality={status:gaps.length?"GAPS_DETECTED":"CLEAN",candle_count:candles.length,
-    duplicate_count:0,rejected_completed_points:0,gap_count:gaps.length,
+  const gapDiagnostics=diagnoseCandleGaps(gaps,intervalSeconds);
+  const dataQuality={status:gapDiagnostics.unexpected_gap_count>0?"GAPS_DETECTED":"CLEAN",
+    candle_count:candles.length,duplicate_count:0,rejected_completed_points:0,gap_count:gaps.length,
     missing_intervals:gaps.reduce((sum,g)=>sum+g.missing_intervals,0),
+    expected_closure_gap_count:gapDiagnostics.expected_closure_gap_count,
+    unexpected_gap_count:gapDiagnostics.unexpected_gap_count,
+    expected_closure_missing_intervals:gapDiagnostics.expected_closure_missing_intervals,
+    unexpected_missing_intervals:gapDiagnostics.unexpected_missing_intervals,
     largest_gap_intervals:gaps.reduce((max,g)=>Math.max(max,g.missing_intervals),0),
-    gap_diagnostics:diagnoseCandleGaps(gaps),
-    note:"Gaps are reported for transparency and may reflect market closures or provider omissions; they are not silently filled."};
+    gap_diagnostics:gapDiagnostics,
+    note:"Known regular XAUUSD session closures are separated from unexpected data gaps. Unexpected gaps still block signals; no candle is filled or interpolated."};
   return {
     symbol, provider:"XAUS", provider_symbol:providerSymbol, source_url:"https://xaus.com/api/v1/chart",
-    interval, interval_seconds:intervalSeconds, status:gaps.length?"PARTIAL":"LIVE",data_quality:dataQuality,
+    interval, interval_seconds:intervalSeconds, status:dataQuality.status==="CLEAN"?"LIVE":"PARTIAL",data_quality:dataQuality,
     analysis_ready:candles.length>=60,minimum_analysis_candles:60,
     retrieved_at:new Date().toISOString(), last_candle_at:last.timestamp,
     last_candle_close_at:new Date(lastCandleCloseAt).toISOString(),
@@ -1014,16 +1062,21 @@ async function fetchGoldCandlesFromBiquote(symbol, interval) {
     if(delta>1.01) gaps.push({from:candles[i-1].timestamp,to:candles[i].timestamp,
       missing_intervals:Math.max(1,Math.round(delta)-1)});
   }
-  const dataQuality={status:gaps.length?"GAPS_DETECTED":"CLEAN",candle_count:candles.length,
-    duplicate_count:0,rejected_completed_points:0,gap_count:gaps.length,
+  const gapDiagnostics=diagnoseCandleGaps(gaps,intervalSeconds);
+  const dataQuality={status:gapDiagnostics.unexpected_gap_count>0?"GAPS_DETECTED":"CLEAN",
+    candle_count:candles.length,duplicate_count:0,rejected_completed_points:0,gap_count:gaps.length,
     missing_intervals:gaps.reduce((sum,g)=>sum+g.missing_intervals,0),
+    expected_closure_gap_count:gapDiagnostics.expected_closure_gap_count,
+    unexpected_gap_count:gapDiagnostics.unexpected_gap_count,
+    expected_closure_missing_intervals:gapDiagnostics.expected_closure_missing_intervals,
+    unexpected_missing_intervals:gapDiagnostics.unexpected_missing_intervals,
     largest_gap_intervals:gaps.reduce((max,g)=>Math.max(max,g.missing_intervals),0),
-    gaps:gaps.slice(0,50),gap_diagnostics:diagnoseCandleGaps(gaps),
-    note:"BIQUOTE gaps are reported with timestamps, never filled or interpolated. Market closures and provider omissions remain visible to downstream quality gates."};
+    gaps:gaps.slice(0,50),gap_diagnostics:gapDiagnostics,
+    note:"Known regular XAUUSD session closures are separated from unexpected data gaps. Unexpected gaps still block signals; no candle is filled or interpolated."};
   return {
     symbol,provider:"BIQUOTE",provider_symbol:"XAUUSD",
     source_url:"https://biquote.io/api/XAUUSD/ohlc",
-    interval,interval_seconds:intervalSeconds,status:gaps.length?"PARTIAL":"LIVE",data_quality:dataQuality,
+    interval,interval_seconds:intervalSeconds,status:dataQuality.status==="CLEAN"?"LIVE":"PARTIAL",data_quality:dataQuality,
     analysis_ready:candles.length>=60,minimum_analysis_candles:60,
     retrieved_at:new Date().toISOString(),last_candle_at:last.timestamp,
     last_candle_close_at:new Date(lastCloseTime).toISOString(),
@@ -2475,6 +2528,64 @@ export default {
       const diagnostic=await fetchNaifReadOnlyDiagnostic(env);
       return json(diagnostic,diagnostic.status==="UNAVAILABLE"?502:200);
     }
+    if(url.pathname==="/v1/internal/market/consensus-diagnostic"&&request.method==="GET") {
+      if(!bearerTokenMatches(request,env?.BACKEND_CANDLES_TOKEN))
+        return json({status:"UNAUTHORIZED",error:"Valid backend bearer token required",
+          signal_eligible:false,execution_enabled:false},401);
+      const symbol=url.searchParams.get("symbol")||"xau";
+      const intervals=url.searchParams.getAll("interval");
+      const requested=intervals.length?intervals:["15m","60m","1d"];
+      if(symbol!=="xau"||requested.length>3||
+         requested.some(interval=>![ "15m","60m","1d" ].includes(interval))||
+         new Set(requested).size!==requested.length)
+        return json({status:"INVALID_REQUEST",error:"Only xau with unique 15m, 60m, and 1d intervals is supported",
+          signal_eligible:false,execution_enabled:false},400);
+      const diagnostics=await Promise.all(requested.map(async interval=>{
+        try {
+          const market=await fetchGoldCandlesWithConsensus(symbol,interval);
+          const consensus=market.source_consensus??{};
+          return {interval,status:market.status??"UNAVAILABLE",
+            source_quality:market.source_quality??"UNKNOWN",
+            analysis_ready:market.analysis_ready===true,
+            candle_count:Array.isArray(market.candles)?market.candles.length:0,
+            last_candle_at:market.last_candle_at??null,
+            data_quality:market.data_quality?.status??"UNKNOWN",
+            providers:(consensus.provider_diagnostics??[]).map(provider=>({
+              provider:provider.provider,request_status:provider.request_status,
+              failure_class:provider.failure_class??null,candle_count:provider.candle_count??0,
+              last_candle_at:provider.last_candle_at??null,
+              last_candle_close_at:provider.last_candle_close_at??null,
+              age_seconds:provider.age_seconds??null,
+              freshness_limit_seconds:provider.freshness_limit_seconds??null,
+              data_quality:provider.data_quality??"UNKNOWN",
+              analysis_ready:provider.analysis_ready===true
+            })),
+            consensus:{status:consensus.status??"UNCONFIRMED",
+              overlap_candles:consensus.overlap_candles??0,
+              latest_timestamp_match:consensus.latest_timestamp_match===true,
+              latest_common_candle_at:consensus.latest_common_candle_at??null,
+              max_ohlc_spread_pct:consensus.max_ohlc_spread_pct??null,
+              tolerance_pct:consensus.tolerance_pct??CANDLE_SOURCE_MAX_SPREAD_PCT,
+              ohlc_spread_by_field_pct:consensus.ohlc_spread_by_field_pct??null},
+            execution_enabled:false
+          };
+        } catch(error) {
+          return {interval,status:"UNAVAILABLE",source_quality:"UNKNOWN",
+            analysis_ready:false,provider_failures:(error?.provider_failures??[]).map(item=>({
+              provider:item.provider,failure_class:classifyOhlcProviderFailure(item.reason)
+            })),reason:"Both independent OHLC sources could not be evaluated.",
+            execution_enabled:false};
+        }
+      }));
+      const allConverged=diagnostics.length===3&&diagnostics.every(item=>
+        item.status==="LIVE"&&item.analysis_ready&&item.source_quality==="CONVERGED"&&
+        item.consensus?.status==="CONVERGED");
+      return json({status:allConverged?"CONVERGED":"UNCONFIRMED",symbol,
+        required_intervals:["15m","60m","1d"],intervals:diagnostics,
+        signal_eligible:false,execution_enabled:false,
+        note:"Read-only source diagnostics only. This endpoint never creates or authorizes a trading signal."});
+    }
+
     if(url.pathname==="/v1/internal/market/candles"&&request.method==="GET") {
       if(!bearerTokenMatches(request,env?.BACKEND_CANDLES_TOKEN))
         return json({status:"UNAUTHORIZED",error:"Valid backend bearer token required",
@@ -2581,6 +2692,7 @@ export default {
         ];
         const result={
           signal:aligned?intraday:"NO_TRADE",
+          signal_eligible:aligned===true,
           signal_quality:{status:aligned?"PASSED":"BLOCKED",checks:qualityChecks,
             passed_checks:qualityChecks.filter(x=>x.passed).length,
             required_checks:qualityChecks.length,blocked_reasons:blockedReasons},
@@ -2644,6 +2756,7 @@ export default {
             passed_checks:0,required_checks:1,
             blocked_reasons:["Multi-timeframe market data is unavailable; directional signals are blocked."]},
           data_status:"UNAVAILABLE",market_data_status:marketDataStatus,
+          signal_eligible:false,
           signal_stability:{status:"UNAVAILABLE",confirmed:false,confirmations:0,required_confirmations:2},
           timeframes:unavailableTimeframes,provider_diagnostics:providerDiagnostics,
           session_estimate:sessionEstimate,

@@ -109,6 +109,7 @@ test("OHLC provider failures receive explicit diagnostic classes without weakeni
     const body=await response.json();
     assert.equal(response.status,200,JSON.stringify(body));
     assert.equal(body.signal,"NO_TRADE");
+    assert.equal(body.signal_eligible,false);
     assert.equal(body.confidence,0);
     assert.equal(body.execution_enabled,false);
     assert.deepEqual(body.provider_diagnostics.map(item=>item.status),
@@ -392,6 +393,165 @@ test("internal candle endpoint never returns single-source candles to an authent
     assert.deepEqual(body.candles,[]);
     assert.equal(body.analysis_ready,false);
     assert.equal(body.execution_enabled,false);
+  }finally{globalThis.fetch=originalFetch;}
+});
+
+test("consensus diagnostic reports converged XAUS and BIQUOTE data for all required timeframes without exposing candles",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?consensus-diagnostic-success-test")).default;
+  const originalFetch=globalThis.fetch,originalNow=Date.now;
+  const fixedNow=Date.parse("2026-11-25T18:00:00Z");
+  Date.now=()=>fixedNow;
+  const token="consensus-diagnostic-success-token-".padEnd(40,"x");
+  const calls=[];
+  globalThis.fetch=async input=>{
+    const url=new URL(input.url??String(input));
+    calls.push(url.href);
+    const providerInterval=url.searchParams.get("interval");
+    const interval=providerInterval==="1h"?"60m":providerInterval;
+    const intervalMs=({"15m":900000,"60m":3600000,"1d":86400000})[interval];
+    const lastClosed=Math.floor(fixedNow/intervalMs)*intervalMs-intervalMs;
+    const candles=Array.from({length:80},(_,i)=>{
+      const close=2500+i*.1;
+      return {timestamp:new Date(lastClosed-(79-i)*intervalMs).toISOString(),
+        open:close-.05,high:close+.1,low:close-.1,close};
+    });
+    if(url.hostname==="xaus.com")
+      return new Response(JSON.stringify({data_state:{status:"fresh",as_of:new Date(fixedNow).toISOString(),age_seconds:1},points:candles.map(c=>({t:Date.parse(c.timestamp)/1000,o:c.open,h:c.high,l:c.low,c:c.close}))}),{status:200});
+    if(url.hostname==="biquote.io")
+      return new Response(JSON.stringify(biquoteFixture(candles,interval)),{status:200});
+    throw new Error("Unexpected provider URL "+url.href);
+  };
+  try{
+    const response=await isolatedWorker.fetch(new Request(
+      "https://unit.test/v1/internal/market/consensus-diagnostic",{
+        headers:{authorization:"Bearer "+token}
+      }),{BACKEND_CANDLES_TOKEN:token});
+    const body=await response.json();
+    assert.equal(response.status,200,JSON.stringify(body));
+    assert.equal(body.status,"CONVERGED",JSON.stringify(body));
+    assert.equal(body.signal_eligible,false);
+    assert.equal(body.execution_enabled,false);
+    assert.deepEqual(body.intervals.map(item=>item.interval),["15m","60m","1d"]);
+    for(const item of body.intervals){
+      assert.equal(item.status,"LIVE",JSON.stringify(item));
+      assert.equal(item.source_quality,"CONVERGED");
+      assert.equal(item.analysis_ready,true);
+      assert.equal(item.consensus.status,"CONVERGED");
+      assert.equal(item.consensus.latest_timestamp_match,true);
+      assert.ok(item.consensus.overlap_candles>=3);
+      assert.equal(item.providers.length,2);
+      assert.ok(item.providers.every(provider=>provider.request_status==="FULFILLED"));
+      assert.equal("candles" in item,false);
+      assert.equal("candles" in item.providers[0],false);
+    }
+    assert.equal(calls.length,6);
+  }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
+});
+
+test("consensus diagnostic reports converged XAUS and BIQUOTE data for all required intervals",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?consensus-diagnostic-converged-test")).default;
+  const originalFetch=globalThis.fetch,originalNow=Date.now;
+  const fixedNow=Date.parse("2026-11-25T18:00:00Z");
+  Date.now=()=>fixedNow;
+  const token="consensus-diagnostic-test-token-".padEnd(40,"x");
+  const candlesByInterval={};
+  for(const [interval,ms] of [["15m",900000],["60m",3600000],["1d",86400000]]){
+    const lastClosed=Math.floor(fixedNow/ms)*ms-ms;
+    candlesByInterval[interval]=Array.from({length:80},(_,i)=>{
+      const close=2500+i*.2;
+      return {timestamp:new Date(lastClosed-(79-i)*ms).toISOString(),
+        open:close-.05,high:close+.15,low:close-.15,close};
+    });
+  }
+  globalThis.fetch=async url=>{
+    const parsed=new URL(String(url));
+    const interval=parsed.searchParams.get("interval");
+    const key=interval==="1h"?"60m":interval;
+    const candles=candlesByInterval[key];
+    if(!candles) throw new Error("Unexpected interval "+interval);
+    if(parsed.hostname==="biquote.io")
+      return new Response(JSON.stringify(biquoteFixture(candles,key)),{status:200});
+    return new Response(JSON.stringify({data_state:{status:"fresh",
+      as_of:new Date(fixedNow).toISOString(),age_seconds:1},
+      points:candles.map(c=>({t:Date.parse(c.timestamp)/1000,
+        o:c.open*1.0001,h:c.high*1.0001,l:c.low*1.0001,c:c.close*1.0001}))}),{status:200});
+  };
+  try{
+    const response=await isolatedWorker.fetch(new Request(
+      "https://unit.test/v1/internal/market/consensus-diagnostic",{
+        headers:{authorization:"Bearer "+token}
+      }),{BACKEND_CANDLES_TOKEN:token});
+    const body=await response.json();
+    assert.equal(response.status,200,JSON.stringify(body));
+    assert.equal(body.status,"CONVERGED");
+    assert.equal(body.signal_eligible,false);
+    assert.equal(body.execution_enabled,false);
+    assert.deepEqual(body.intervals.map(item=>item.interval),["15m","60m","1d"]);
+    for(const item of body.intervals){
+      assert.equal(item.status,"LIVE");
+      assert.equal(item.source_quality,"CONVERGED");
+      assert.equal(item.consensus.status,"CONVERGED");
+      assert.equal(item.consensus.latest_timestamp_match,true);
+      assert.ok(item.consensus.overlap_candles>=3);
+      assert.ok(item.consensus.max_ohlc_spread_pct<=0.5);
+      assert.deepEqual(item.providers.map(provider=>provider.provider),["XAUS","BIQUOTE"]);
+    }
+  }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
+});
+
+test("consensus diagnostic remains unconfirmed when one provider is unavailable",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?consensus-diagnostic-single-source-test")).default;
+  const originalFetch=globalThis.fetch,originalNow=Date.now;
+  const fixedNow=Date.parse("2026-11-25T18:00:00Z");
+  Date.now=()=>fixedNow;
+  const token="consensus-diagnostic-test-token-".padEnd(40,"x");
+  const ms=3600000,lastClosed=Math.floor(fixedNow/ms)*ms-ms;
+  const candles=Array.from({length:80},(_,i)=>{
+    const close=2500+i*.2;
+    return {timestamp:new Date(lastClosed-(79-i)*ms).toISOString(),
+      open:close-.05,high:close+.15,low:close-.15,close};
+  });
+  globalThis.fetch=async url=>{
+    const parsed=new URL(url.url??String(url));
+    if(parsed.hostname==="biquote.io") return new Response("unavailable",{status:503});
+    return new Response(JSON.stringify({data_state:{status:"fresh",as_of:new Date(fixedNow).toISOString(),age_seconds:1},points:candles.map(c=>({t:Date.parse(c.timestamp)/1000,o:c.open,h:c.high,l:c.low,c:c.close}))}),{status:200});
+  };
+  try{
+    const response=await isolatedWorker.fetch(new Request(
+      "https://unit.test/v1/internal/market/consensus-diagnostic?interval=60m",{
+        headers:{authorization:"Bearer "+token}
+      }),{BACKEND_CANDLES_TOKEN:token});
+    const body=await response.json();
+    assert.equal(response.status,200,JSON.stringify(body));
+    assert.equal(body.status,"UNCONFIRMED");
+    assert.equal(body.signal_eligible,false);
+    assert.equal(body.execution_enabled,false);
+    assert.equal(body.intervals[0].status,"UNCONFIRMED");
+    assert.equal(body.intervals[0].source_quality,"SINGLE_SOURCE");
+    assert.deepEqual(body.intervals[0].providers.map(provider=>provider.provider),["XAUS","BIQUOTE"]);
+    assert.equal(body.intervals[0].providers[1].request_status,"REJECTED");
+  }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
+});
+
+test("consensus diagnostic is bearer protected and rejects unsupported intervals without provider access",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?consensus-diagnostic-auth-test")).default;
+  const originalFetch=globalThis.fetch;
+  let providerCalls=0;
+  const token="consensus-diagnostic-test-token-".padEnd(40,"x");
+  globalThis.fetch=async()=>{providerCalls++;throw new Error("Provider must not be called");};
+  try{
+    const url="https://unit.test/v1/internal/market/consensus-diagnostic";
+    const missing=await isolatedWorker.fetch(new Request(url),{});
+    assert.equal(missing.status,401);
+    const invalid=await isolatedWorker.fetch(new Request(url+"?symbol=xau&interval=5m",{
+      headers:{authorization:"Bearer "+token}
+    }),{BACKEND_CANDLES_TOKEN:token});
+    assert.equal(invalid.status,400);
+    const duplicate=await isolatedWorker.fetch(new Request(url+"?interval=15m&interval=15m",{
+      headers:{authorization:"Bearer "+token}
+    }),{BACKEND_CANDLES_TOKEN:token});
+    assert.equal(duplicate.status,400);
+    assert.equal(providerCalls,0);
   }finally{globalThis.fetch=originalFetch;}
 });
 
@@ -689,28 +849,66 @@ test("signal endpoint blocks stale candles", async () => {
   assert.equal(body.execution_enabled,false);
 });
 
-test("signal endpoint blocks fresh but gapped candle history", async () => {
+test("signal endpoint accepts regular XAUUSD weekend and maintenance closures but reports them", async () => {
+  const originalNow=Date.now;
+  const fixedNow=Date.parse("2026-11-25T18:00:00Z");
+  Date.now=()=>fixedNow;
+  const sessionTime=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
   const candles=[];
-  let close=100;
-  for(let i=0;i<80;i++){
+  let close=2500;
+  for(let timestamp=fixedNow; candles.length<80; timestamp-=3600000){
+    const parts=Object.fromEntries(sessionTime.formatToParts(new Date(timestamp)).map(part=>[part.type,part.value]));
+    const hour=Number(parts.hour);
+    const closed=parts.weekday==="Sat"||(parts.weekday==="Sun"&&hour<18)||
+      (parts.weekday==="Fri"&&hour>=17)||
+      (["Mon","Tue","Wed","Thu"].includes(parts.weekday)&&hour===17);
+    if(closed) continue;
     const previous=close;
-    close+=i%2===0?0.5:-0.3;
-    if(i===79) close=previous+0.5;
-    const candleIndex=i<40?i:i+1;
-    candles.push({timestamp:new Date(Date.now()-(80-candleIndex)*3600000).toISOString(),
-      open:previous,high:Math.max(previous,close)+0.2,low:Math.min(previous,close)-0.2,close});
+    close+=0.35;
+    candles.push({timestamp:new Date(timestamp).toISOString(),open:previous,high:close+0.2,low:previous-0.2,close});
   }
-  const response=await worker.fetch(new Request("https://unit.test/v1/signals/evaluate",{
-    method:"POST",headers:{"content-type":"application/json"},
-    body:JSON.stringify({candles,timeframe_minutes:60})
-  }));
-  const body=await response.json();
-  assert.equal(response.status,200,JSON.stringify(body));
-  assert.equal(body.signal,"NO_TRADE");
-  assert.equal(body.data_status,"GAPPED");
-  assert.equal(body.gap_count,1);
-  assert.equal(body.missing_intervals,1);
-  assert.equal(body.execution_enabled,false);
+  candles.reverse();
+  try{
+    const response=await worker.fetch(new Request("https://unit.test/v1/signals/evaluate",{
+      method:"POST",headers:{"content-type":"application/json"},
+      body:JSON.stringify({candles,timeframe_minutes:60})
+    }));
+    const body=await response.json();
+    assert.equal(response.status,200,JSON.stringify(body));
+    assert.notEqual(body.data_status,"GAPPED",JSON.stringify(body));
+    assert.equal(body.gap_diagnostics.classification,"EXPECTED_MARKET_CLOSURES_ONLY");
+    assert.ok(body.gap_diagnostics.expected_closure_gap_count>0);
+    assert.equal(body.gap_diagnostics.unexpected_gap_count,0);
+    assert.equal(body.execution_enabled,false);
+  }finally{Date.now=originalNow;}
+});
+
+test("signal endpoint blocks fresh but gapped candle history", async () => {
+  const originalNow=Date.now;
+  Date.now=()=>Date.parse("2026-11-25T18:00:00Z");
+  try{
+    const candles=[];
+    let close=100;
+    for(let i=0;i<80;i++){
+      const previous=close;
+      close+=i%2===0?0.5:-0.3;
+      if(i===79) close=previous+0.5;
+      const candleIndex=i<40?i:i+1;
+      candles.push({timestamp:new Date(Date.now()-(80-candleIndex)*3600000).toISOString(),
+        open:previous,high:Math.max(previous,close)+0.2,low:Math.min(previous,close)-0.2,close});
+    }
+    const response=await worker.fetch(new Request("https://unit.test/v1/signals/evaluate",{
+      method:"POST",headers:{"content-type":"application/json"},
+      body:JSON.stringify({candles,timeframe_minutes:60})
+    }));
+    const body=await response.json();
+    assert.equal(response.status,200,JSON.stringify(body));
+    assert.equal(body.signal,"NO_TRADE");
+    assert.equal(body.data_status,"GAPPED");
+    assert.equal(body.gap_count,1);
+    assert.equal(body.missing_intervals,1);
+    assert.equal(body.execution_enabled,false);
+  }finally{Date.now=originalNow;}
 });
 
 test("signal endpoint blocks non-integral candle intervals instead of tolerating partial gaps", async () => {
@@ -1329,7 +1527,13 @@ test("OHLC feed rejects duplicate completed candle timestamps", async () => {
 test("OHLC endpoint reports missing intervals without fabricating candles", async () => {
   const intervalMs=3600000,lastClosed=Math.floor(Date.now()/intervalMs)*intervalMs-intervalMs;
   const candles=Array.from({length:80},(_,i)=>{const close=2600+i*.1;return {timestamp:new Date(lastClosed-(79-i)*intervalMs).toISOString(),open:close,high:close+1,low:close-1,close};});
-  candles.splice(35,1);
+  const sessionTime=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+  const gapIndex=candles.findIndex(candle=>{
+    const parts=Object.fromEntries(sessionTime.formatToParts(new Date(candle.timestamp)).map(part=>[part.type,part.value]));
+    return ["Mon","Tue","Wed","Thu","Fri"].includes(parts.weekday)&&Number(parts.hour)>=10&&Number(parts.hour)<16;
+  });
+  assert.notEqual(gapIndex,-1,"fixture must remove a candle during an open XAU session");
+  candles.splice(gapIndex,1);
   globalThis.fetch=async()=>new Response(JSON.stringify(xausChartFixture(candles)),{status:200});
   try {
     const response=await worker.fetch(new Request("https://unit.test/v1/market/candles?symbol=xau&interval=60m"));
@@ -1486,6 +1690,7 @@ test("multi-timeframe endpoint requires 15m, 60m, daily trend and temporally sta
     const firstBody=await firstResponse.json();
     assert.equal(firstResponse.status,200);
     assert.equal(firstBody.signal,"NO_TRADE");
+    assert.equal(firstBody.signal_eligible,false);
     assert.equal(firstBody.signal_stability.status,"AWAITING_CONFIRMATION");
     assert.equal(firstBody.archive_status,"WAITING_FOR_STABILITY");
     fakeNow+=21_000;
@@ -1496,8 +1701,19 @@ test("multi-timeframe endpoint requires 15m, 60m, daily trend and temporally sta
     assert.ok(["AVAILABLE","UNAVAILABLE"].includes(body.gold18_parity.status));
     assert.equal(body.execution_enabled,false);
     assert.equal(body.signal,"BUY","Parity diagnostics must not override the independently validated XAU signal");
+    assert.equal(body.signal_eligible,true);
     assert.ok(body.market_sources.every(source=>source.market_status==="LIVE"&&source.analysis_ready===true),
       "Every timeframe must be explicitly LIVE and analysis-ready before a directional signal is allowed");
+    assert.deepEqual(body.market_sources.map(source=>source.interval),["15m","60m","1d"]);
+    for(const source of body.market_sources){
+      assert.equal(source.source_quality,"CONVERGED");
+      assert.equal(source.source_consensus.status,"CONVERGED");
+      assert.equal(source.source_consensus.latest_timestamp_match,true);
+      assert.ok(source.source_consensus.overlap_candles>=3);
+      assert.ok(Number.isFinite(source.source_consensus.max_ohlc_spread_pct));
+      assert.ok(source.source_consensus.max_ohlc_spread_pct<=0.5);
+      assert.equal(source.data_quality.status,"CLEAN");
+    }
     assert.equal(body.signal_stability.status,"CONFIRMED");
     assert.equal(body.market_provider,"XAUS+BIQUOTE");
     assert.equal(body.timeframes["15m"].signal,"BUY");
@@ -1576,6 +1792,8 @@ test("multi-timeframe signal reports the actual BIQUOTE fallback provider per ti
 
 test("multi-timeframe endpoint blocks signals when any timeframe has candle gaps", async () => {
   const originalFetch=globalThis.fetch;
+  const originalNow=Date.now;
+  Date.now=()=>Date.parse("2026-11-25T18:00:00Z");
   const candlesByInterval={};
   for(const [interval,intervalMs,count] of [["15m",900000,120],["60m",3600000,120],["1d",86400000,80]]){
     const lastClosed=Math.floor(Date.now()/intervalMs)*intervalMs-intervalMs;
@@ -1601,13 +1819,14 @@ test("multi-timeframe endpoint blocks signals when any timeframe has candle gaps
     const body=await response.json();
     assert.equal(response.status,200);
     assert.equal(body.signal,"NO_TRADE");
+    assert.equal(body.signal_eligible,false);
     assert.equal(body.market_data_status,"DEGRADED");
     assert.equal(body.timeframes["15m"].data_status,"GAPPED");
     assert.equal(body.signal_quality.status,"BLOCKED");
     assert.equal(body.signal_quality.checks.find(x=>x.id==="all_timeframe_data_quality_and_source_consensus").passed,false);
     assert.ok(body.signal_quality.blocked_reasons.some(x=>/candle gaps|source consensus/i.test(x)));
     assert.equal(body.execution_enabled,false);
-  }finally{globalThis.fetch=originalFetch;}
+  }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
 });
 
 test("multi-timeframe signal is archived once per completed 60m candle after stable confirmation", async () => {
@@ -3617,16 +3836,23 @@ test("BIQUOTE is a validated XAUUSD OHLC fallback when XAUS candle freshness met
 
 test("BIQUOTE candle endpoint exposes exact gap timestamps without filling missing bars",async()=>{
   const isolatedWorker=(await import("./worker_core.js?biquote-gap-details-test")).default;
+  const originalNow=Date.now;
+  Date.now=()=>Date.parse("2026-11-25T18:00:00Z");
   const intervalMs=15*60*1000;
   const currentBucket=Math.floor(Date.now()/intervalMs)*intervalMs;
   const bars=[];
+  const sessionTime=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+  let removedOpenSessionCandle=false;
   for(let i=0;i<90;i++){
-    if(i===37) continue;
     const openTime=currentBucket-(i+1)*intervalMs;
+    const parts=Object.fromEntries(sessionTime.formatToParts(new Date(openTime)).map(part=>[part.type,part.value]));
+    if(!removedOpenSessionCandle&&i>=2&&["Mon","Tue","Wed","Thu","Fri"].includes(parts.weekday)&&
+       Number(parts.hour)>=10&&Number(parts.hour)<16){removedOpenSessionCandle=true;continue;}
     const open=3500+i*.1,close=open+.2;
     bars.push({openTime:new Date(openTime).toISOString(),open,high:close+.1,low:open-.1,
       close,volume:0,tickVolume:100+i,isOpen:false});
   }
+  assert.ok(removedOpenSessionCandle,"fixture must remove a candle during an open XAU session");
   globalThis.fetch=async url=>{
     if(String(url).includes("xaus.com/api/v1/chart"))
       return new Response(JSON.stringify({data_state:{status:"stale",as_of:"2020-01-01T00:00:00Z",age_seconds:999999},points:[]}),
@@ -3649,17 +3875,25 @@ test("BIQUOTE candle endpoint exposes exact gap timestamps without filling missi
     assert.equal(body.data_quality.missing_intervals,1);
     assert.equal(body.data_quality.gaps.length,1);
     assert.equal(Date.parse(body.data_quality.gaps[0].to)-Date.parse(body.data_quality.gaps[0].from),2*intervalMs);
-  }finally{globalThis.fetch=originalFetch;}
+  }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
 });
 
-test("repeated UTC candle gaps are surfaced as patterns but remain unclassified",async()=>{
+test("regular XAUUSD daily maintenance and weekend closures do not count as missing feed data",async()=>{
   const isolatedWorker=(await import("./worker_core.js?biquote-recurring-gap-diagnostics-test")).default;
+  const originalNow=Date.now;
+  Date.now=()=>Date.parse("2026-11-25T18:00:00Z");
   const intervalMs=15*60*1000,currentBucket=Math.floor(Date.now()/intervalMs)*intervalMs;
+  const sessionTime=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
   const bars=[];
   for(let i=0;i<250;i++){
     const openTime=currentBucket-(i+1)*intervalMs;
     const date=new Date(openTime);
-    if(date.getUTCHours()===22) continue;
+    const parts=Object.fromEntries(sessionTime.formatToParts(date).map(part=>[part.type,part.value]));
+    const hour=Number(parts.hour),minute=Number(parts.minute);
+    const closed=parts.weekday==="Sat"||(parts.weekday==="Sun"&&hour<18)||
+      (parts.weekday==="Fri"&&hour>=17)||
+      (["Mon","Tue","Wed","Thu"].includes(parts.weekday)&&hour===17);
+    if(closed) continue;
     const open=3500+i*.05,close=open+.1;
     bars.push({openTime:date.toISOString(),open,high:close+.1,low:open-.1,
       close,volume:0,tickVolume:100+i,isOpen:false});
@@ -3678,18 +3912,20 @@ test("repeated UTC candle gaps are surfaced as patterns but remain unclassified"
     const body=await response.json();
     assert.equal(response.status,200,JSON.stringify(body));
     const diagnostics=body.data_quality.gap_diagnostics;
-    assert.equal(diagnostics.classification,"UNCLASSIFIED");
+    assert.equal(body.status,"LIVE");
+    assert.equal(body.data_quality.status,"CLEAN");
+    assert.ok(body.data_quality.expected_closure_gap_count>0);
+    assert.equal(body.data_quality.unexpected_gap_count,0);
+    assert.equal(diagnostics.classification,"EXPECTED_MARKET_CLOSURES_ONLY");
     assert.ok(Array.isArray(diagnostics.gap_details));
     assert.ok(diagnostics.gap_details.length>0);
-    assert.equal(diagnostics.gap_details[0].classification,"UNCLASSIFIED");
+    assert.equal(diagnostics.gap_details[0].classification,"EXPECTED_MARKET_CLOSURE");
     assert.ok(diagnostics.gap_details[0].elapsed_minutes>0);
-    assert.ok(diagnostics.gap_details[0].from&&diagnostics.gap_details[0].to);
     const repeated=diagnostics.recurring_windows_utc.find(x=>x.start_time_utc==="21:45"&&x.end_time_utc==="23:00");
     assert.ok(repeated&&repeated.occurrences>=2,JSON.stringify(diagnostics));
-    assert.match(diagnostics.note,/does not prove a market closure/i);
-    assert.equal(body.data_quality.status,"GAPS_DETECTED");
+    assert.match(diagnostics.note,/remain unclassified and block signal eligibility/i);
     assert.equal(body.execution_enabled,undefined);
-  }finally{globalThis.fetch=originalFetch;}
+  }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
 });
 
 test("BIQUOTE fallback rejects stale completed candles instead of fabricating a live feed",async()=>{
