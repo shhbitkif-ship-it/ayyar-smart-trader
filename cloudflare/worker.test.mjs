@@ -1704,6 +1704,16 @@ test("multi-timeframe endpoint requires 15m, 60m, daily trend and temporally sta
     assert.equal(body.signal_eligible,true);
     assert.ok(body.market_sources.every(source=>source.market_status==="LIVE"&&source.analysis_ready===true),
       "Every timeframe must be explicitly LIVE and analysis-ready before a directional signal is allowed");
+    assert.deepEqual(body.market_sources.map(source=>source.interval),["15m","60m","1d"]);
+    for(const source of body.market_sources){
+      assert.equal(source.source_quality,"CONVERGED");
+      assert.equal(source.source_consensus.status,"CONVERGED");
+      assert.equal(source.source_consensus.latest_timestamp_match,true);
+      assert.ok(source.source_consensus.overlap_candles>=3);
+      assert.ok(Number.isFinite(source.source_consensus.max_ohlc_spread_pct));
+      assert.ok(source.source_consensus.max_ohlc_spread_pct<=0.5);
+      assert.equal(source.data_quality.status,"CLEAN");
+    }
     assert.equal(body.signal_stability.status,"CONFIRMED");
     assert.equal(body.market_provider,"XAUS+BIQUOTE");
     assert.equal(body.timeframes["15m"].signal,"BUY");
