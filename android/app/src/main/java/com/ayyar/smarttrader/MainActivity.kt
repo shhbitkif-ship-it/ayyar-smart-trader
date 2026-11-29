@@ -812,6 +812,7 @@ private fun fetchLatestSignal():SignalUi{
    val directionalPrices=entry.isFinite()&&stop.isFinite()&&target.isFinite()&&entry>0&&stop>0&&target>0&&
      (if(rawSignal=="BUY") stop<entry&&target>entry else if(rawSignal=="SELL") stop>entry&&target<entry else false)
    val signalVerified=responseCode in 200..299 &&
+     root.optBoolean("signal_eligible",false) &&
      rawSignal in setOf("BUY","SELL") &&
      root.optString("market_data_status")=="LIVE" &&
      quality?.optString("status")=="PASSED" &&
