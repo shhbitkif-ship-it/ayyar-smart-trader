@@ -9,11 +9,11 @@ def candles(n,step,start):
  return [Candle(timestamp=start+timedelta(minutes=step*i),open=2600+i*.1,high=2600+i*.1+.2,low=2600+i*.1-.2,close=2600+i*.1,volume=10) for i in range(n)]
 
 def test_insufficient_data_is_no_trade():
- now=datetime.now(timezone.utc); req=EvaluateRequest(symbol="XAUUSD",candles=candles(20,1,now-timedelta(minutes=19)))
+ now=datetime.now(timezone.utc); req=EvaluateRequest(symbol="XAUUSD",candles=candles(20,1,now-timedelta(minutes=20)))
  out=evaluate(req,now); assert out.action=="NO_TRADE" and out.status=="INSUFFICIENT_DATA"
 
 def test_missing_confirmation_is_no_trade():
- now=datetime.now(timezone.utc); req=EvaluateRequest(symbol="XAUUSD",candles=candles(220,1,now-timedelta(minutes=219)))
+ now=datetime.now(timezone.utc); req=EvaluateRequest(symbol="XAUUSD",candles=candles(220,1,now-timedelta(minutes=220)))
  out=evaluate(req,now); assert out.action=="NO_TRADE" and "confirmation" in out.reason.lower()
 
 def test_stale_data_rejected():
@@ -27,7 +27,7 @@ def test_future_data_rejected():
 
 def test_analysis_includes_requested_indicators():
  now=datetime.now(timezone.utc)
- req=EvaluateRequest(symbol="XAUUSD",candles=candles(220,1,now-timedelta(minutes=219)))
+ req=EvaluateRequest(symbol="XAUUSD",candles=candles(220,1,now-timedelta(minutes=220)))
  out=evaluate(req,now)
  assert out.action=="NO_TRADE"
  assert {"ema20","ema50","ema100","ema200","rsi14","macd","bollinger20","atr14","support_resistance","fibonacci"} <= set(out.analysis)
@@ -247,7 +247,7 @@ def test_market_regime_flags_extreme_volatility_as_weak():
 
 def test_engine_exposes_market_regime_analysis():
     now = datetime.now(timezone.utc)
-    req = EvaluateRequest(symbol="XAUUSD", candles=candles(220, 1, now-timedelta(minutes=219)))
+    req = EvaluateRequest(symbol="XAUUSD", candles=candles(220, 1, now-timedelta(minutes=220)))
     result = evaluate(req, now)
     assert result.analysis["trend"] in {"BULLISH", "BEARISH", "SIDEWAYS", "UNKNOWN"}
     assert result.analysis["signal_quality"] in {"GOOD", "WEAK", "INSUFFICIENT"}
@@ -300,7 +300,7 @@ def test_engine_analysis_exposes_volatility_regime():
     now = datetime.now(timezone.utc)
     req = EvaluateRequest(
         symbol="XAUUSD",
-        candles=candles(220, 1, now-timedelta(minutes=219)),
+        candles=candles(220, 1, now-timedelta(minutes=220)),
     )
     result = evaluate(req, now)
     assert result.analysis["volatility_regime"] in {"LOW", "NORMAL", "HIGH", "UNKNOWN"}
