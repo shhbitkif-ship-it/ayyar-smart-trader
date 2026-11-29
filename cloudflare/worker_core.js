@@ -792,6 +792,7 @@ function evaluateSignal(payload) {
     entry:side==="NO_TRADE"?null:round6(entry),stop_loss:stop===null?null:round6(stop),
     take_profit:target===null?null:round6(target),risk_reward_ratio:side==="NO_TRADE"?null:2,
     last_candle_at:last.iso,age_seconds:Math.round(ageSeconds),timeframe_minutes:timeframe,
+    gap_diagnostics:gapDiagnostics,
     reasons,execution_enabled:false,
     warning:"Analysis only. Requires genuine, correctly timestamped OHLC candles. Confidence is a confluence score, not a probability. No broker orders are placed."};
 }
