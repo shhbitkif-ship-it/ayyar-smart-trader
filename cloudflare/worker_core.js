@@ -1032,6 +1032,108 @@ async function fetchGoldCandlesFromBiquote(symbol, interval) {
   };
 }
 
+
+async function fetchNaifReadOnlyDiagnostic(env, now=Date.now()) {
+  const unavailable={status:"UNAVAILABLE",provider:"NAIF",symbol:"XAUUSD",
+    execution_enabled:false,signal_eligible:false};
+  if(typeof env?.NAIF_KEY!=="string"||!env.NAIF_KEY.trim())
+    return {...unavailable,reason:"NAIF_KEY_NOT_CONFIGURED"};
+  const headers={accept:"application/json",authorization:"Bearer "+env.NAIF_KEY.trim(),
+    "user-agent":"AyyarSmartTrader/1.0"};
+  const request=async(path)=>{
+    const response=await fetch("https://api.naif.ae/api/v1"+path,{
+      method:"GET",headers,signal:AbortSignal.timeout(8000)
+    });
+    const body=await response.json().catch(()=>null);
+    if(!response.ok) throw new Error("Naif HTTP "+response.status+
+      (body?.detail?": "+String(body.detail).slice(0,180):""));
+    if(!body||typeof body!=="object"||Array.isArray(body))
+      throw new Error("Naif returned an invalid JSON object");
+    return body;
+  };
+  try {
+    const usage=await request("/usage");
+    const resolutions=usage?.limits?.history?.resolutions;
+    const freeMinuteOnly=Array.isArray(resolutions)&&resolutions.length===1&&
+      String(resolutions[0])==="1";
+    const rates=await request("/rates?symbols=XAUUSD");
+    const item=Array.isArray(rates?.items)?rates.items.find(x=>x?.code==="XAUUSD"):null;
+    if(!item) throw new Error("Naif XAUUSD rate is missing");
+    const updatedAt=Date.parse(item.updated_at);
+    const rateAge=Number.isFinite(updatedAt)?(now-updatedAt)/1000:NaN;
+    const rateValid=Number.isFinite(Number(item.buy))&&Number(item.buy)>0&&
+      Number.isFinite(Number(item.sell))&&Number(item.sell)>0&&
+      Number(item.sell)>=Number(item.buy)&&Number.isFinite(rateAge)&&
+      rateAge>=-30&&rateAge<=120&&item.stale!==true&&
+      item.currency==="USD"&&String(item.unit||"").toLowerCase().includes("ounce");
+    const result={status:"DIAGNOSTIC_ONLY",provider:"NAIF",symbol:"XAUUSD",
+      plan:usage.plan??null,refresh:usage?.limits?.refresh??null,
+      daily_requests_remaining:usage?.today?.remaining??null,
+      daily_requests_limit:usage?.today?.limit??null,
+      history_hours:usage?.limits?.history?.hours??null,
+      history_resolutions:resolutions??null,
+      attribution_required:usage?.limits?.attribution_required===true,
+      rate:{buy:Number.isFinite(Number(item.buy))?Number(item.buy):null,
+        sell:Number.isFinite(Number(item.sell))?Number(item.sell):null,
+        currency:item.currency??null,unit:item.unit??null,
+        source_updated_at:Number.isFinite(updatedAt)?new Date(updatedAt).toISOString():null,
+        age_seconds:Number.isFinite(rateAge)?Math.round(rateAge):null,
+        provider_stale:item.stale===true,valid:rateValid},
+      execution_enabled:false,signal_eligible:false,
+      note:"Read-only provider probe. Naif free-plan minute data is not live scalping data and is never included in signal consensus."};
+    if(!rateValid) {
+      result.status="UNCONFIRMED";
+      result.reason="RATE_FRESHNESS_OR_INSTRUMENT_VALIDATION_FAILED";
+      return result;
+    }
+    if(!freeMinuteOnly) {
+      result.status="UNCONFIRMED";
+      result.reason="UNEXPECTED_FREE_PLAN_HISTORY_ENTITLEMENTS";
+      return result;
+    }
+    const candles=await request("/candles?symbol=XAUUSD&resolution=1&countback=5");
+    const bars=Array.isArray(candles?.bars)?candles.bars:[];
+    const currentBucket=Math.floor(now/60000)*60000;
+    let validBars=0,openBarsExcluded=0;
+    let previous=-Infinity;
+    for(const bar of bars) {
+      const stamp=Number(bar?.t)*1000;
+      if(!Number.isFinite(stamp)||stamp<=previous||stamp%60000!==0)
+        throw new Error("Naif candle timestamps are invalid, duplicated, or unaligned");
+      previous=stamp;
+      if(stamp>=currentBucket) {openBarsExcluded++;continue;}
+      for(const side of ["buy","sell"]) {
+        const q=bar?.[side];
+        const values=[q?.open,q?.high,q?.low,q?.close].map(Number);
+        if(!values.every(v=>Number.isFinite(v)&&v>0)||
+          values[1]<Math.max(values[0],values[3],values[2])||
+          values[2]>Math.min(values[0],values[3],values[1]))
+          throw new Error("Naif completed candle OHLC validation failed");
+      }
+      validBars++;
+    }
+    const lastCompleted=bars.filter(bar=>Number(bar?.t)*1000<currentBucket).at(-1);
+    const lastClose=lastCompleted?Number(lastCompleted.t)*1000+60000:NaN;
+    const candleAge=Number.isFinite(lastClose)?(now-lastClose)/1000:NaN;
+    if(validBars<3||!Number.isFinite(candleAge)||candleAge< -30||candleAge>180) {
+      result.status="UNCONFIRMED";
+      result.reason="INSUFFICIENT_OR_STALE_COMPLETED_CANDLES";
+      result.candle_diagnostics={received:bars.length,valid_completed:validBars,
+        open_bars_excluded:openBarsExcluded,last_completed_close_at:
+          Number.isFinite(lastClose)?new Date(lastClose).toISOString():null,
+        age_seconds:Number.isFinite(candleAge)?Math.round(candleAge):null};
+      return result;
+    }
+    result.status="PROBE_PASSED";
+    result.candle_diagnostics={received:bars.length,valid_completed:validBars,
+      open_bars_excluded:openBarsExcluded,last_completed_close_at:new Date(lastClose).toISOString(),
+      age_seconds:Math.round(candleAge)};
+    return result;
+  } catch(error) {
+    return {...unavailable,reason:String(error?.message||"Naif diagnostic failed").slice(0,240)};
+  }
+}
+
 async function fetchGoldCandles(symbol, interval) {
   let primaryError;
   try {
@@ -2363,6 +2465,13 @@ export default {
       const symbol=url.searchParams.get("symbol")||"xau",interval=url.searchParams.get("interval")||"60m";
       try { const market=await fetchGoldCandles(symbol,interval); return json({...classifyMarketRegime(market.candles),symbol,interval,provider:market.provider,last_candle_at:market.last_candle_at,execution_enabled:false}); }
       catch(e) { return json({status:"UNAVAILABLE",tradeable:false,symbol,interval,reason:String(e?.message||"Market regime unavailable"),execution_enabled:false},502); }
+    }
+    if(url.pathname==="/v1/internal/market/naif-diagnostic"&&request.method==="GET") {
+      if(!bearerTokenMatches(request,env?.BACKEND_CANDLES_TOKEN))
+        return json({status:"UNAUTHORIZED",error:"Valid backend bearer token required",
+          execution_enabled:false,signal_eligible:false},401);
+      const diagnostic=await fetchNaifReadOnlyDiagnostic(env);
+      return json(diagnostic,diagnostic.status==="UNAVAILABLE"?502:200);
     }
     if(url.pathname==="/v1/internal/market/candles"&&request.method==="GET") {
       if(!bearerTokenMatches(request,env?.BACKEND_CANDLES_TOKEN))
