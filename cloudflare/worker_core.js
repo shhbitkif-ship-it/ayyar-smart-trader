@@ -2689,7 +2689,7 @@ export default {
         const blockedReasons=[];
         if(analyses.some(a=>a.signal==="NO_TRADE"&&a.proposed_signal!=="NO_TRADE"))
           blockedReasons.push("At least one timeframe produced a directional candidate that failed its market-regime quality gate.");
-        if(!dataQualityClean) blockedReasons.push("At least one timeframe lacks clean candles, provider agreement, or attested independent source provenance.");
+        if(!dataQualityClean) blockedReasons.push("At least one timeframe lacks clean candles, source consensus/provider agreement, or attested independent source provenance.");
         if(!regimes[1].tradeable) blockedReasons.push("60m regime blocks entries: "+regimes[1].reason);
         if(intraday==="NO_TRADE") blockedReasons.push("60m timeframe has no qualified directional setup.");
         else if(!shortAligned) blockedReasons.push("15m and 60m directional signals disagree.");
