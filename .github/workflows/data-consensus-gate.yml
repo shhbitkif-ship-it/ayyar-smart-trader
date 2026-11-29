@@ -39,6 +39,7 @@ jobs:
               "xaus_spot": "https://xaus.com/api/v1/spot",
               "nerkhara_latest": "https://nerkhara.com/api/v1/latest.json",
               "biquote_health": "https://biquote.io/health",
+              "biquote_active_symbols": "https://biquote.io/api/active",
               "biquote_quote": "https://biquote.io/api/XAUUSD?allowStale=false",
               "biquote_ohlc_15m": "https://biquote.io/api/XAUUSD/ohlc?interval=15m&limit=192",
               "biquote_ohlc_60m": "https://biquote.io/api/XAUUSD/ohlc?interval=1h&limit=168",
@@ -58,6 +59,9 @@ jobs:
                       bars = data.get("bars") if isinstance(data, dict) and isinstance(data.get("bars"), list) else []
                       items = data.get("items") if isinstance(data, dict) and isinstance(data.get("items"), list) else []
                       selected_items = []
+                      active_symbols = data if isinstance(data, list) else []
+                      active_xauusd = [item for item in active_symbols
+                          if isinstance(item, dict) and str(item.get("name") or "").upper() in {"XAUUSD", "GOLD"}]
                       for item in items:
                           if isinstance(item, dict) and item.get("id") in {"gold-18k", "gold-24k", "gold-mesghal", "coin-emami", "usd", "xau"}:
                               item_stamp = item.get("updated_utc")
@@ -111,6 +115,8 @@ jobs:
                           "completed_bar_count": len(completed_bars),
                           "generated_utc": data.get("generated_utc") if isinstance(data, dict) else None,
                           "selected_price_items": selected_items,
+                          "active_symbol_count": len(active_symbols),
+                          "active_xauusd_symbols": active_xauusd,
                           "last_completed_bar": last_bar,
                           "last_bar_close_age_seconds": last_bar_close_age_seconds,
                           "quote_timestamp": data.get("timestamp") if isinstance(data, dict) else None,
