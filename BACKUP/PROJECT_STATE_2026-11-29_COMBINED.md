@@ -9,7 +9,9 @@
 ## Pull requests
 - PR #39, "Fetch authenticated higher-timeframe confirmation candles": merged into PR #38's feature branch (not into main).
 - PR #38, "Improve upstream Yahoo gold data freshness diagnostics": remains open and draft, based on main.
-- PR #38 combined CI run 46225526762 was still running when this note was written; backend tests and Cloudflare Worker tests had succeeded, Android debug APK build was still running.
+- PR #39 validation run 46225360603 completed successfully (backend tests, Cloudflare Worker tests, and Android debug APK build all passed; production smoke was skipped on PR events).
+- PR #38 latest combined CI run 46225544008 was still running when this note was refreshed; backend tests and Cloudflare Worker tests had succeeded, Android debug APK build was still running.
+- PR #38 live-data gate run 46225544000 completed successfully and confirmed fail-closed NO_TRADE behavior with unavailable/stale OHLC.
 - Live data consensus gate run 46225526765 completed successfully by correctly returning NO_TRADE when the production OHLC sources were stale/unavailable.
 
 ## Engineering changes in this snapshot
