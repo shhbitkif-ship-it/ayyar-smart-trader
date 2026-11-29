@@ -286,8 +286,12 @@ jobs:
               print("NO_TRADE_FAIL_CLOSED", json.dumps({
                   "blocked_reasons": payload.get("signal_quality", {}).get("blocked_reasons"),
                   "market_data_status": payload.get("market_data_status"),
-                  "session_estimate": payload.get("session_estimate"),
+                  "session_estimate": payload.get("session_estimate") or market.get("session_estimate"),
                   "provider_diagnostics": payload.get("provider_diagnostics"),
+                  "timeframe_reasons": {
+                      key: (value.get("reason") or (value.get("data_quality") or {}).get("reason"))
+                      for key, value in (payload.get("timeframes") or {}).items()
+                  },
                   "stability": payload.get("signal_stability", {}).get("status")
               }, ensure_ascii=False))
 
