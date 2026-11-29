@@ -854,6 +854,7 @@ function diagnoseCandleGaps(gaps) {
 
 function classifyOhlcProviderFailure(reason) {
   const message=String(reason||"");
+  if(/stale/i.test(message)&&!/missing|invalid/i.test(message)) return "SOURCE_STALE";
   if(/freshness metadata|data state is|data_state|as_of timestamp|age_seconds/i.test(message)) return "FRESHNESS_METADATA_INVALID";
   if(/stale/i.test(message)) return "SOURCE_STALE";
   if(/HTTP [0-9]{3}|fetch failed|network|timeout|provider unavailable/i.test(message)) return "PROVIDER_UNAVAILABLE";
