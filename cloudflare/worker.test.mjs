@@ -78,8 +78,10 @@ test("XAU weekend session estimate follows New York Friday close and Sunday open
   assert.equal(classifyXauWeekendSession(at("2026-11-27T22:30:00Z")).status,"WEEKEND_CLOSED_ESTIMATE");
   assert.equal(classifyXauWeekendSession(at("2026-11-28T12:00:00Z")).is_weekend_closed_estimate,true);
   assert.equal(classifyXauWeekendSession(at("2026-11-29T21:30:00Z")).is_weekend_closed_estimate,true);
-  assert.equal(classifyXauWeekendSession(at("2026-11-29T22:30:00Z")).status,"NOT_WEEKEND_CLOSED");
+  assert.equal(classifyXauWeekendSession(at("2026-11-29T22:30:00Z")).is_weekend_closed_estimate,true);
+  assert.equal(classifyXauWeekendSession(at("2026-11-29T23:30:00Z")).status,"NOT_WEEKEND_CLOSED");
   assert.equal(classifyXauWeekendSession(at("2026-07-05T20:30:00Z")).is_weekend_closed_estimate,true);
+  assert.equal(classifyXauWeekendSession(at("2026-07-05T22:30:00Z")).status,"NOT_WEEKEND_CLOSED");
   assert.throws(()=>classifyXauWeekendSession(NaN),/finite timestamp/);
 });
 
