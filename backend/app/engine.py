@@ -75,9 +75,11 @@ def evaluate(request: EvaluateRequest, now: datetime | None = None) -> SignalRes
         if any(candles[i + 1].timestamp - candles[i].timestamp > max_gap for i in range(len(candles)-1)):
             return SignalResponse(**base,action="NO_TRADE",status="STALE",reason="Missing candles create a gap in the intraday market history.")
     latest=candles[-1]
-    latest_time=latest.timestamp.astimezone(timezone.utc); max_age=TIMEFRAME_AGE[request.timeframe]
-    if latest_time > now+timedelta(seconds=30) or now-latest_time>timedelta(minutes=max_age):
-        return SignalResponse(**base,action="NO_TRADE",status="STALE",reason="Latest market candle is stale or future-dated.")
+    latest_time=latest.timestamp.astimezone(timezone.utc)
+    max_age=TIMEFRAME_AGE[request.timeframe]
+    latest_close_time=latest_time+timedelta(minutes=TIMEFRAME_MINUTES[request.timeframe])
+    if latest_close_time > now+timedelta(seconds=30) or now-latest_close_time>timedelta(minutes=max_age):
+        return SignalResponse(**base,action="NO_TRADE",status="STALE",reason="Latest completed market candle is stale or future-dated.")
     if len(candles)<200: return SignalResponse(**base,action="NO_TRADE",status="INSUFFICIENT_DATA",reason="At least 200 candles are required for EMA200 and stable trend context.")
     highs=[c.high for c in candles]; lows=[c.low for c in candles]; closes=[c.close for c in candles]; volumes=[c.volume for c in candles]
     e20,e50,e100,e200=[ema(closes,p) for p in (20,50,100,200)]; momentum=rsi(closes,14)
@@ -98,12 +100,15 @@ def evaluate(request: EvaluateRequest, now: datetime | None = None) -> SignalRes
         return SignalResponse(**base,action="NO_TRADE",status="STALE",reason="Duplicate confirmation candle timestamps detected.")
     if any(confirm[i].timestamp > confirm[i + 1].timestamp for i in range(len(confirm)-1)):
         return SignalResponse(**base,action="NO_TRADE",status="STALE",reason="Confirmation candle timestamps are out of order; input history must be strictly chronological.")
-    confirm_time=confirm[-1].timestamp
-    confirm_time=confirm_time.astimezone(timezone.utc)
+    confirm_time=confirm[-1].timestamp.astimezone(timezone.utc)
     confirmation_timeframes = {"15m": "1h", "1h": "1d"}
     confirmation_timeframe = confirmation_timeframes.get(request.timeframe)
+    confirmation_interval_minutes = TIMEFRAME_MINUTES.get(confirmation_timeframe, TIMEFRAME_MINUTES[request.timeframe])
     confirmation_max_age = TIMEFRAME_AGE.get(confirmation_timeframe, max_age * 2)
-    if confirm_time>now+timedelta(seconds=30) or confirm_time>latest_time+timedelta(seconds=30) or now-confirm_time>timedelta(minutes=confirmation_max_age):
+    confirmation_close_time=confirm_time+timedelta(minutes=confirmation_interval_minutes)
+    if (confirmation_close_time>now+timedelta(seconds=30)
+            or confirmation_close_time>latest_close_time+timedelta(seconds=30)
+            or now-confirmation_close_time>timedelta(minutes=confirmation_max_age)):
         return SignalResponse(**base,action="NO_TRADE",status="STALE",reason="Higher-timeframe confirmation data is stale or future-dated.")
     cc=[c.close for c in confirm]; cf,cs=ema(cc,20),ema(cc,50)
     if not cf or not cs: return SignalResponse(**base,action="NO_TRADE",status="INSUFFICIENT_DATA",reason="At least 50 confirmation candles are required.")
