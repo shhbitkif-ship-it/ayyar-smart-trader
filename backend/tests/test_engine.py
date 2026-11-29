@@ -85,6 +85,46 @@ def test_confirmation_candle_newer_than_market_data_is_rejected():
     assert "confirmation data is stale" in result.reason.lower()
 
 
+@pytest.mark.parametrize(
+    "timeframe,market_step,confirmation_step,confirmation_age",
+    [("15m", 15, 60, 90), ("1h", 60, 1440, 2160)],
+)
+def test_confirmation_freshness_uses_the_confirmation_timeframe_window(
+    timeframe, market_step, confirmation_step, confirmation_age
+):
+    now = datetime.now(timezone.utc)
+    market = candles(220, market_step, now - timedelta(minutes=market_step * 220))
+    confirmation = candles(
+        60,
+        confirmation_step,
+        now - timedelta(minutes=confirmation_age + confirmation_step * 59),
+    )
+    req = EvaluateRequest(
+        symbol="XAUUSD",
+        timeframe=timeframe,
+        candles=market,
+        confirmation_candles=confirmation,
+    )
+    result = evaluate(req, now)
+    assert result.status != "STALE"
+
+
+def test_confirmation_older_than_its_timeframe_window_is_stale():
+    now = datetime.now(timezone.utc)
+    market = candles(220, 15, now - timedelta(minutes=220 * 15))
+    confirmation = candles(60, 60, now - timedelta(minutes=121 + 59 * 60))
+    req = EvaluateRequest(
+        symbol="XAUUSD",
+        timeframe="15m",
+        candles=market,
+        confirmation_candles=confirmation,
+    )
+    result = evaluate(req, now)
+    assert result.action == "NO_TRADE"
+    assert result.status == "STALE"
+    assert "confirmation data is stale" in result.reason.lower()
+
+
 def test_duplicate_confirmation_timestamps_are_rejected():
     now = datetime.now(timezone.utc)
     market = candles(220, 1, now - timedelta(minutes=220))
