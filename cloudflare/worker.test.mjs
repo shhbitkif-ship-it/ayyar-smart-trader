@@ -1662,7 +1662,7 @@ test("multi-timeframe endpoint requires 15m, 60m, daily trend and temporally sta
     async list({prefix,limit}){return {keys:[...store.keys()].filter(k=>k.startsWith(prefix)).slice(0,limit).map(name=>({name}))};},
     async get(key){return store.get(key)?.value??null;}
   };
-  const env={SIGNAL_HISTORY:kv,__signalClock:()=>fakeNow};
+  const env={SIGNAL_HISTORY:kv,__signalClock:()=>fakeNow,OHLC_PROVIDER_INDEPENDENCE_VERIFIED:"true"};
   const candlesByInterval={};
   for (const [interval,intervalMs,count] of [["15m",900000,120],["60m",3600000,120],["1d",86400000,80]]) {
     const lastClosed=Math.floor(Date.now()/intervalMs)*intervalMs-intervalMs;
