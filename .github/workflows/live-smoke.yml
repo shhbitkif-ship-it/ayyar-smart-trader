@@ -8,7 +8,7 @@ on:
       - "cloudflare/**"
   workflow_dispatch:
   schedule:
-    - cron: '23 */6 * * *' # Run live diagnostics every six hours (UTC)
+    - cron: '23 */6 * * *' # Run live diagnostics every six hours (UTC); push changes also verify production
 
 permissions:
   contents: read
