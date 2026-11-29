@@ -727,11 +727,13 @@ function evaluateSignal(payload) {
       irregular_intervals:irregularIntervals.slice(0,20),last_candle_at:last.iso,
       age_seconds:Math.round(ageSeconds),timeframe_minutes:timeframe,execution_enabled:false};
   }
-  if(gaps.length){
-    return {signal:"NO_TRADE",confidence:0,reason:"Candle history contains missing intervals; signal generation is blocked until a continuous history is available.",
+  const gapDiagnostics=diagnoseCandleGaps(gaps,timeframe*60);
+  if(gapDiagnostics.unexpected_gap_count>0){
+    return {signal:"NO_TRADE",confidence:0,reason:"Candle history contains missing intervals outside the known XAUUSD market schedule; signal generation is blocked.",
       data_status:"GAPPED",gap_count:gaps.length,
       missing_intervals:gaps.reduce((sum,g)=>sum+g.missing_intervals,0),
       largest_gap_intervals:gaps.reduce((max,g)=>Math.max(max,g.missing_intervals),0),
+      gap_diagnostics:gapDiagnostics,
       gaps:gaps.slice(0,20),last_candle_at:last.iso,age_seconds:Math.round(ageSeconds),
       timeframe_minutes:timeframe,execution_enabled:false};
   }
