@@ -100,9 +100,9 @@ def evaluate(request: EvaluateRequest, now: datetime | None = None) -> SignalRes
         return SignalResponse(**base,action="NO_TRADE",status="STALE",reason="Confirmation candle timestamps are out of order; input history must be strictly chronological.")
     confirm_time=confirm[-1].timestamp
     confirm_time=confirm_time.astimezone(timezone.utc)
-    confirmation_max_age = (
-        TIMEFRAME_AGE["1d"] if request.timeframe == "1h" else max_age * 2
-    )
+    confirmation_timeframes = {"15m": "1h", "1h": "1d"}
+    confirmation_timeframe = confirmation_timeframes.get(request.timeframe)
+    confirmation_max_age = TIMEFRAME_AGE.get(confirmation_timeframe, max_age * 2)
     if confirm_time>now+timedelta(seconds=30) or confirm_time>latest_time+timedelta(seconds=30) or now-confirm_time>timedelta(minutes=confirmation_max_age):
         return SignalResponse(**base,action="NO_TRADE",status="STALE",reason="Higher-timeframe confirmation data is stale or future-dated.")
     cc=[c.close for c in confirm]; cf,cs=ema(cc,20),ema(cc,50)
