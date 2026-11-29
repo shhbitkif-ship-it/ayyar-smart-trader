@@ -2859,8 +2859,26 @@ export default {
     }
     if(url.pathname==="/v1/market/status"&&request.method==="GET") {
       const s=await snapshot(env);
+      const now=Date.now();
+      const quote_health=s.quotes.map(q=>{
+        const stamp=parseStamp(q.timestamp);
+        const age=stamp?(now-stamp.getTime())/1000:null;
+        return {symbol:q.symbol,source:q.source||null,status:q.status,
+          timestamp:stamp?stamp.toISOString():null,age_seconds:age===null?null:Math.round(age*10)/10,
+          unit:q.unit||null,reason:q.meta?.reason||null,
+          unit_valid:q.meta?.unit_valid===true};
+      });
+      const source_health=[...new Set(quote_health.map(q=>q.source).filter(Boolean))].map(source=>{
+        const rows=quote_health.filter(q=>q.source===source);
+        return {source,total:rows.length,live:rows.filter(q=>q.status==="LIVE").length,
+          stale:rows.filter(q=>q.status==="STALE").length,
+          unavailable:rows.filter(q=>q.status==="UNAVAILABLE").length};
+      });
       return json({status:s.status,as_of:s.as_of,live_quotes:s.quotes.filter(q=>q.status==="LIVE").length,
-        total_quotes:s.quotes.length,session_estimate:classifyXauWeekendSession(),attribution:s.attribution});
+        total_quotes:s.quotes.length,session_estimate:classifyXauWeekendSession(),
+        quote_health,source_health,attribution:s.attribution,
+        note:"Quote health describes validated indicative snapshots only; it does not prove upstream tick connectivity or broker execution availability.",
+        execution_enabled:false});
     }
     if(url.pathname==="/v1/risk/policy"&&request.method==="GET") return json({
       default_risk_per_trade:0.01,max_daily_loss:0.03,max_drawdown:0.08,execution_enabled:false,

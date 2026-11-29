@@ -3711,6 +3711,28 @@ test("market status endpoint exposes accurate partial quote counts", async () =>
   } finally { globalThis.fetch=originalFetch; }
 });
 
+test("market status exposes per-symbol and per-source health without exposing prices",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?market-status-source-health-test")).default;
+  globalThis.fetch=async()=>new Response(JSON.stringify({
+    generated_utc:new Date().toISOString(),
+    items:freshItems
+  }),{status:200,headers:{"content-type":"application/json"}});
+  try{
+    const response=await isolatedWorker.fetch(new Request("https://unit.test/v1/market/status"));
+    const body=await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.quote_health.length,8);
+    assert.ok(body.quote_health.every(row=>typeof row.symbol==="string"&&
+      ["LIVE","STALE","UNAVAILABLE"].includes(row.status)&&
+      !Object.hasOwn(row,"price")&&!Object.hasOwn(row,"credential")));
+    assert.equal(body.source_health.length,1);
+    assert.equal(body.source_health[0].source,"NerkhAra");
+    assert.equal(body.source_health[0].live,8);
+    assert.equal(body.execution_enabled,false);
+    assert.match(body.note,/does not prove/i);
+  }finally{globalThis.fetch=originalFetch;}
+});
+
 test("market status endpoint reports zero live quotes when providers fail", async () => {
   const isolatedWorker=(await import("./worker_core.js?market-status-unavailable-test")).default;
   globalThis.fetch=async()=>new Response("upstream unavailable",{status:503});
