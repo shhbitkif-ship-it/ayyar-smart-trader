@@ -275,8 +275,8 @@ def test_server_verified_candle_client_accepts_only_authenticated_consensus_payl
         })
     payload = {
         "status": "LIVE", "analysis_ready": True, "origin": "SERVER_PROVIDER_CONSENSUS",
-        "provenance_verified": True, "source_quality": "CONVERGED",
-        "source_consensus": {"status": "CONVERGED"}, "data_quality": {"status": "CLEAN"},
+        "provenance_verified": True, "source_independence_verified": True, "source_quality": "CONVERGED",
+        "source_consensus": {"status": "CONVERGED", "independence_status": "VERIFIED"}, "data_quality": {"status": "CLEAN"},
         "interval": "15m", "candles": candles, "provider": "XAUS+BIQUOTE",
     }
 
@@ -329,8 +329,8 @@ def test_server_verified_candle_client_supports_all_confirmed_timeframes(monkeyp
             })
         payload = {
             "status": "LIVE", "analysis_ready": True, "origin": "SERVER_PROVIDER_CONSENSUS",
-            "provenance_verified": True, "source_quality": "CONVERGED",
-            "source_consensus": {"status": "CONVERGED"}, "data_quality": {"status": "CLEAN"},
+            "provenance_verified": True, "source_independence_verified": True, "source_quality": "CONVERGED",
+            "source_consensus": {"status": "CONVERGED", "independence_status": "VERIFIED"}, "data_quality": {"status": "CLEAN"},
             "interval": interval, "candles": candles, "provider": "XAUS+BIQUOTE",
         }
 
