@@ -397,7 +397,8 @@ test("internal candle endpoint never returns single-source candles to an authent
 
 test("consensus diagnostic reports converged XAUS and BIQUOTE data for all required timeframes without exposing candles",async()=>{
   const isolatedWorker=(await import("./worker_core.js?consensus-diagnostic-success-test")).default;
-  const originalFetch=globalThis.fetch;
+  const originalFetch=globalThis.fetch,originalNow=Date.now;
+  Date.now=()=>Date.parse("2026-11-25T18:00:00Z");
   const token="consensus-diagnostic-success-token-".padEnd(40,"x");
   const calls=[];
   globalThis.fetch=async input=>{
@@ -441,7 +442,7 @@ test("consensus diagnostic reports converged XAUS and BIQUOTE data for all requi
       assert.equal("candles" in item.providers[0],false);
     }
     assert.equal(calls.length,6);
-  }finally{globalThis.fetch=originalFetch;}
+  }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
 });
 
 test("consensus diagnostic reports converged XAUS and BIQUOTE data for all required intervals",async()=>{
@@ -508,7 +509,8 @@ test("consensus diagnostic remains unconfirmed when one provider is unavailable"
       open:close-.05,high:close+.15,low:close-.15,close};
   });
   globalThis.fetch=async url=>{
-    if(String(url).includes("biquote.io")) return new Response("unavailable",{status:503});
+    const parsed=new URL(url.url??String(url));
+    if(parsed.hostname==="biquote.io") return new Response("unavailable",{status:503});
     return new Response(JSON.stringify(xausChartFixture(candles)),{status:200});
   };
   try{
