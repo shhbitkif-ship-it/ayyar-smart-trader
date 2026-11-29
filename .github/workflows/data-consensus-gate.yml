@@ -286,6 +286,8 @@ jobs:
               print("NO_TRADE_FAIL_CLOSED", json.dumps({
                   "blocked_reasons": payload.get("signal_quality", {}).get("blocked_reasons"),
                   "market_data_status": payload.get("market_data_status"),
+                  "session_estimate": payload.get("session_estimate"),
+                  "provider_diagnostics": payload.get("provider_diagnostics"),
                   "stability": payload.get("signal_stability", {}).get("status")
               }, ensure_ascii=False))
 
