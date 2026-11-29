@@ -689,6 +689,40 @@ test("signal endpoint blocks stale candles", async () => {
   assert.equal(body.execution_enabled,false);
 });
 
+test("signal endpoint accepts regular XAUUSD weekend and maintenance closures but reports them", async () => {
+  const originalNow=Date.now;
+  const fixedNow=Date.parse("2026-11-25T18:00:00Z");
+  Date.now=()=>fixedNow;
+  const sessionTime=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+  const candles=[];
+  let close=2500;
+  for(let timestamp=fixedNow; candles.length<80; timestamp-=3600000){
+    const parts=Object.fromEntries(sessionTime.formatToParts(new Date(timestamp)).map(part=>[part.type,part.value]));
+    const hour=Number(parts.hour);
+    const closed=parts.weekday==="Sat"||(parts.weekday==="Sun"&&hour<18)||
+      (parts.weekday==="Fri"&&hour>=17)||
+      (["Mon","Tue","Wed","Thu"].includes(parts.weekday)&&hour===17);
+    if(closed) continue;
+    const previous=close;
+    close+=0.35;
+    candles.push({timestamp:new Date(timestamp).toISOString(),open:previous,high:close+0.2,low:previous-0.2,close});
+  }
+  candles.reverse();
+  try{
+    const response=await worker.fetch(new Request("https://unit.test/v1/signals/evaluate",{
+      method:"POST",headers:{"content-type":"application/json"},
+      body:JSON.stringify({candles,timeframe_minutes:60})
+    }));
+    const body=await response.json();
+    assert.equal(response.status,200,JSON.stringify(body));
+    assert.notEqual(body.data_status,"GAPPED",JSON.stringify(body));
+    assert.equal(body.gap_diagnostics.classification,"EXPECTED_MARKET_CLOSURES_ONLY");
+    assert.ok(body.gap_diagnostics.expected_closure_gap_count>0);
+    assert.equal(body.gap_diagnostics.unexpected_gap_count,0);
+    assert.equal(body.execution_enabled,false);
+  }finally{Date.now=originalNow;}
+});
+
 test("signal endpoint blocks fresh but gapped candle history", async () => {
   const candles=[];
   let close=100;
