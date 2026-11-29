@@ -10,7 +10,7 @@ on:
       - ".github/workflows/data-consensus-gate.yml"
   workflow_dispatch:
   schedule:
-    - cron: "41 */6 * * *"
+    - cron: "41 */6 * * *" # Periodic upstream check; push changes also run the gate
 
 permissions:
   contents: read
