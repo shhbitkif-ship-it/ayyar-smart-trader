@@ -395,6 +395,55 @@ test("internal candle endpoint never returns single-source candles to an authent
   }finally{globalThis.fetch=originalFetch;}
 });
 
+test("consensus diagnostic reports converged XAUS and BIQUOTE data for all required timeframes without exposing candles",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?consensus-diagnostic-success-test")).default;
+  const originalFetch=globalThis.fetch;
+  const token="consensus-diagnostic-success-token-".padEnd(40,"x");
+  const calls=[];
+  globalThis.fetch=async input=>{
+    const url=new URL(String(input));
+    calls.push(url.href);
+    const interval=url.searchParams.get("interval");
+    const intervalMs=({"15m":900000,"60m":3600000,"1d":86400000})[interval];
+    const lastClosed=Math.floor(Date.now()/intervalMs)*intervalMs-intervalMs;
+    const candles=Array.from({length:80},(_,i)=>{
+      const close=2500+i*.1;
+      return {timestamp:new Date(lastClosed-(79-i)*intervalMs).toISOString(),
+        open:close-.05,high:close+.1,low:close-.1,close};
+    });
+    if(url.hostname==="xaus.com")
+      return new Response(JSON.stringify(xausChartFixture(candles)),{status:200});
+    if(url.hostname==="biquote.io")
+      return new Response(JSON.stringify(biquoteFixture(candles,interval)),{status:200});
+    throw new Error("Unexpected provider URL "+url.href);
+  };
+  try{
+    const response=await isolatedWorker.fetch(new Request(
+      "https://unit.test/v1/internal/market/consensus-diagnostic",{
+        headers:{authorization:"Bearer "+token}
+      }),{BACKEND_CANDLES_TOKEN:token});
+    const body=await response.json();
+    assert.equal(response.status,200,JSON.stringify(body));
+    assert.equal(body.status,"CONVERGED",JSON.stringify(body));
+    assert.equal(body.signal_eligible,false);
+    assert.equal(body.execution_enabled,false);
+    assert.deepEqual(body.intervals.map(item=>item.interval),["15m","60m","1d"]);
+    for(const item of body.intervals){
+      assert.equal(item.status,"LIVE",JSON.stringify(item));
+      assert.equal(item.source_quality,"CONVERGED");
+      assert.equal(item.analysis_ready,true);
+      assert.equal(item.consensus.status,"CONVERGED");
+      assert.equal(item.consensus.latest_timestamp_match,true);
+      assert.ok(item.consensus.overlap_candles>=3);
+      assert.equal(item.providers.length,2);
+      assert.ok(item.providers.every(provider=>provider.request_status==="FULFILLED"));
+      assert.equal("candles" in item,false);
+      assert.equal("candles" in item.providers[0],false);
+    }
+    assert.equal(calls.length,6);
+  }finally{globalThis.fetch=originalFetch;}
+});
+
 test("consensus diagnostic is bearer protected and rejects unsupported intervals without provider access",async()=>{
   const isolatedWorker=(await import("./worker_core.js?consensus-diagnostic-auth-test")).default;
   const originalFetch=globalThis.fetch;
