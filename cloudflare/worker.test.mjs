@@ -1816,7 +1816,7 @@ test("multi-timeframe endpoint blocks signals when any timeframe has candle gaps
       {status:200,headers:{"content-type":"application/json"}});
   };
   try{
-    const response=await worker.fetch(new Request("https://unit.test/v1/signals/multi-timeframe?symbol=xau"));
+    const response=await worker.fetch(new Request("https://unit.test/v1/signals/multi-timeframe?symbol=xau"),{OHLC_PROVIDER_INDEPENDENCE_VERIFIED:"true"});
     const body=await response.json();
     assert.equal(response.status,200);
     assert.equal(body.signal,"NO_TRADE");
@@ -1859,7 +1859,7 @@ test("multi-timeframe signal is archived once per completed 60m candle after sta
       {status:200,headers:{"content-type":"application/json"}});
   };
   try{
-    const env={SIGNAL_HISTORY:kv,__signalClock:()=>fakeNow};
+    const env={SIGNAL_HISTORY:kv,__signalClock:()=>fakeNow,OHLC_PROVIDER_INDEPENDENCE_VERIFIED:"true"};
     const first=await worker.fetch(new Request("https://unit.test/v1/signals/multi-timeframe?symbol=xau"),env);
     const firstBody=await first.json();
     assert.equal(firstBody.signal,"NO_TRADE");
@@ -2123,7 +2123,7 @@ test("Telegram signal alert is sent once for a new confirmed direction and not d
   };
   try{
     const env={SIGNAL_HISTORY:kv,BOT_TOKEN:"test-token",SIGNAL_ALERT_CHAT_ID:"12345",
-      __signalClock:()=>fakeNow};
+      __signalClock:()=>fakeNow,OHLC_PROVIDER_INDEPENDENCE_VERIFIED:"true"};
     const request=()=>new Request("https://unit.test/v1/signals/multi-timeframe?symbol=xau");
     const first=await worker.fetch(request(),env);
     const firstBody=await first.json();
@@ -4059,8 +4059,9 @@ test("candle endpoint rejects fresh but insufficient BIQUOTE history instead of 
     const body=await response.json();
     assert.equal(response.status,200,JSON.stringify(body));
     assert.equal(body.signal,"NO_TRADE");
-    assert.equal(body.data_status,"UNAVAILABLE");
-    assert.match(body.reason,/candles must contain between 60 and 5000/i);
+    assert.equal(body.data_status,"UNVERIFIED");
+    assert.equal(body.source_quality,"SINGLE_SOURCE");
+    assert.match(body.reason,/attested independent upstream provenance/i);
     assert.equal(body.execution_enabled,false);
   }finally{globalThis.fetch=originalFetch;}
 });
