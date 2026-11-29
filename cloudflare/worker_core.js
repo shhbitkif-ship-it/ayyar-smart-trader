@@ -1101,7 +1101,9 @@ async function fetchNaifReadOnlyDiagnostic(env, now=Date.now()) {
       if(!Number.isFinite(stamp)||stamp<=previous||stamp%60000!==0)
         throw new Error("Naif candle timestamps are invalid, duplicated, or unaligned");
       previous=stamp;
-      if(stamp>=currentBucket) {openBarsExcluded++;continue;}
+      if(stamp>currentBucket)
+        throw new Error("Naif candle timestamp is future-dated");
+      if(stamp===currentBucket) {openBarsExcluded++;continue;}
       for(const side of ["buy","sell"]) {
         const q=bar?.[side];
         const values=[q?.open,q?.high,q?.low,q?.close].map(Number);
