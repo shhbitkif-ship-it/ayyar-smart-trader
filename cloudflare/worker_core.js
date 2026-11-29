@@ -2848,11 +2848,21 @@ export default {
       const symbol=url.searchParams.get("symbol")||"xau";
       const interval=url.searchParams.get("interval")||"60m";
       try {
-        const market=await fetchGoldCandles(symbol,interval);
+        const market=await fetchGoldCandlesWithConsensus(symbol,interval,env);
+        const eligible=market.status==="LIVE"&&market.analysis_ready===true&&
+          market.source_quality==="CONVERGED"&&market.source_consensus?.status==="CONVERGED"&&
+          market.source_consensus?.independence_status==="VERIFIED"&&market.data_quality?.status==="CLEAN";
+        if(!eligible) return json({signal:"NO_TRADE",confidence:0,data_status:"UNVERIFIED",
+          market_symbol:symbol,market_provider:market.provider,market_data_status:market.status,
+          source_quality:market.source_quality??"UNKNOWN",source_consensus:market.source_consensus??null,
+          signal_eligible:false,execution_enabled:false,
+          reason:"A directional signal requires clean OHLC agreement and attested independent upstream provenance.",
+          warning:"Price agreement alone does not prove independent sources. No trade signal is authorized."});
         const evaluated=evaluateSignal({candles:market.candles,timeframe_minutes:market.interval_seconds/60});
         return json({...evaluated,market_symbol:symbol,market_provider:market.provider,
           market_provider_symbol:market.provider_symbol,market_source_url:market.source_url,market_last_candle_at:market.last_candle_at,
-          market_data_status:market.status,execution_enabled:false});
+          market_data_status:market.status,signal_eligible:evaluated.signal!=="NO_TRADE",
+          source_independence_verified:true,execution_enabled:false});
       } catch(e) {
         return json({signal:"NO_TRADE",confidence:0,data_status:"UNAVAILABLE",
           reason:String(e?.message||"OHLC data unavailable"),execution_enabled:false,
