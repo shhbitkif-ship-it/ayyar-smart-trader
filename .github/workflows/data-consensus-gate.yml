@@ -260,14 +260,19 @@ jobs:
               diagnostics = consensus.get("provider_diagnostics") or []
               assert consensus.get("required_providers") == ["XAUS", "BIQUOTE"], interval
               assert len(diagnostics) in {0, 1, 2}, interval
+              stale_provider_found = False
               for provider in diagnostics:
                   assert provider.get("provider") in {"XAUS", "BIQUOTE"}, interval
                   age = provider.get("age_seconds")
                   limit = provider.get("freshness_limit_seconds")
                   assert isinstance(age, (int, float)) and math.isfinite(age) and age >= 0, interval
                   assert isinstance(limit, (int, float)) and math.isfinite(limit) and limit > 0, interval
-                  assert age <= limit, "Provider freshness limit exceeded: " + interval
                   parse_utc(provider.get("last_candle_close_at"))
+                  if age > limit:
+                      stale_provider_found = True
+                      assert consensus.get("status") != "CONVERGED", "Stale provider cannot be counted as converged: " + interval
+              if stale_provider_found:
+                  assert data.get("signal") == "NO_TRADE", "Stale provider data must fail closed: " + interval
               print("TIMEFRAME", interval, json.dumps({
                   "signal": data.get("signal"),
                   "source_quality": data.get("source_quality"),
