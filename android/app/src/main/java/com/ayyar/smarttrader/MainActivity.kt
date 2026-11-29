@@ -784,44 +784,42 @@ private fun fetchLatestSignal():SignalUi{
    val progress=if(quality!=null) "${quality.optInt("passed_checks")}/${quality.optInt("required_checks")} کنترل کیفیت" else "کنترل کیفیت نامشخص"
    val stability=root.optJSONObject("signal_stability")
    val sources=root.optJSONArray("market_sources") ?: JSONArray()
-   val requiredIntervals=setOf("15m","60m","1d")
-   val verifiedIntervals=mutableSetOf<String>()
-   var sourcesVerified=sources.length()==3
-   for(i in 0 until sources.length()){
-     val source=sources.optJSONObject(i)
-     if(source==null){sourcesVerified=false;continue}
-     val interval=source.optString("interval")
+   val sourceEvidence=(0 until sources.length()).mapNotNull { index ->
+     val source=sources.optJSONObject(index) ?: return@mapNotNull null
      val consensus=source.optJSONObject("source_consensus")
      val dataQuality=source.optJSONObject("data_quality")
-     val maxSpread=consensus?.optDouble("max_ohlc_spread_pct",Double.NaN) ?: Double.NaN
-     val validSource=interval in requiredIntervals && verifiedIntervals.add(interval) &&
-       source.optString("market_status")=="LIVE" &&
-       source.optBoolean("analysis_ready",false) &&
-       source.optString("source_quality")=="CONVERGED" &&
-       consensus!=null && consensus.optString("status")=="CONVERGED" &&
-       consensus.optBoolean("latest_timestamp_match",false) &&
-       consensus.optInt("overlap_candles")>=3 &&
-       maxSpread.isFinite() && maxSpread<=0.5 &&
-       dataQuality!=null && dataQuality.optString("status")=="CLEAN"
-     if(!validSource) sourcesVerified=false
+     SignalSourceEvidence(
+       interval=source.optString("interval",""),
+       marketStatus=source.optString("market_status",""),
+       analysisReady=source.optBoolean("analysis_ready",false),
+       sourceQuality=source.optString("source_quality",""),
+       consensusStatus=consensus?.optString("status","") ?: "",
+       latestTimestampMatch=consensus?.optBoolean("latest_timestamp_match",false) ?: false,
+       overlapCandles=consensus?.optInt("overlap_candles",0) ?: 0,
+       maxOhlcSpreadPct=consensus?.optDouble("max_ohlc_spread_pct",Double.NaN) ?: Double.NaN,
+       dataQualityStatus=dataQuality?.optString("status","") ?: ""
+     )
    }
    val rawSignal=root.optString("signal","NO_TRADE")
-   val entry=root.optDouble("entry",Double.NaN)
-   val stop=root.optDouble("stop_loss",Double.NaN)
-   val target=root.optDouble("take_profit",Double.NaN)
-   val directionalPrices=entry.isFinite()&&stop.isFinite()&&target.isFinite()&&entry>0&&stop>0&&target>0&&
-     (if(rawSignal=="BUY") stop<entry&&target>entry else if(rawSignal=="SELL") stop>entry&&target<entry else false)
-   val signalVerified=responseCode in 200..299 &&
-     root.optBoolean("signal_eligible",false) &&
-     rawSignal in setOf("BUY","SELL") &&
-     root.optString("market_data_status")=="LIVE" &&
-     quality?.optString("status")=="PASSED" &&
-     root.has("execution_enabled")&&!root.optBoolean("execution_enabled",true) &&
-     stability!=null && stability.optString("status")=="CONFIRMED" &&
-     stability.optBoolean("confirmed",false) &&
-     stability.optInt("confirmations")>=2 &&
-     stability.optInt("required_confirmations")==2 &&
-     sourcesVerified && directionalPrices
+   val signalVerified=SignalEligibility.isEligible(
+     SignalGateEvidence(
+       httpStatus=responseCode,
+       signal=rawSignal,
+       serverEligible=root.optBoolean("signal_eligible",false),
+       marketDataStatus=root.optString("market_data_status",""),
+       signalQualityStatus=quality?.optString("status","") ?: "",
+       executionEnabledFieldPresent=root.has("execution_enabled"),
+       executionEnabled=root.optBoolean("execution_enabled",true),
+       stabilityStatus=stability?.optString("status","") ?: "",
+       stabilityConfirmed=stability?.optBoolean("confirmed",false) ?: false,
+       confirmations=stability?.optInt("confirmations",0) ?: 0,
+       requiredConfirmations=stability?.optInt("required_confirmations",0) ?: 0,
+       entry=root.optDouble("entry",Double.NaN),
+       stopLoss=root.optDouble("stop_loss",Double.NaN),
+       takeProfit=root.optDouble("take_profit",Double.NaN),
+       sources=sourceEvidence
+     )
+   )
    val displayedSignal=if(signalVerified) rawSignal else "NO_TRADE"
    if(rawSignal in setOf("BUY","SELL")&&!signalVerified)
      reason="تأیید کامل تازگی، اجماع منابع و پایداری سیگنال دریافت نشد؛ معامله مسدود شد."
