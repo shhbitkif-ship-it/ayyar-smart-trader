@@ -398,7 +398,8 @@ test("internal candle endpoint never returns single-source candles to an authent
 test("consensus diagnostic reports converged XAUS and BIQUOTE data for all required timeframes without exposing candles",async()=>{
   const isolatedWorker=(await import("./worker_core.js?consensus-diagnostic-success-test")).default;
   const originalFetch=globalThis.fetch,originalNow=Date.now;
-  Date.now=()=>Date.parse("2026-11-25T18:00:00Z");
+  const fixedNow=Date.parse("2026-11-25T18:00:00Z");
+  Date.now=()=>fixedNow;
   const token="consensus-diagnostic-success-token-".padEnd(40,"x");
   const calls=[];
   globalThis.fetch=async input=>{
