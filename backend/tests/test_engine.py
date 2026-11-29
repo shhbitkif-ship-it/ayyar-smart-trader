@@ -109,10 +109,24 @@ def test_confirmation_freshness_uses_the_confirmation_timeframe_window(
     assert result.status != "STALE"
 
 
+def test_candle_freshness_is_measured_from_close_not_open_timestamp():
+    now = datetime.now(timezone.utc)
+    market = candles(220, 15, now - timedelta(minutes=35 + 219 * 15))
+    confirmation = candles(60, 60, now - timedelta(minutes=150 + 59 * 60))
+    req = EvaluateRequest(
+        symbol="XAUUSD",
+        timeframe="15m",
+        candles=market,
+        confirmation_candles=confirmation,
+    )
+    result = evaluate(req, now)
+    assert result.status != "STALE"
+
+
 def test_confirmation_older_than_its_timeframe_window_is_stale():
     now = datetime.now(timezone.utc)
     market = candles(220, 15, now - timedelta(minutes=220 * 15))
-    confirmation = candles(60, 60, now - timedelta(minutes=121 + 59 * 60))
+    confirmation = candles(60, 60, now - timedelta(minutes=181 + 59 * 60))
     req = EvaluateRequest(
         symbol="XAUUSD",
         timeframe="15m",
