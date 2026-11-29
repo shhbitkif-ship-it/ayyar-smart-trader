@@ -49,8 +49,8 @@ object SignalEligibility {
 
         val directionalPrices = e.entry.isFinite() && e.stopLoss.isFinite() &&
             e.takeProfit.isFinite() && e.entry > 0 && e.stopLoss > 0 && e.takeProfit > 0 &&
-            if (e.signal == "BUY") e.stopLoss < e.entry && e.takeProfit > e.entry
-            else e.stopLoss > e.entry && e.takeProfit < e.entry
+            (if (e.signal == "BUY") e.stopLoss < e.entry && e.takeProfit > e.entry
+            else e.stopLoss > e.entry && e.takeProfit < e.entry)
         if (!directionalPrices || e.sources.size != requiredIntervals.size) return false
 
         val seen = mutableSetOf<String>()
