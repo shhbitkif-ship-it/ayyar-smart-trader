@@ -814,7 +814,7 @@ function classifyMarketRegime(candles) {
 }
 
 
-const XAU_GAP_TIME_FORMATTER = new Intl.DateTimeFormat("en-US",{
+// Session convention: FOREX.com publishes spot gold Sunday 18:00-Friday 17:00 New York, with a 17:00-18:00 daily break. Broker/provider holiday schedules can differ; anything outside this regular window remains a blocking gap. See https://www.forex.com/en/help-and-support/market-trading-hours/ .\nconst XAU_GAP_TIME_FORMATTER = new Intl.DateTimeFormat("en-US",{
   timeZone:"America/New_York",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"
 });
 
@@ -887,7 +887,7 @@ function diagnoseCandleGaps(gaps,intervalSeconds) {
       return !recurring.some(item=>key===item.start_time_utc+"-"+item.end_time_utc);
     }).length,
     market_schedule:{timezone:"America/New_York",weekly_open:"Sunday 18:00",weekly_close:"Friday 17:00",
-      daily_maintenance:"17:00-18:00 Monday-Friday",source:"standard spot-gold session convention"},
+      daily_maintenance:"17:00-18:00 Monday-Friday",source:"FOREX.com published spot-gold market hours",source_url:"https://www.forex.com/en/help-and-support/market-trading-hours/"},
     note:"Only missing intervals wholly inside the standard XAUUSD weekend closure or 17:00-18:00 New York daily break are classified as expected. Holidays, provider outages, and all other gaps remain unclassified and block signal eligibility. No candle is filled or interpolated."};
 }
 
