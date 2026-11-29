@@ -175,7 +175,8 @@ def test_signal_endpoint_uses_only_server_verified_multi_source_candles(monkeypa
         interval_minutes = {"15m": 15, "1h": 60, "1d": 1440}[timeframe]
         return {"status": "LIVE", "reason": None,
                 "candles": _server_verified_candles(interval_minutes=interval_minutes),
-                "metadata": {"provenance_verified": True, "source_quality": "CONVERGED"}}
+                "metadata": {"provenance_verified": True, "source_independence_verified": True,
+                             "source_independence_status": "VERIFIED", "source_quality": "CONVERGED"}}
 
     called = {"value": False}
     def fake_evaluate(payload):
@@ -274,8 +275,8 @@ def test_server_verified_candle_client_accepts_only_authenticated_consensus_payl
         })
     payload = {
         "status": "LIVE", "analysis_ready": True, "origin": "SERVER_PROVIDER_CONSENSUS",
-        "provenance_verified": True, "source_quality": "CONVERGED",
-        "source_consensus": {"status": "CONVERGED"}, "data_quality": {"status": "CLEAN"},
+        "provenance_verified": True, "source_independence_verified": True, "source_quality": "CONVERGED",
+        "source_consensus": {"status": "CONVERGED", "independence_status": "VERIFIED"}, "data_quality": {"status": "CLEAN"},
         "interval": "15m", "candles": candles, "provider": "XAUS+BIQUOTE",
     }
 
@@ -328,8 +329,8 @@ def test_server_verified_candle_client_supports_all_confirmed_timeframes(monkeyp
             })
         payload = {
             "status": "LIVE", "analysis_ready": True, "origin": "SERVER_PROVIDER_CONSENSUS",
-            "provenance_verified": True, "source_quality": "CONVERGED",
-            "source_consensus": {"status": "CONVERGED"}, "data_quality": {"status": "CLEAN"},
+            "provenance_verified": True, "source_independence_verified": True, "source_quality": "CONVERGED",
+            "source_consensus": {"status": "CONVERGED", "independence_status": "VERIFIED"}, "data_quality": {"status": "CLEAN"},
             "interval": interval, "candles": candles, "provider": "XAUS+BIQUOTE",
         }
 

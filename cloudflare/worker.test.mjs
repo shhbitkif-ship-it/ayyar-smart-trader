@@ -431,6 +431,7 @@ test("consensus diagnostic reports converged XAUS and BIQUOTE data for all requi
     const body=await response.json();
     assert.equal(response.status,200,JSON.stringify(body));
     assert.equal(body.status,"CONVERGED",JSON.stringify(body));
+    assert.equal(body.source_independence_verified,false);
     assert.equal(body.signal_eligible,false);
     assert.equal(body.execution_enabled,false);
     assert.deepEqual(body.intervals.map(item=>item.interval),["15m","60m","1d"]);
@@ -439,6 +440,8 @@ test("consensus diagnostic reports converged XAUS and BIQUOTE data for all requi
       assert.equal(item.source_quality,"CONVERGED");
       assert.equal(item.analysis_ready,true);
       assert.equal(item.consensus.status,"CONVERGED");
+      assert.equal(item.consensus.independence_status,"UNVERIFIED");
+      assert.equal(item.consensus.independence_evidence,"NOT_ATTESTED");
       assert.equal(item.consensus.latest_timestamp_match,true);
       assert.ok(item.consensus.overlap_candles>=3);
       assert.equal(item.providers.length,2);
@@ -1626,15 +1629,11 @@ test("latest signal endpoint evaluates real provider OHLC and never enables exec
     const response=await worker.fetch(new Request("https://unit.test/v1/signals/latest?symbol=xau&interval=60m"));
     const body=await response.json();
     assert.equal(response.status,200);
-    assert.equal(body.market_data_status,"LIVE",JSON.stringify(body));
-    assert.equal(body.market_provider,"XAUS");
-    assert.equal(body.market_provider_symbol,"xau");
-    assert.equal(body.signal,"BUY");
-    assert.equal(body.signal_quality.status,"TRADEABLE");
-    assert.equal(body.signal_quality.blocked_by_regime,false);
-    assert.equal(body.market_regime.tradeable,true);
+    assert.equal(body.signal,"NO_TRADE");
+    assert.equal(body.data_status,"UNVERIFIED");
+    assert.equal(body.signal_eligible,false);
+    assert.match(body.reason,/attested independent upstream provenance/i);
     assert.equal(body.execution_enabled,false);
-    assert.equal(body.risk_reward_ratio,2);
   } finally { globalThis.fetch=originalFetch; }
 });
 
@@ -1662,7 +1661,7 @@ test("multi-timeframe endpoint requires 15m, 60m, daily trend and temporally sta
     async list({prefix,limit}){return {keys:[...store.keys()].filter(k=>k.startsWith(prefix)).slice(0,limit).map(name=>({name}))};},
     async get(key){return store.get(key)?.value??null;}
   };
-  const env={SIGNAL_HISTORY:kv,__signalClock:()=>fakeNow};
+  const env={SIGNAL_HISTORY:kv,__signalClock:()=>fakeNow,OHLC_PROVIDER_INDEPENDENCE_VERIFIED:"true"};
   const candlesByInterval={};
   for (const [interval,intervalMs,count] of [["15m",900000,120],["60m",3600000,120],["1d",86400000,80]]) {
     const lastClosed=Math.floor(Date.now()/intervalMs)*intervalMs-intervalMs;
@@ -1817,7 +1816,7 @@ test("multi-timeframe endpoint blocks signals when any timeframe has candle gaps
       {status:200,headers:{"content-type":"application/json"}});
   };
   try{
-    const response=await worker.fetch(new Request("https://unit.test/v1/signals/multi-timeframe?symbol=xau"));
+    const response=await worker.fetch(new Request("https://unit.test/v1/signals/multi-timeframe?symbol=xau"),{OHLC_PROVIDER_INDEPENDENCE_VERIFIED:"true"});
     const body=await response.json();
     assert.equal(response.status,200);
     assert.equal(body.signal,"NO_TRADE");
@@ -1860,7 +1859,7 @@ test("multi-timeframe signal is archived once per completed 60m candle after sta
       {status:200,headers:{"content-type":"application/json"}});
   };
   try{
-    const env={SIGNAL_HISTORY:kv,__signalClock:()=>fakeNow};
+    const env={SIGNAL_HISTORY:kv,__signalClock:()=>fakeNow,OHLC_PROVIDER_INDEPENDENCE_VERIFIED:"true"};
     const first=await worker.fetch(new Request("https://unit.test/v1/signals/multi-timeframe?symbol=xau"),env);
     const firstBody=await first.json();
     assert.equal(firstBody.signal,"NO_TRADE");
@@ -2124,7 +2123,7 @@ test("Telegram signal alert is sent once for a new confirmed direction and not d
   };
   try{
     const env={SIGNAL_HISTORY:kv,BOT_TOKEN:"test-token",SIGNAL_ALERT_CHAT_ID:"12345",
-      __signalClock:()=>fakeNow};
+      __signalClock:()=>fakeNow,OHLC_PROVIDER_INDEPENDENCE_VERIFIED:"true"};
     const request=()=>new Request("https://unit.test/v1/signals/multi-timeframe?symbol=xau");
     const first=await worker.fetch(request(),env);
     const firstBody=await first.json();
@@ -4060,8 +4059,9 @@ test("candle endpoint rejects fresh but insufficient BIQUOTE history instead of 
     const body=await response.json();
     assert.equal(response.status,200,JSON.stringify(body));
     assert.equal(body.signal,"NO_TRADE");
-    assert.equal(body.data_status,"UNAVAILABLE");
-    assert.match(body.reason,/candles must contain between 60 and 5000/i);
+    assert.equal(body.data_status,"UNVERIFIED");
+    assert.equal(body.source_quality,"SINGLE_SOURCE");
+    assert.match(body.reason,/attested independent upstream provenance/i);
     assert.equal(body.execution_enabled,false);
   }finally{globalThis.fetch=originalFetch;}
 });

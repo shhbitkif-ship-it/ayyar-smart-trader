@@ -1214,7 +1214,10 @@ async function fetchGoldCandles(symbol, interval) {
 const CANDLE_SOURCE_MAX_SPREAD_PCT = 0.5;
 const CANDLE_SOURCE_MIN_OVERLAP = 3;
 
-async function fetchGoldCandlesWithConsensus(symbol, interval) {
+async function fetchGoldCandlesWithConsensus(symbol, interval, env={}) {
+  // Price agreement is not proof of independent upstream data lineage.
+  // Require an explicit operator attestation before provider agreement can authorize signals.
+  const independenceVerified=env?.OHLC_PROVIDER_INDEPENDENCE_VERIFIED==="true";
   const results = await Promise.allSettled([
     fetchGoldCandlesFromXaus(symbol, interval),
     fetchGoldCandlesFromBiquote(symbol, interval)
@@ -1259,6 +1262,8 @@ async function fetchGoldCandlesWithConsensus(symbol, interval) {
       status: "UNCONFIRMED",
       providers: available.map(item => item.provider),
       required_providers: ["XAUS", "BIQUOTE"],
+      independence_status: independenceVerified ? "VERIFIED" : "UNVERIFIED",
+      independence_evidence: independenceVerified ? "OPERATOR_ATTESTATION" : "NOT_ATTESTED",
       provider_diagnostics: providerDiagnostics,
       overlap_candles: 0,
       max_ohlc_spread_pct: null,
@@ -1269,7 +1274,7 @@ async function fetchGoldCandlesWithConsensus(symbol, interval) {
   if (available.length !== 2) {
     return {...base, source_quality: "SINGLE_SOURCE", status: "UNCONFIRMED",
       analysis_ready: false,
-      note: "A second independent OHLC provider is unavailable; this feed is diagnostic only and cannot authorize a signal."};
+      note: "A second required OHLC provider is unavailable; single-source data cannot authorize a signal."};
   }
 
   const [xaus, biquote] = results.map(result => result.value);
@@ -1354,7 +1359,9 @@ async function fetchGoldCandlesWithConsensus(symbol, interval) {
       tolerance_pct: CANDLE_SOURCE_MAX_SPREAD_PCT
     },
     note: converged
-      ? "XAUS and BIQUOTE agree on the latest three completed candles' OHLC values and timestamps within tolerance. Indicative data only, not a broker execution feed."
+      ? (independenceVerified
+        ? "XAUS and BIQUOTE price agreement passed and provider independence was operator-attested. Indicative data only, not a broker execution feed."
+        : "XAUS and BIQUOTE price agreement passed, but independent upstream provenance is UNVERIFIED. Price concordance alone cannot authorize a signal.")
       : "Cross-provider OHLC disagreement exceeds the configured tolerance; signal generation is blocked."
   };
 }
@@ -2542,7 +2549,7 @@ export default {
           signal_eligible:false,execution_enabled:false},400);
       const diagnostics=await Promise.all(requested.map(async interval=>{
         try {
-          const market=await fetchGoldCandlesWithConsensus(symbol,interval);
+          const market=await fetchGoldCandlesWithConsensus(symbol,interval,env);
           const consensus=market.source_consensus??{};
           return {interval,status:market.status??"UNAVAILABLE",
             source_quality:market.source_quality??"UNKNOWN",
@@ -2566,6 +2573,8 @@ export default {
               latest_common_candle_at:consensus.latest_common_candle_at??null,
               max_ohlc_spread_pct:consensus.max_ohlc_spread_pct??null,
               tolerance_pct:consensus.tolerance_pct??CANDLE_SOURCE_MAX_SPREAD_PCT,
+              independence_status:consensus.independence_status??"UNVERIFIED",
+              independence_evidence:consensus.independence_evidence??"NOT_ATTESTED",
               ohlc_spread_by_field_pct:consensus.ohlc_spread_by_field_pct??null},
             execution_enabled:false
           };
@@ -2582,8 +2591,9 @@ export default {
         item.consensus?.status==="CONVERGED");
       return json({status:allConverged?"CONVERGED":"UNCONFIRMED",symbol,
         required_intervals:["15m","60m","1d"],intervals:diagnostics,
+        source_independence_verified:diagnostics.every(item=>item.consensus?.independence_status==="VERIFIED"),
         signal_eligible:false,execution_enabled:false,
-        note:"Read-only source diagnostics only. This endpoint never creates or authorizes a trading signal."});
+        note:"Read-only diagnostics. Price agreement does not establish independent upstream provenance; operator attestation is required separately."});
     }
 
     if(url.pathname==="/v1/internal/market/candles"&&request.method==="GET") {
@@ -2596,18 +2606,20 @@ export default {
         return json({status:"INVALID_REQUEST",error:"Only xau with 15m, 60m, or 1d is supported",
           execution_enabled:false},400);
       try {
-        const market=await fetchGoldCandlesWithConsensus(symbol,interval);
+        const market=await fetchGoldCandlesWithConsensus(symbol,interval,env);
         if(market.status!=="LIVE"||market.analysis_ready!==true||
            market.source_quality!=="CONVERGED"||market.source_consensus?.status!=="CONVERGED"||
+           market.source_consensus?.independence_status!=="VERIFIED"||
            market.data_quality?.status!=="CLEAN"||!Array.isArray(market.candles)||market.candles.length<60)
           return json({status:"UNCONFIRMED",symbol,interval,candles:[],
             source_quality:market.source_quality??"UNKNOWN",
             source_consensus:market.source_consensus??null,
+            source_independence_verified:market.source_consensus?.independence_status==="VERIFIED",
             data_quality:market.data_quality??null,
             analysis_ready:false,execution_enabled:false,
             note:"Server-side candles are withheld unless both OHLC providers pass freshness, continuity, alignment, and consensus checks."},409);
         return json({...market,origin:"SERVER_PROVIDER_CONSENSUS",
-          provenance_verified:true,execution_enabled:false});
+          provenance_verified:true,source_independence_verified:true,execution_enabled:false});
       } catch(error) {
         return json({status:"UNAVAILABLE",symbol,interval,candles:[],
           error:String(error?.message||"Verified OHLC unavailable"),
@@ -2629,7 +2641,7 @@ export default {
       const symbol=url.searchParams.get("symbol")||"xau";
       const intervals=["15m","60m","1d"];
       try {
-        const markets=await Promise.all(intervals.map(interval=>fetchGoldCandlesWithConsensus(symbol,interval)));
+        const markets=await Promise.all(intervals.map(interval=>fetchGoldCandlesWithConsensus(symbol,interval,env)));
         let gold18Parity;
         try {
           gold18Parity=calculateGold18kParity(await snapshot(env));
@@ -2663,7 +2675,8 @@ export default {
           market.analysis_ready===true &&
           market.data_quality?.status==="CLEAN" &&
           market.source_quality==="CONVERGED" &&
-          market.source_consensus?.status==="CONVERGED"
+          market.source_consensus?.status==="CONVERGED" &&
+          market.source_consensus?.independence_status==="VERIFIED"
         ) && analyses.every(analysis=>![ "STALE","GAPPED","MISALIGNED","UNAVAILABLE" ].includes(analysis.data_status));
         const candidateAligned=intraday!=="NO_TRADE"&&shortAligned&&trendAligned&&regimeAllowsTrade&&dataQualityClean;
         const stability=candidateAligned
@@ -2676,7 +2689,7 @@ export default {
         const blockedReasons=[];
         if(analyses.some(a=>a.signal==="NO_TRADE"&&a.proposed_signal!=="NO_TRADE"))
           blockedReasons.push("At least one timeframe produced a directional candidate that failed its market-regime quality gate.");
-        if(!dataQualityClean) blockedReasons.push("At least one timeframe lacks clean candles or verified XAUS/BIQUOTE source consensus.");
+        if(!dataQualityClean) blockedReasons.push("At least one timeframe lacks clean candles, source consensus/provider agreement, or attested independent source provenance.");
         if(!regimes[1].tradeable) blockedReasons.push("60m regime blocks entries: "+regimes[1].reason);
         if(intraday==="NO_TRADE") blockedReasons.push("60m timeframe has no qualified directional setup.");
         else if(!shortAligned) blockedReasons.push("15m and 60m directional signals disagree.");
@@ -2835,11 +2848,21 @@ export default {
       const symbol=url.searchParams.get("symbol")||"xau";
       const interval=url.searchParams.get("interval")||"60m";
       try {
-        const market=await fetchGoldCandles(symbol,interval);
+        const market=await fetchGoldCandlesWithConsensus(symbol,interval,env);
+        const eligible=market.status==="LIVE"&&market.analysis_ready===true&&
+          market.source_quality==="CONVERGED"&&market.source_consensus?.status==="CONVERGED"&&
+          market.source_consensus?.independence_status==="VERIFIED"&&market.data_quality?.status==="CLEAN";
+        if(!eligible) return json({signal:"NO_TRADE",confidence:0,data_status:"UNVERIFIED",
+          market_symbol:symbol,market_provider:market.provider,market_data_status:market.status,
+          source_quality:market.source_quality??"UNKNOWN",source_consensus:market.source_consensus??null,
+          signal_eligible:false,execution_enabled:false,
+          reason:"A directional signal requires clean OHLC agreement and attested independent upstream provenance.",
+          warning:"Price agreement alone does not prove independent sources. No trade signal is authorized."});
         const evaluated=evaluateSignal({candles:market.candles,timeframe_minutes:market.interval_seconds/60});
         return json({...evaluated,market_symbol:symbol,market_provider:market.provider,
           market_provider_symbol:market.provider_symbol,market_source_url:market.source_url,market_last_candle_at:market.last_candle_at,
-          market_data_status:market.status,execution_enabled:false});
+          market_data_status:market.status,signal_eligible:evaluated.signal!=="NO_TRADE",
+          source_independence_verified:true,execution_enabled:false});
       } catch(e) {
         return json({signal:"NO_TRADE",confidence:0,data_status:"UNAVAILABLE",
           reason:String(e?.message||"OHLC data unavailable"),execution_enabled:false,
