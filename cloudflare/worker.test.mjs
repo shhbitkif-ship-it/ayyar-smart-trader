@@ -154,6 +154,76 @@ test("multi-timeframe status identifies weekend closure only when both candle fe
 });
 
 
+
+test("Naif read-only diagnostic requires backend auth and never exposes provider data without a key",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?naif-diagnostic-auth-test")).default;
+  const originalFetch=globalThis.fetch;
+  let providerCalls=0;
+  globalThis.fetch=async()=>{providerCalls++;throw new Error("Provider must not be called");};
+  try{
+    const url="https://unit.test/v1/internal/market/naif-diagnostic";
+    const missing=await isolatedWorker.fetch(new Request(url),{});
+    assert.equal(missing.status,401);
+    const configured=await isolatedWorker.fetch(new Request(url,{headers:{
+      authorization:"Bearer "+"x".repeat(40)
+    }}),{BACKEND_CANDLES_TOKEN:"x".repeat(40)});
+    assert.equal(configured.status,502);
+    const body=await configured.json();
+    assert.equal(body.reason,"NAIF_KEY_NOT_CONFIGURED");
+    assert.equal(body.signal_eligible,false);
+    assert.equal(body.execution_enabled,false);
+    assert.equal(providerCalls,0);
+  }finally{globalThis.fetch=originalFetch;}
+});
+
+test("Naif diagnostic validates minute rate and completed candles without enabling signals",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?naif-diagnostic-success-test")).default;
+  const originalFetch=globalThis.fetch;
+  const originalNow=Date.now;
+  const now=Date.parse("2026-11-29T12:05:30Z");
+  Date.now=()=>now;
+  const calls=[];
+  globalThis.fetch=async(url)=>{
+    const value=String(url);calls.push(value);
+    if(value.endsWith("/usage")) return new Response(JSON.stringify({
+      plan:"api_free",today:{remaining:1200,limit:1500},
+      limits:{refresh:"minute",history:{hours:24,resolutions:["1"]},
+        attribution_required:true}
+    }),{status:200,headers:{"content-type":"application/json"}});
+    if(value.includes("/rates?symbols=XAUUSD")) return new Response(JSON.stringify({
+      items:[{code:"XAUUSD",buy:2650,sell:2651,currency:"USD",unit:"per ounce",
+        updated_at:new Date(now-30000).toISOString(),stale:false}]
+    }),{status:200,headers:{"content-type":"application/json"}});
+    if(value.includes("/candles?symbol=XAUUSD")){
+      const t=Math.floor(now/60000)*60-180;
+      const bars=[0,1,2].map(i=>({t:t+i*60,
+        buy:{open:2649+i,high:2651+i,low:2648+i,close:2650+i},
+        sell:{open:2650+i,high:2652+i,low:2649+i,close:2651+i}}));
+      bars.push({t:Math.floor(now/60000)*60,
+        buy:{open:2652,high:2653,low:2651,close:2652},
+        sell:{open:2653,high:2654,low:2652,close:2653}});
+      return new Response(JSON.stringify({symbol:"XAUUSD",resolution:"1",bars}),
+        {status:200,headers:{"content-type":"application/json"}});
+    }
+    throw new Error("Unexpected URL "+value);
+  };
+  try{
+    const response=await isolatedWorker.fetch(new Request(
+      "https://unit.test/v1/internal/market/naif-diagnostic",{headers:{
+        authorization:"Bearer "+"x".repeat(40)
+      }}),{BACKEND_CANDLES_TOKEN:"x".repeat(40),NAIF_KEY:"naif_free_test"});
+    assert.equal(response.status,200);
+    const body=await response.json();
+    assert.equal(body.status,"PROBE_PASSED");
+    assert.equal(body.rate.valid,true);
+    assert.equal(body.candle_diagnostics.valid_completed,3);
+    assert.equal(body.candle_diagnostics.open_bars_excluded,1);
+    assert.equal(body.signal_eligible,false);
+    assert.equal(body.execution_enabled,false);
+    assert.equal(calls.length,3);
+  }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
+});
+
 test("internal candle endpoint requires a configured backend bearer token before provider access",async()=>{
   const isolatedWorker=(await import("./worker_core.js?internal-candle-auth-test")).default;
   const originalFetch=globalThis.fetch;
