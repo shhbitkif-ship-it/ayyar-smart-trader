@@ -3633,7 +3633,7 @@ test("BIQUOTE candle endpoint exposes exact gap timestamps without filling missi
   for(let i=0;i<90;i++){
     const openTime=currentBucket-(i+1)*intervalMs;
     const parts=Object.fromEntries(sessionTime.formatToParts(new Date(openTime)).map(part=>[part.type,part.value]));
-    if(!removedOpenSessionCandle&&["Mon","Tue","Wed","Thu","Fri"].includes(parts.weekday)&&
+    if(!removedOpenSessionCandle&&i>=2&&["Mon","Tue","Wed","Thu","Fri"].includes(parts.weekday)&&
        Number(parts.hour)>=10&&Number(parts.hour)<16){removedOpenSessionCandle=true;continue;}
     const open=3500+i*.1,close=open+.2;
     bars.push({openTime:new Date(openTime).toISOString(),open,high:close+.1,low:open-.1,
@@ -3710,7 +3710,7 @@ test("regular XAUUSD daily maintenance and weekend closures do not count as miss
     assert.ok(diagnostics.gap_details[0].elapsed_minutes>0);
     const repeated=diagnostics.recurring_windows_utc.find(x=>x.start_time_utc==="21:45"&&x.end_time_utc==="23:00");
     assert.ok(repeated&&repeated.occurrences>=2,JSON.stringify(diagnostics));
-    assert.match(diagnostics.note,/unexpected gaps still block signals/i);
+    assert.match(diagnostics.note,/remain unclassified and block signal eligibility/i);
     assert.equal(body.execution_enabled,undefined);
   }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
 });
