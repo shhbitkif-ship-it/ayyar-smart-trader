@@ -1329,7 +1329,13 @@ test("OHLC feed rejects duplicate completed candle timestamps", async () => {
 test("OHLC endpoint reports missing intervals without fabricating candles", async () => {
   const intervalMs=3600000,lastClosed=Math.floor(Date.now()/intervalMs)*intervalMs-intervalMs;
   const candles=Array.from({length:80},(_,i)=>{const close=2600+i*.1;return {timestamp:new Date(lastClosed-(79-i)*intervalMs).toISOString(),open:close,high:close+1,low:close-1,close};});
-  candles.splice(35,1);
+  const sessionTime=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+  const gapIndex=candles.findIndex(candle=>{
+    const parts=Object.fromEntries(sessionTime.formatToParts(new Date(candle.timestamp)).map(part=>[part.type,part.value]));
+    return ["Mon","Tue","Wed","Thu","Fri"].includes(parts.weekday)&&Number(parts.hour)>=10&&Number(parts.hour)<16;
+  });
+  assert.notEqual(gapIndex,-1,"fixture must remove a candle during an open XAU session");
+  candles.splice(gapIndex,1);
   globalThis.fetch=async()=>new Response(JSON.stringify(xausChartFixture(candles)),{status:200});
   try {
     const response=await worker.fetch(new Request("https://unit.test/v1/market/candles?symbol=xau&interval=60m"));
@@ -3620,13 +3626,18 @@ test("BIQUOTE candle endpoint exposes exact gap timestamps without filling missi
   const intervalMs=15*60*1000;
   const currentBucket=Math.floor(Date.now()/intervalMs)*intervalMs;
   const bars=[];
+  const sessionTime=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+  let removedOpenSessionCandle=false;
   for(let i=0;i<90;i++){
-    if(i===37) continue;
     const openTime=currentBucket-(i+1)*intervalMs;
+    const parts=Object.fromEntries(sessionTime.formatToParts(new Date(openTime)).map(part=>[part.type,part.value]));
+    if(!removedOpenSessionCandle&&["Mon","Tue","Wed","Thu","Fri"].includes(parts.weekday)&&
+       Number(parts.hour)>=10&&Number(parts.hour)<16){removedOpenSessionCandle=true;continue;}
     const open=3500+i*.1,close=open+.2;
     bars.push({openTime:new Date(openTime).toISOString(),open,high:close+.1,low:open-.1,
       close,volume:0,tickVolume:100+i,isOpen:false});
   }
+  assert.ok(removedOpenSessionCandle,"fixture must remove a candle during an open XAU session");
   globalThis.fetch=async url=>{
     if(String(url).includes("xaus.com/api/v1/chart"))
       return new Response(JSON.stringify({data_state:{status:"stale",as_of:"2020-01-01T00:00:00Z",age_seconds:999999},points:[]}),
@@ -3652,14 +3663,22 @@ test("BIQUOTE candle endpoint exposes exact gap timestamps without filling missi
   }finally{globalThis.fetch=originalFetch;}
 });
 
-test("repeated UTC candle gaps are surfaced as patterns but remain unclassified",async()=>{
+test("regular XAUUSD daily maintenance and weekend closures do not count as missing feed data",async()=>{
   const isolatedWorker=(await import("./worker_core.js?biquote-recurring-gap-diagnostics-test")).default;
+  const originalNow=Date.now;
+  Date.now=()=>Date.parse("2026-11-25T18:00:00Z");
   const intervalMs=15*60*1000,currentBucket=Math.floor(Date.now()/intervalMs)*intervalMs;
+  const sessionTime=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
   const bars=[];
   for(let i=0;i<250;i++){
     const openTime=currentBucket-(i+1)*intervalMs;
     const date=new Date(openTime);
-    if(date.getUTCHours()===22) continue;
+    const parts=Object.fromEntries(sessionTime.formatToParts(date).map(part=>[part.type,part.value]));
+    const hour=Number(parts.hour),minute=Number(parts.minute);
+    const closed=parts.weekday==="Sat"||(parts.weekday==="Sun"&&hour<18)||
+      (parts.weekday==="Fri"&&hour>=17)||
+      (["Mon","Tue","Wed","Thu"].includes(parts.weekday)&&hour===17);
+    if(closed) continue;
     const open=3500+i*.05,close=open+.1;
     bars.push({openTime:date.toISOString(),open,high:close+.1,low:open-.1,
       close,volume:0,tickVolume:100+i,isOpen:false});
@@ -3678,18 +3697,20 @@ test("repeated UTC candle gaps are surfaced as patterns but remain unclassified"
     const body=await response.json();
     assert.equal(response.status,200,JSON.stringify(body));
     const diagnostics=body.data_quality.gap_diagnostics;
-    assert.equal(diagnostics.classification,"UNCLASSIFIED");
+    assert.equal(body.status,"LIVE");
+    assert.equal(body.data_quality.status,"CLEAN");
+    assert.ok(body.data_quality.expected_closure_gap_count>0);
+    assert.equal(body.data_quality.unexpected_gap_count,0);
+    assert.equal(diagnostics.classification,"EXPECTED_MARKET_CLOSURES_ONLY");
     assert.ok(Array.isArray(diagnostics.gap_details));
     assert.ok(diagnostics.gap_details.length>0);
-    assert.equal(diagnostics.gap_details[0].classification,"UNCLASSIFIED");
+    assert.equal(diagnostics.gap_details[0].classification,"EXPECTED_MARKET_CLOSURE");
     assert.ok(diagnostics.gap_details[0].elapsed_minutes>0);
-    assert.ok(diagnostics.gap_details[0].from&&diagnostics.gap_details[0].to);
     const repeated=diagnostics.recurring_windows_utc.find(x=>x.start_time_utc==="21:45"&&x.end_time_utc==="23:00");
     assert.ok(repeated&&repeated.occurrences>=2,JSON.stringify(diagnostics));
-    assert.match(diagnostics.note,/does not prove a market closure/i);
-    assert.equal(body.data_quality.status,"GAPS_DETECTED");
+    assert.match(diagnostics.note,/unexpected gaps still block signals/i);
     assert.equal(body.execution_enabled,undefined);
-  }finally{globalThis.fetch=originalFetch;}
+  }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
 });
 
 test("BIQUOTE fallback rejects stale completed candles instead of fabricating a live feed",async()=>{
