@@ -2528,6 +2528,64 @@ export default {
       const diagnostic=await fetchNaifReadOnlyDiagnostic(env);
       return json(diagnostic,diagnostic.status==="UNAVAILABLE"?502:200);
     }
+    if(url.pathname==="/v1/internal/market/consensus-diagnostic"&&request.method==="GET") {
+      if(!bearerTokenMatches(request,env?.BACKEND_CANDLES_TOKEN))
+        return json({status:"UNAUTHORIZED",error:"Valid backend bearer token required",
+          signal_eligible:false,execution_enabled:false},401);
+      const symbol=url.searchParams.get("symbol")||"xau";
+      const intervals=url.searchParams.getAll("interval");
+      const requested=intervals.length?intervals:["15m","60m","1d"];
+      if(symbol!=="xau"||requested.length>3||
+         requested.some(interval=>![ "15m","60m","1d" ].includes(interval))||
+         new Set(requested).size!==requested.length)
+        return json({status:"INVALID_REQUEST",error:"Only xau with unique 15m, 60m, and 1d intervals is supported",
+          signal_eligible:false,execution_enabled:false},400);
+      const diagnostics=await Promise.all(requested.map(async interval=>{
+        try {
+          const market=await fetchGoldCandlesWithConsensus(symbol,interval);
+          const consensus=market.source_consensus??{};
+          return {interval,status:market.status??"UNAVAILABLE",
+            source_quality:market.source_quality??"UNKNOWN",
+            analysis_ready:market.analysis_ready===true,
+            candle_count:Array.isArray(market.candles)?market.candles.length:0,
+            last_candle_at:market.last_candle_at??null,
+            data_quality:market.data_quality?.status??"UNKNOWN",
+            providers:(consensus.provider_diagnostics??[]).map(provider=>({
+              provider:provider.provider,request_status:provider.request_status,
+              failure_class:provider.failure_class??null,candle_count:provider.candle_count??0,
+              last_candle_at:provider.last_candle_at??null,
+              last_candle_close_at:provider.last_candle_close_at??null,
+              age_seconds:provider.age_seconds??null,
+              freshness_limit_seconds:provider.freshness_limit_seconds??null,
+              data_quality:provider.data_quality??"UNKNOWN",
+              analysis_ready:provider.analysis_ready===true
+            })),
+            consensus:{status:consensus.status??"UNCONFIRMED",
+              overlap_candles:consensus.overlap_candles??0,
+              latest_timestamp_match:consensus.latest_timestamp_match===true,
+              latest_common_candle_at:consensus.latest_common_candle_at??null,
+              max_ohlc_spread_pct:consensus.max_ohlc_spread_pct??null,
+              tolerance_pct:consensus.tolerance_pct??CANDLE_SOURCE_MAX_SPREAD_PCT,
+              ohlc_spread_by_field_pct:consensus.ohlc_spread_by_field_pct??null},
+            execution_enabled:false
+          };
+        } catch(error) {
+          return {interval,status:"UNAVAILABLE",source_quality:"UNKNOWN",
+            analysis_ready:false,provider_failures:(error?.provider_failures??[]).map(item=>({
+              provider:item.provider,failure_class:classifyOhlcProviderFailure(item.reason)
+            })),reason:"Both independent OHLC sources could not be evaluated.",
+            execution_enabled:false};
+        }
+      }));
+      const allConverged=diagnostics.length===3&&diagnostics.every(item=>
+        item.status==="LIVE"&&item.analysis_ready&&item.source_quality==="CONVERGED"&&
+        item.consensus?.status==="CONVERGED");
+      return json({status:allConverged?"CONVERGED":"UNCONFIRMED",symbol,
+        required_intervals:["15m","60m","1d"],intervals:diagnostics,
+        signal_eligible:false,execution_enabled:false,
+        note:"Read-only source diagnostics only. This endpoint never creates or authorizes a trading signal."});
+    }
+
     if(url.pathname==="/v1/internal/market/candles"&&request.method==="GET") {
       if(!bearerTokenMatches(request,env?.BACKEND_CANDLES_TOKEN))
         return json({status:"UNAUTHORIZED",error:"Valid backend bearer token required",
