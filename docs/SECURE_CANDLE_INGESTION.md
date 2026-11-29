@@ -68,3 +68,5 @@ A response is eligible only when the Worker reports LIVE, analysis_ready: true, 
 The evaluator applies the freshness limit of the confirmation timeframe, not twice the signal timeframe's limit. For example, 15m signals use the 1h confirmation limit; 1h signals use the daily confirmation limit. Missing, stale, future-dated, malformed, or unverified confirmation data returns NO_TRADE. Unsupported signal timeframes also remain fail-closed.
 
 Broker execution remains disabled. A verified confirmation is a data-quality prerequisite, not a BUY/SELL instruction or proof of profitability.
+
+Freshness is measured from the **bar close**, not the bar-open timestamp returned by providers. The evaluator adds the requested interval to the last completed candle's open timestamp before applying signal and confirmation age limits. This avoids rejecting a recently completed bar merely because its open time is one full interval older, while still rejecting future-dated or over-age completed bars.
