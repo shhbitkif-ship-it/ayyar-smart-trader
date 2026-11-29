@@ -1776,7 +1776,7 @@ function classifyXauWeekendSession(nowMs=Date.now()) {
     throw new Error("Unable to determine New York market-session clock");
   const afterFridayClose=values.weekday==="Fri"&&(hour>17||(hour===17&&minute>=0));
   const saturday=values.weekday==="Sat";
-  const beforeSundayOpen=values.weekday==="Sun"&&hour<17;
+  const beforeSundayOpen=values.weekday==="Sun"&&hour<18;
   const weekendClosed=afterFridayClose||saturday||beforeSundayOpen;
   return {
     status:weekendClosed?"WEEKEND_CLOSED_ESTIMATE":"NOT_WEEKEND_CLOSED",
