@@ -3623,6 +3623,8 @@ test("BIQUOTE is a validated XAUUSD OHLC fallback when XAUS candle freshness met
 
 test("BIQUOTE candle endpoint exposes exact gap timestamps without filling missing bars",async()=>{
   const isolatedWorker=(await import("./worker_core.js?biquote-gap-details-test")).default;
+  const originalNow=Date.now;
+  Date.now=()=>Date.parse("2026-11-25T18:00:00Z");
   const intervalMs=15*60*1000;
   const currentBucket=Math.floor(Date.now()/intervalMs)*intervalMs;
   const bars=[];
@@ -3660,7 +3662,7 @@ test("BIQUOTE candle endpoint exposes exact gap timestamps without filling missi
     assert.equal(body.data_quality.missing_intervals,1);
     assert.equal(body.data_quality.gaps.length,1);
     assert.equal(Date.parse(body.data_quality.gaps[0].to)-Date.parse(body.data_quality.gaps[0].from),2*intervalMs);
-  }finally{globalThis.fetch=originalFetch;}
+  }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
 });
 
 test("regular XAUUSD daily maintenance and weekend closures do not count as missing feed data",async()=>{
