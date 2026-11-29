@@ -2692,6 +2692,7 @@ export default {
         ];
         const result={
           signal:aligned?intraday:"NO_TRADE",
+          signal_eligible:aligned===true,
           signal_quality:{status:aligned?"PASSED":"BLOCKED",checks:qualityChecks,
             passed_checks:qualityChecks.filter(x=>x.passed).length,
             required_checks:qualityChecks.length,blocked_reasons:blockedReasons},
@@ -2755,6 +2756,7 @@ export default {
             passed_checks:0,required_checks:1,
             blocked_reasons:["Multi-timeframe market data is unavailable; directional signals are blocked."]},
           data_status:"UNAVAILABLE",market_data_status:marketDataStatus,
+          signal_eligible:false,
           signal_stability:{status:"UNAVAILABLE",confirmed:false,confirmations:0,required_confirmations:2},
           timeframes:unavailableTimeframes,provider_diagnostics:providerDiagnostics,
           session_estimate:sessionEstimate,
