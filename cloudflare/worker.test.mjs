@@ -96,6 +96,8 @@ test("OHLC provider failures receive explicit diagnostic classes without weakeni
 
   const isolatedWorker=(await import("./worker_core.js?provider-failure-diagnostics-test")).default;
   const originalFetch=globalThis.fetch;
+  const originalNow=Date.now;
+  Date.now=()=>Date.parse("2026-11-28T12:00:00Z");
   globalThis.fetch=async url=>{
     const value=String(url);
     if(value.includes("xaus.com/api/v1/chart")) return new Response("unavailable",{status:503});
@@ -111,10 +113,11 @@ test("OHLC provider failures receive explicit diagnostic classes without weakeni
     assert.equal(body.execution_enabled,false);
     assert.deepEqual(body.provider_diagnostics.map(item=>item.status),
       ["PROVIDER_UNAVAILABLE","PROVIDER_UNAVAILABLE"]);
-    assert.equal(body.market_data_status,"DEGRADED");
+    assert.equal(body.market_data_status,"MARKET_CLOSED");
+    assert.equal(body.session_estimate.status,"WEEKEND_CLOSED_ESTIMATE");
     assert.equal(body.session_estimate.reference_timezone,"America/New_York");
     assert.match(body.warning,/diagnostic only/i);
-  }finally{globalThis.fetch=originalFetch;}
+  }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
 });
 
 test("internal candle endpoint requires a configured backend bearer token before provider access",async()=>{
