@@ -793,11 +793,15 @@ private fun fetchLatestSignal():SignalUi{
      val interval=source.optString("interval")
      val consensus=source.optJSONObject("source_consensus")
      val dataQuality=source.optJSONObject("data_quality")
+     val maxSpread=consensus?.optDouble("max_ohlc_spread_pct",Double.NaN) ?: Double.NaN
      val validSource=interval in requiredIntervals && verifiedIntervals.add(interval) &&
+       source.optString("market_status")=="LIVE" &&
+       source.optBoolean("analysis_ready",false) &&
        source.optString("source_quality")=="CONVERGED" &&
        consensus!=null && consensus.optString("status")=="CONVERGED" &&
        consensus.optBoolean("latest_timestamp_match",false) &&
        consensus.optInt("overlap_candles")>=3 &&
+       maxSpread.isFinite() && maxSpread<=0.5 &&
        dataQuality!=null && dataQuality.optString("status")=="CLEAN"
      if(!validSource) sourcesVerified=false
    }
