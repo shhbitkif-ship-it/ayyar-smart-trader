@@ -1629,15 +1629,11 @@ test("latest signal endpoint evaluates real provider OHLC and never enables exec
     const response=await worker.fetch(new Request("https://unit.test/v1/signals/latest?symbol=xau&interval=60m"));
     const body=await response.json();
     assert.equal(response.status,200);
-    assert.equal(body.market_data_status,"LIVE",JSON.stringify(body));
-    assert.equal(body.market_provider,"XAUS");
-    assert.equal(body.market_provider_symbol,"xau");
-    assert.equal(body.signal,"BUY");
-    assert.equal(body.signal_quality.status,"TRADEABLE");
-    assert.equal(body.signal_quality.blocked_by_regime,false);
-    assert.equal(body.market_regime.tradeable,true);
+    assert.equal(body.signal,"NO_TRADE");
+    assert.equal(body.data_status,"UNVERIFIED");
+    assert.equal(body.signal_eligible,false);
+    assert.match(body.reason,/attested independent upstream provenance/i);
     assert.equal(body.execution_enabled,false);
-    assert.equal(body.risk_reward_ratio,2);
   } finally { globalThis.fetch=originalFetch; }
 });
 
