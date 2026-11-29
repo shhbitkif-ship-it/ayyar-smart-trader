@@ -2514,7 +2514,10 @@ export default {
             reason:failure?.reason||null};
         });
         const sessionEstimate=classifyXauWeekendSession();
-        const marketDataStatus=sessionEstimate.is_weekend_closed_estimate?"MARKET_CLOSED":"DEGRADED";
+        const allProvidersStale=providerFailures.length===2&&providerFailures.every(item=>
+          /stale/i.test(String(item.reason||"")));
+        const marketDataStatus=sessionEstimate.is_weekend_closed_estimate&&allProvidersStale
+          ?"MARKET_CLOSED":"DEGRADED";
         const unavailableTimeframes=Object.fromEntries(intervals.map(interval=>[interval,{
           signal:"NO_TRADE",proposed_signal:"NO_TRADE",confidence:0,
           data_status:"UNAVAILABLE",data_quality:{status:"UNAVAILABLE",reason},
