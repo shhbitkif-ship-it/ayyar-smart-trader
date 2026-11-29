@@ -1086,6 +1086,91 @@ async function fetchGoldCandlesFromBiquote(symbol, interval) {
 }
 
 
+async function fetchSiftingIoReadOnlyDiagnostic(env, now=Date.now()) {
+  const base={provider:"SIFTINGIO",symbol:"XAUUSD",execution_enabled:false,signal_eligible:false,
+    provider_independence_status:"CLAIMED_NOT_VERIFIED"};
+  const key=typeof env?.SIFTING_API_KEY==="string"?env.SIFTING_API_KEY.trim():"";
+  if(!key) return {...base,status:"NOT_CONFIGURED",reason:"SIFTING_API_KEY_NOT_CONFIGURED",
+    note:"Optional third-party read-only diagnostic. No price or signal is inferred without a configured key."};
+  const headers={accept:"application/json","X-API-Key":key,"user-agent":"AyyarSmartTrader/1.0"};
+  const request=async(url)=>{
+    const response=await fetch(url,{method:"GET",headers,signal:AbortSignal.timeout(10000)});
+    const body=await response.json().catch(()=>null);
+    if(!response.ok) throw new Error("SiftingIO HTTP "+response.status+
+      (body?.error?": "+String(body.error).slice(0,120):""));
+    if(!body||typeof body!=="object"||Array.isArray(body))
+      throw new Error("SiftingIO returned an invalid JSON object");
+    return body;
+  };
+  try{
+    const quote=await request("https://api.sifting.io/v1/last/quote/commodities/XAUUSD");
+    if(String(quote.s||"").toUpperCase()!=="XAUUSD") throw new Error("SiftingIO quote symbol mismatch");
+    const bid=Number(quote.b),ask=Number(quote.a),quoteAt=Number(quote.t);
+    const quoteAge=Number.isFinite(quoteAt)?(now-quoteAt)/1000:NaN;
+    const quoteValid=Number.isFinite(bid)&&bid>0&&Number.isFinite(ask)&&ask>=bid&&
+      Number.isFinite(quoteAge)&&quoteAge>=-5&&quoteAge<=15;
+    const start=new Date(now-5*86400000).toISOString().slice(0,10);
+    const end=new Date(now).toISOString().slice(0,10);
+    const barsPayload=await request("https://api.sifting.io/v1/hist/commodities/XAUUSD/bars?"+
+      "start="+encodeURIComponent(start)+"&end="+encodeURIComponent(end)+
+      "&interval=15m&limit=1000");
+    if(String(barsPayload.meta?.symbol||"").toUpperCase()!=="XAUUSD"||
+       barsPayload.meta?.interval!=="15m"||!Array.isArray(barsPayload.data))
+      throw new Error("SiftingIO returned an unexpected XAUUSD 15m bars schema");
+    const asOf=typeof barsPayload.meta.as_of==="string"?Date.parse(barsPayload.meta.as_of):NaN;
+    const responseAge=Number.isFinite(asOf)?(now-asOf)/1000:NaN;
+    if(!Number.isFinite(responseAge)||responseAge< -30||responseAge>120)
+      throw new Error("SiftingIO historical response metadata is stale or invalid");
+    const intervalMs=15*60*1000,currentBucket=Math.floor(now/intervalMs)*intervalMs;
+    const candles=[];
+    for(const row of barsPayload.data){
+      const time=Number(row?.t);
+      if(!Number.isFinite(time)||time<=0||time%intervalMs!==0)
+        throw new Error("SiftingIO returned an invalid or unaligned candle timestamp");
+      if(time>=currentBucket) continue;
+      const open=Number(row.o),high=Number(row.h),low=Number(row.l),close=Number(row.c);
+      if(![open,high,low,close].every(v=>Number.isFinite(v)&&v>0&&v<=1e15)||
+        high<Math.max(open,close,low)||low>Math.min(open,close,high))
+        throw new Error("SiftingIO returned malformed completed OHLC values");
+      candles.push({timestamp:time,open,high,low,close});
+    }
+    candles.sort((a,b)=>a.timestamp-b.timestamp);
+    if(candles.some((c,i)=>i>0&&c.timestamp===candles[i-1].timestamp))
+      throw new Error("SiftingIO returned duplicate completed candle timestamps");
+    const last=candles.at(-1);
+    if(!last) throw new Error("SiftingIO returned no completed 15m candles");
+    const lastCloseAt=last.timestamp+intervalMs;
+    const candleAge=(now-lastCloseAt)/1000;
+    const freshnessLimit=1800;
+    const gaps=[];
+    for(let i=1;i<candles.length;i++){
+      const delta=(candles[i].timestamp-candles[i-1].timestamp)/intervalMs;
+      if(delta>1.01) gaps.push({from:new Date(candles[i-1].timestamp).toISOString(),
+        to:new Date(candles[i].timestamp).toISOString(),
+        missing_intervals:Math.max(1,Math.round(delta)-1)});
+    }
+    const gapDiagnostics=diagnoseCandleGaps(gaps,900);
+    const quality=gapDiagnostics.unexpected_gap_count>0?"GAPS_DETECTED":"CLEAN";
+    const candleFresh=Number.isFinite(candleAge)&&candleAge>=-30&&candleAge<=freshnessLimit;
+    const passed=quoteValid&&candleFresh&&quality==="CLEAN"&&candles.length>=60;
+    return {...base,status:passed?"PROBE_PASSED":"UNCONFIRMED",
+      quote:{status:quoteValid?"FRESH":"STALE_OR_INVALID",age_seconds:Number.isFinite(quoteAge)?Math.round(quoteAge*10)/10:null,
+        spread_pct:quoteValid?round4((ask/bid-1)*100):null},
+      bars:{status:candleFresh&&quality==="CLEAN"&&candles.length>=60?"READY":"UNCONFIRMED",
+        interval:"15m",candle_count:candles.length,last_candle_at:new Date(last.timestamp).toISOString(),
+        last_candle_close_at:new Date(lastCloseAt).toISOString(),age_seconds:Math.round(candleAge),
+        freshness_limit_seconds:freshnessLimit,data_quality:quality,gap_count:gaps.length,
+        unexpected_gap_count:gapDiagnostics.unexpected_gap_count,
+        expected_closure_gap_count:gapDiagnostics.expected_closure_gap_count},
+      response_as_of:new Date(asOf).toISOString(),response_age_seconds:Math.round(responseAge),
+      attribution_required:true,
+      note:"SiftingIO describes its commodity prices as aggregated reference data. This probe validates freshness and OHLC integrity only; source independence versus XAUS/BIQUOTE still requires due diligence and is not automatically attested."
+    };
+  }catch(error){
+    return {...base,status:"UNAVAILABLE",reason:String(error?.message||"SiftingIO diagnostic failed").slice(0,240)};
+  }
+}
+
 async function fetchNaifReadOnlyDiagnostic(env, now=Date.now()) {
   const unavailable={status:"UNAVAILABLE",provider:"NAIF",symbol:"XAUUSD",
     execution_enabled:false,signal_eligible:false};
@@ -2527,6 +2612,13 @@ export default {
       const symbol=url.searchParams.get("symbol")||"xau",interval=url.searchParams.get("interval")||"60m";
       try { const market=await fetchGoldCandles(symbol,interval); return json({...classifyMarketRegime(market.candles),symbol,interval,provider:market.provider,last_candle_at:market.last_candle_at,execution_enabled:false}); }
       catch(e) { return json({status:"UNAVAILABLE",tradeable:false,symbol,interval,reason:String(e?.message||"Market regime unavailable"),execution_enabled:false},502); }
+    }
+    if(url.pathname==="/v1/internal/market/siftingio-diagnostic"&&request.method==="GET") {
+      if(!bearerTokenMatches(request,env?.BACKEND_CANDLES_TOKEN))
+        return json({status:"UNAUTHORIZED",error:"Valid backend bearer token required",
+          execution_enabled:false,signal_eligible:false},401);
+      const diagnostic=await fetchSiftingIoReadOnlyDiagnostic(env);
+      return json(diagnostic,diagnostic.status==="UNAVAILABLE"?502:200);
     }
     if(url.pathname==="/v1/internal/market/naif-diagnostic"&&request.method==="GET") {
       if(!bearerTokenMatches(request,env?.BACKEND_CANDLES_TOKEN))
