@@ -431,6 +431,7 @@ test("consensus diagnostic reports converged XAUS and BIQUOTE data for all requi
     const body=await response.json();
     assert.equal(response.status,200,JSON.stringify(body));
     assert.equal(body.status,"CONVERGED",JSON.stringify(body));
+    assert.equal(body.source_independence_verified,false);
     assert.equal(body.signal_eligible,false);
     assert.equal(body.execution_enabled,false);
     assert.deepEqual(body.intervals.map(item=>item.interval),["15m","60m","1d"]);
@@ -439,6 +440,8 @@ test("consensus diagnostic reports converged XAUS and BIQUOTE data for all requi
       assert.equal(item.source_quality,"CONVERGED");
       assert.equal(item.analysis_ready,true);
       assert.equal(item.consensus.status,"CONVERGED");
+      assert.equal(item.consensus.independence_status,"UNVERIFIED");
+      assert.equal(item.consensus.independence_evidence,"NOT_ATTESTED");
       assert.equal(item.consensus.latest_timestamp_match,true);
       assert.ok(item.consensus.overlap_candles>=3);
       assert.equal(item.providers.length,2);
