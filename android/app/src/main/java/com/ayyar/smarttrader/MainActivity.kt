@@ -764,12 +764,16 @@ private fun fetchLatestSignal():SignalUi{
  val connection=URL(BuildConfig.API_BASE_URL+"/v1/signals/multi-timeframe?symbol=xau").openConnection() as HttpURLConnection
  connection.requestMethod="GET"; connection.connectTimeout=12000; connection.readTimeout=15000
  try {
-   val stream=if(connection.responseCode in 200..299) connection.inputStream else connection.errorStream
+   val responseCode=connection.responseCode
+   val stream=if(responseCode in 200..299) connection.inputStream else connection.errorStream
    val root=JSONObject(stream.bufferedReader().use{it.readText()})
    val reasons=root.optJSONArray("reasons") ?: JSONArray()
-   val reason=if(root.has("reason") && !root.isNull("reason")) root.optString("reason") else
+   var reason=if(root.has("reason") && !root.isNull("reason")) root.optString("reason") else
      (0 until reasons.length()).joinToString(" • "){reasons.optString(it)}
-   fun number(key:String):String = if(root.isNull(key) || !root.has(key)) "—" else String.format(Locale.US,"%.2f",root.optDouble(key))
+   fun number(key:String):String {
+     val value=root.optDouble(key,Double.NaN)
+     return if(value.isFinite()&&value>0) String.format(Locale.US,"%.2f",value) else "—"
+   }
    val timeframes=root.optJSONObject("timeframes") ?: JSONObject()
    val short=timeframes.optJSONObject("15m")?.optString("signal","—") ?: "—"
    val hourly=timeframes.optJSONObject("60m")?.optString("signal","—") ?: "—"
@@ -778,16 +782,58 @@ private fun fetchLatestSignal():SignalUi{
    val blocked=quality?.optJSONArray("blocked_reasons") ?: JSONArray()
    val blockedText=(0 until blocked.length()).joinToString(" • "){blocked.optString(it)}
    val progress=if(quality!=null) "${quality.optInt("passed_checks")}/${quality.optInt("required_checks")} کنترل کیفیت" else "کنترل کیفیت نامشخص"
+   val stability=root.optJSONObject("signal_stability")
+   val sources=root.optJSONArray("market_sources") ?: JSONArray()
+   val sourceEvidence=(0 until sources.length()).mapNotNull { index ->
+     val source=sources.optJSONObject(index) ?: return@mapNotNull null
+     val consensus=source.optJSONObject("source_consensus")
+     val dataQuality=source.optJSONObject("data_quality")
+     SignalSourceEvidence(
+       interval=source.optString("interval",""),
+       marketStatus=source.optString("market_status",""),
+       analysisReady=source.optBoolean("analysis_ready",false),
+       sourceQuality=source.optString("source_quality",""),
+       consensusStatus=consensus?.optString("status","") ?: "",
+       latestTimestampMatch=consensus?.optBoolean("latest_timestamp_match",false) ?: false,
+       overlapCandles=consensus?.optInt("overlap_candles",0) ?: 0,
+       maxOhlcSpreadPct=consensus?.optDouble("max_ohlc_spread_pct",Double.NaN) ?: Double.NaN,
+       dataQualityStatus=dataQuality?.optString("status","") ?: ""
+     )
+   }
+   val rawSignal=root.optString("signal","NO_TRADE")
+   val signalVerified=SignalEligibility.isEligible(
+     SignalGateEvidence(
+       httpStatus=responseCode,
+       signal=rawSignal,
+       serverEligible=root.optBoolean("signal_eligible",false),
+       marketDataStatus=root.optString("market_data_status",""),
+       signalQualityStatus=quality?.optString("status","") ?: "",
+       executionEnabledFieldPresent=root.has("execution_enabled"),
+       executionEnabled=root.optBoolean("execution_enabled",true),
+       stabilityStatus=stability?.optString("status","") ?: "",
+       stabilityConfirmed=stability?.optBoolean("confirmed",false) ?: false,
+       confirmations=stability?.optInt("confirmations",0) ?: 0,
+       requiredConfirmations=stability?.optInt("required_confirmations",0) ?: 0,
+       entry=root.optDouble("entry",Double.NaN),
+       stopLoss=root.optDouble("stop_loss",Double.NaN),
+       takeProfit=root.optDouble("take_profit",Double.NaN),
+       sources=sourceEvidence
+     )
+   )
+   val displayedSignal=if(signalVerified) rawSignal else "NO_TRADE"
+   if(rawSignal in setOf("BUY","SELL")&&!signalVerified)
+     reason="تأیید کامل تازگی، اجماع منابع و پایداری سیگنال دریافت نشد؛ معامله مسدود شد."
    val timeframeDetails=listOf("15m" to short,"60m" to hourly,"1D" to daily).joinToString("  •  "){ "${it.first}: ${it.second}" }
-   return SignalUi(root.optString("signal","NO_TRADE"),root.optString("signal_id",""),root.optInt("confidence",0),
-     root.optString("trend","UNKNOWN"),number("entry"),number("stop_loss"),number("take_profit"),
+   return SignalUi(displayedSignal,if(signalVerified) root.optString("signal_id","") else "",if(signalVerified) root.optInt("confidence",0) else 0,
+     root.optString("trend","UNKNOWN"),if(signalVerified) number("entry") else "—",
+     if(signalVerified) number("stop_loss") else "—",if(signalVerified) number("take_profit") else "—",
      root.optString("last_candle_at",""),
-     root.optString("market_data_status",root.optString("data_status","UNKNOWN")),
+     if(responseCode in 200..299) root.optString("market_data_status",root.optString("data_status","UNKNOWN")) else "UNAVAILABLE",
      reason.ifBlank{"شرایط ورود کامل نیست؛ فعلاً معامله نکن."},
      timeframeDetails,
      root.optJSONObject("market_regime")?.optString("status","UNKNOWN") ?: "UNKNOWN",
      root.optJSONObject("market_regime")?.optString("reason","رژیم بازار مشخص نیست؛ احتیاط کنید.") ?: "رژیم بازار مشخص نیست؛ احتیاط کنید.",
-     quality?.optString("status","UNKNOWN") ?: "UNKNOWN",
+     if(signalVerified) "PASSED" else quality?.optString("status","UNKNOWN") ?: "UNKNOWN",
      blockedText,progress)
  } finally { connection.disconnect() }
 }
