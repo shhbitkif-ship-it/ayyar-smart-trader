@@ -63,10 +63,19 @@ The backend obtains both the signal timeframe and its confirmation timeframe fro
 | 15m | 60m (1h) |
 | 1h | 1d |
 
-A response is eligible only when the Worker reports LIVE, analysis_ready: true, origin: SERVER_PROVIDER_CONSENSUS, provenance_verified: true, source_quality: CONVERGED, source_consensus.status: CONVERGED, data_quality.status: CLEAN, and the exact requested interval. The backend independently validates candle count, timezone-aware timestamps, finite positive OHLC values, OHLC bounds, and strictly increasing timestamps.
+A response is eligible only when the Worker reports LIVE, analysis_ready: true, origin: SERVER_PROVIDER_CONSENSUS, provenance_verified: true, source_independence_verified: true, source_consensus.independence_status: VERIFIED, source_quality: CONVERGED, source_consensus.status: CONVERGED, data_quality.status: CLEAN, and the exact requested interval. Price agreement between feeds is not proof that their upstream market-data lineage is independent. The backend independently validates candle count, timezone-aware timestamps, finite positive OHLC values, OHLC bounds, and strictly increasing timestamps.
 
 The evaluator applies the freshness limit of the confirmation timeframe, not twice the signal timeframe's limit. For example, 15m signals use the 1h confirmation limit; 1h signals use the daily confirmation limit. Missing, stale, future-dated, malformed, or unverified confirmation data returns NO_TRADE. Unsupported signal timeframes also remain fail-closed.
 
 Broker execution remains disabled. A verified confirmation is a data-quality prerequisite, not a BUY/SELL instruction or proof of profitability.
 
 Freshness is measured from the **bar close**, not the bar-open timestamp returned by providers. The evaluator adds the requested interval to the last completed candle's open timestamp before applying signal and confirmation age limits. This avoids rejecting a recently completed bar merely because its open time is one full interval older, while still rejecting future-dated or over-age completed bars.
+
+
+## Upstream provider independence attestation
+
+XAUS and BIQUOTE can be compared for timestamp and OHLC price agreement, but that comparison alone does not establish independent upstream data lineage. Their public descriptions do not provide enough verified lineage detail to prove independence. The Worker therefore reports price concordance separately from provider independence.
+
+The Worker environment variable `OHLC_PROVIDER_INDEPENDENCE_VERIFIED` must remain unset unless an operator has documented and reviewed evidence that the providers use independently sourced market data. Without the exact value `true`, the Worker may expose read-only diagnostics and price-concordance results, but it withholds server-verified candles and blocks signal eligibility. Setting this variable is an explicit operator attestation, not an automatic inference from matching prices.
+
+Broker execution remains disabled regardless of this setting.
