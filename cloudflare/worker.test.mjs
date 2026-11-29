@@ -261,6 +261,52 @@ test("Naif diagnostic rejects stale quotes before requesting candles and never e
   }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
 });
 
+test("Naif diagnostic rejects future-dated candles instead of treating them as the current open bar",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?naif-future-candle-test")).default;
+  const originalFetch=globalThis.fetch;
+  const originalNow=Date.now;
+  const now=Date.parse("2026-11-29T12:05:30Z");
+  Date.now=()=>now;
+  const secret="naif_private_test_key";
+  globalThis.fetch=async url=>{
+    const value=String(url);
+    if(value.endsWith("/usage")) return new Response(JSON.stringify({
+      plan:"api_free",today:{remaining:1000,limit:1500},
+      limits:{refresh:"minute",history:{hours:24,resolutions:["1"]},
+        attribution_required:true}
+    }),{status:200,headers:{"content-type":"application/json"}});
+    if(value.includes("/rates?symbols=XAUUSD")) return new Response(JSON.stringify({
+      items:[{code:"XAUUSD",buy:2650,sell:2651,currency:"USD",unit:"per ounce",
+        updated_at:new Date(now-30000).toISOString(),stale:false}]
+    }),{status:200,headers:{"content-type":"application/json"}});
+    if(value.includes("/candles?symbol=XAUUSD")){
+      const current=Math.floor(now/60000)*60;
+      const bars=[0,1,2].map(i=>({t:current-180+i*60,
+        buy:{open:2649+i,high:2651+i,low:2648+i,close:2650+i},
+        sell:{open:2650+i,high:2652+i,low:2649+i,close:2651+i}}));
+      bars.push({t:current+60,
+        buy:{open:2652,high:2653,low:2651,close:2652},
+        sell:{open:2653,high:2654,low:2652,close:2653}});
+      return new Response(JSON.stringify({symbol:"XAUUSD",resolution:"1",bars}),
+        {status:200,headers:{"content-type":"application/json"}});
+    }
+    throw new Error("Unexpected URL "+value);
+  };
+  try{
+    const response=await isolatedWorker.fetch(new Request(
+      "https://unit.test/v1/internal/market/naif-diagnostic",{headers:{
+        authorization:"Bearer "+"x".repeat(40)
+      }}),{BACKEND_CANDLES_TOKEN:"x".repeat(40),NAIF_KEY:secret});
+    assert.equal(response.status,502);
+    const body=await response.json();
+    assert.equal(body.status,"UNAVAILABLE");
+    assert.match(body.reason,/future-dated/);
+    assert.equal(body.signal_eligible,false);
+    assert.equal(body.execution_enabled,false);
+    assert.equal(JSON.stringify(body).includes(secret),false);
+  }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
+});
+
 test("Naif diagnostic fails closed on malformed OHLC and does not enable signals",async()=>{
   const isolatedWorker=(await import("./worker_core.js?naif-invalid-ohlc-test")).default;
   const originalFetch=globalThis.fetch;
