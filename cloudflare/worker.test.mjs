@@ -113,12 +113,46 @@ test("OHLC provider failures receive explicit diagnostic classes without weakeni
     assert.equal(body.execution_enabled,false);
     assert.deepEqual(body.provider_diagnostics.map(item=>item.status),
       ["PROVIDER_UNAVAILABLE","PROVIDER_UNAVAILABLE"]);
-    assert.equal(body.market_data_status,"MARKET_CLOSED");
+    assert.equal(body.market_data_status,"DEGRADED");
     assert.equal(body.session_estimate.status,"WEEKEND_CLOSED_ESTIMATE");
     assert.equal(body.session_estimate.reference_timezone,"America/New_York");
     assert.match(body.warning,/diagnostic only/i);
   }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
 });
+
+test("multi-timeframe status identifies weekend closure only when both candle feeds are stale",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?weekend-stale-provider-status-test")).default;
+  const originalFetch=globalThis.fetch;
+  const originalNow=Date.now;
+  Date.now=()=>Date.parse("2026-11-28T12:00:00Z");
+  globalThis.fetch=async url=>{
+    const value=String(url);
+    if(value.includes("xaus.com/api/v1/chart"))
+      return new Response(JSON.stringify({data_state:{
+        status:"stale",as_of:"2026-11-27T18:00:00Z",age_seconds:64800
+      },points:[]}),{status:200,headers:{"content-type":"application/json"}});
+    if(value.includes("biquote.io/api/XAUUSD/ohlc")){
+      const parsed=new URL(value);
+      const interval=parsed.searchParams.get("interval");
+      return new Response(JSON.stringify({symbol:"XAUUSD",interval,bars:[{
+        openTime:"2026-11-27T18:00:00Z",open:4000,high:4002,low:3998,close:4001,
+        volume:0,tickVolume:10,isOpen:false
+      }]}),{status:200,headers:{"content-type":"application/json"}});
+    }
+    throw new Error("Unexpected provider URL: "+value);
+  };
+  try{
+    const response=await isolatedWorker.fetch(new Request("https://unit.test/v1/signals/multi-timeframe?symbol=xau"));
+    const body=await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.signal,"NO_TRADE");
+    assert.equal(body.market_data_status,"MARKET_CLOSED");
+    assert.equal(body.session_estimate.status,"WEEKEND_CLOSED_ESTIMATE");
+    assert.deepEqual(body.provider_diagnostics.map(item=>item.status),["SOURCE_STALE","SOURCE_STALE"]);
+    assert.equal(body.execution_enabled,false);
+  }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
+});
+
 
 test("internal candle endpoint requires a configured backend bearer token before provider access",async()=>{
   const isolatedWorker=(await import("./worker_core.js?internal-candle-auth-test")).default;
