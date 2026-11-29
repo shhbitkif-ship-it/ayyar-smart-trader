@@ -82,4 +82,34 @@ class SignalEligibilityTest {
         assertFalse(SignalEligibility.isEligible(validEvidence().copy(httpStatus = 503)))
         assertFalse(SignalEligibility.isEligible(validEvidence().copy(signal = "HOLD")))
     }
+
+    @Test fun acceptsFullyVerifiedSellWithMirroredRiskLevels() {
+        val sell = validEvidence().copy(
+            signal = "SELL",
+            entry = 4200.0,
+            stopLoss = 4210.0,
+            takeProfit = 4180.0
+        )
+        assertTrue(SignalEligibility.isEligible(sell))
+    }
+
+    @Test fun rejectsInsufficientOverlapAndNonFiniteSpread() {
+        val lowOverlap = validEvidence().sources.toMutableList()
+        lowOverlap[0] = lowOverlap[0].copy(overlapCandles = 2)
+        assertFalse(SignalEligibility.isEligible(validEvidence().copy(sources = lowOverlap)))
+
+        val invalidSpread = validEvidence().sources.toMutableList()
+        invalidSpread[1] = invalidSpread[1].copy(maxOhlcSpreadPct = Double.POSITIVE_INFINITY)
+        assertFalse(SignalEligibility.isEligible(validEvidence().copy(sources = invalidSpread)))
+    }
+
+    @Test fun rejectsNonCleanConsensusAndUnreadyAnalysis() {
+        val dirty = validEvidence().sources.toMutableList()
+        dirty[0] = dirty[0].copy(dataQualityStatus = "DEGRADED")
+        assertFalse(SignalEligibility.isEligible(validEvidence().copy(sources = dirty)))
+
+        val unready = validEvidence().sources.toMutableList()
+        unready[2] = unready[2].copy(analysisReady = false)
+        assertFalse(SignalEligibility.isEligible(validEvidence().copy(sources = unready)))
+    }
 }
