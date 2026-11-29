@@ -746,27 +746,31 @@ test("signal endpoint accepts regular XAUUSD weekend and maintenance closures bu
 });
 
 test("signal endpoint blocks fresh but gapped candle history", async () => {
-  const candles=[];
-  let close=100;
-  for(let i=0;i<80;i++){
-    const previous=close;
-    close+=i%2===0?0.5:-0.3;
-    if(i===79) close=previous+0.5;
-    const candleIndex=i<40?i:i+1;
-    candles.push({timestamp:new Date(Date.now()-(80-candleIndex)*3600000).toISOString(),
-      open:previous,high:Math.max(previous,close)+0.2,low:Math.min(previous,close)-0.2,close});
-  }
-  const response=await worker.fetch(new Request("https://unit.test/v1/signals/evaluate",{
-    method:"POST",headers:{"content-type":"application/json"},
-    body:JSON.stringify({candles,timeframe_minutes:60})
-  }));
-  const body=await response.json();
-  assert.equal(response.status,200,JSON.stringify(body));
-  assert.equal(body.signal,"NO_TRADE");
-  assert.equal(body.data_status,"GAPPED");
-  assert.equal(body.gap_count,1);
-  assert.equal(body.missing_intervals,1);
-  assert.equal(body.execution_enabled,false);
+  const originalNow=Date.now;
+  Date.now=()=>Date.parse("2026-11-25T18:00:00Z");
+  try{
+    const candles=[];
+    let close=100;
+    for(let i=0;i<80;i++){
+      const previous=close;
+      close+=i%2===0?0.5:-0.3;
+      if(i===79) close=previous+0.5;
+      const candleIndex=i<40?i:i+1;
+      candles.push({timestamp:new Date(Date.now()-(80-candleIndex)*3600000).toISOString(),
+        open:previous,high:Math.max(previous,close)+0.2,low:Math.min(previous,close)-0.2,close});
+    }
+    const response=await worker.fetch(new Request("https://unit.test/v1/signals/evaluate",{
+      method:"POST",headers:{"content-type":"application/json"},
+      body:JSON.stringify({candles,timeframe_minutes:60})
+    }));
+    const body=await response.json();
+    assert.equal(response.status,200,JSON.stringify(body));
+    assert.equal(body.signal,"NO_TRADE");
+    assert.equal(body.data_status,"GAPPED");
+    assert.equal(body.gap_count,1);
+    assert.equal(body.missing_intervals,1);
+    assert.equal(body.execution_enabled,false);
+  }finally{Date.now=originalNow;}
 });
 
 test("signal endpoint blocks non-integral candle intervals instead of tolerating partial gaps", async () => {
