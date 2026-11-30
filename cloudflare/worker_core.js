@@ -1706,11 +1706,21 @@ function isValidArchivedSignal(record) {
   return true;
 }
 
+function wilsonWinRateInterval(wins,total,z=1.959963984540054) {
+  if(!Number.isInteger(wins)||!Number.isInteger(total)||total<=0||wins<0||wins>total)
+    return null;
+  const p=wins/total, z2=z*z, denominator=1+z2/total;
+  const center=(p+z2/(2*total))/denominator;
+  const margin=z*Math.sqrt((p*(1-p)+z2/(4*total))/total)/denominator;
+  return {lower_pct:round2(Math.max(0,center-margin)*100),
+    upper_pct:round2(Math.min(1,center+margin)*100),method:"WILSON_95"};
+}
+
 function calculateSignalPerformance(records,candles,costs={fee_bps:10,slippage_bps:5,spread_bps:0}) {
   const horizons=[1,4,24];
   const times=new Map(candles.map((c,i)=>[Date.parse(c.timestamp),i]));
   const stats=Object.fromEntries(horizons.map(h=>[h,{horizon_candles:h,scored:0,pending:0,unavailable:0,
-    wins:0,losses:0,flats:0,win_rate_pct:null,average_return_pct:null,
+    wins:0,losses:0,flats:0,win_rate_pct:null,win_rate_ci_95_pct:null,average_return_pct:null,
     average_favorable_pct:null,average_adverse_pct:null}]));
   const outcomes=[];
   let pending=0,unavailable=0,outsideCandleRange=0,missingCandleWithinRange=0;
@@ -1801,6 +1811,7 @@ function calculateSignalPerformance(records,candles,costs={fee_bps:10,slippage_b
     const m=stats[horizon];
     if(m.scored) {
       m.win_rate_pct=round2(m.wins/m.scored*100);
+      m.win_rate_ci_95_pct=wilsonWinRateInterval(m.wins,m.scored);
       m.average_return_pct=round4(m._returns/m.scored);
       m.average_net_return_pct=m.average_return_pct;
       m.average_gross_return_pct=round4(m._grossReturns/m.scored);
@@ -1909,6 +1920,7 @@ function calculateSignalPerformance(records,candles,costs={fee_bps:10,slippage_b
     regime_breakdown:regimeBreakdown,
     confidence_breakdown:confidenceBreakdown,
     confidence_breakdown_note:"Bands use the minimum 15m/60m/daily technical confluence score (0-100), not a probability of success. Results are descriptive only; fewer than 10 scored signals per horizon is marked INSUFFICIENT_SAMPLE.",
+    win_rate_uncertainty_note:"The 95% Wilson interval describes sampling uncertainty in the historical win rate; it is not a forecast or a probability that future trades will win. Small samples produce wide intervals.",
     regime_breakdown_note:"Each signal is grouped by the market regime calculated only from completed candles available at that signal close. Signals before 60 candles are INSUFFICIENT_DATA. Regime cohorts are descriptive and not portfolio returns.",
     period_breakdown_note:"UTC calendar-month cohorts of scored signals. Each signal horizon is evaluated independently; overlapping signals are not compounded and these cohorts are not portfolio returns. Fewer than 10 scored signals is marked INSUFFICIENT_SAMPLE.",
     outcomes:outcomes.slice(0,50),directional_signals:ordered.length,pending_count:pending,
