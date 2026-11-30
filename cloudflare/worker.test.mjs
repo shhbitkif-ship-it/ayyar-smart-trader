@@ -1651,7 +1651,7 @@ test("OHLC endpoint reports missing intervals without fabricating candles", asyn
   try {
     const response=await worker.fetch(new Request("https://unit.test/v1/market/candles?symbol=xau&interval=60m"));
     const body=await response.json();assert.equal(response.status,200);assert.equal(body.data_quality.status,"GAPS_DETECTED");
-    assert.equal(body.data_quality.missing_intervals,1);assert.equal(body.candles.length,79);
+    assert.equal(body.data_quality.missing_intervals,1);assert.equal(body.candles.length,79);assert.equal(body.analysis_ready,false,"unexpected gaps must block analysis readiness");
   } finally {globalThis.fetch=originalFetch;}
 });
 
@@ -4027,6 +4027,7 @@ test("BIQUOTE candle endpoint exposes exact gap timestamps without filling missi
     assert.equal(body.data_quality.status,"GAPS_DETECTED");
     assert.equal(body.data_quality.gap_count,1);
     assert.equal(body.data_quality.missing_intervals,1);
+    assert.equal(body.analysis_ready,false,"unexpected gaps must block analysis readiness");
     assert.equal(body.data_quality.gaps.length,1);
     assert.equal(Date.parse(body.data_quality.gaps[0].to)-Date.parse(body.data_quality.gaps[0].from),2*intervalMs);
   }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
