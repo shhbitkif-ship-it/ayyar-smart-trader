@@ -1108,7 +1108,7 @@ async function fetchGoldCandlesFromBiquote(symbol, interval) {
 }
 
 
-async function fetchSiftingIoReadOnlyDiagnostic(env, now=Date.now()) {
+async function fetchSiftingIoReadOnlyDiagnostic(env, now=Date.now(), includeCandles=false) {
   const base={provider:"SIFTINGIO",symbol:"XAUUSD",execution_enabled:false,signal_eligible:false,
     provider_independence_status:"CLAIMED_NOT_VERIFIED"};
   const key=typeof env?.SIFTING_API_KEY==="string"?env.SIFTING_API_KEY.trim():"";
@@ -1186,11 +1186,65 @@ async function fetchSiftingIoReadOnlyDiagnostic(env, now=Date.now()) {
         expected_closure_gap_count:gapDiagnostics.expected_closure_gap_count},
       response_as_of:new Date(asOf).toISOString(),response_age_seconds:Math.round(responseAge),
       attribution_required:true,
+      ...(includeCandles?{_candles:candles}:{}),
       note:"SiftingIO describes its commodity prices as aggregated reference data. This probe validates freshness and OHLC integrity only; source independence versus XAUS/BIQUOTE still requires due diligence and is not automatically attested."
     };
   }catch(error){
     return {...base,status:"UNAVAILABLE",reason:String(error?.message||"SiftingIO diagnostic failed").slice(0,240)};
   }
+}
+
+
+
+
+async function fetchSiftingIoCrossProviderDiagnostic(env, now=Date.now()) {
+  const base={provider:"SIFTINGIO",symbol:"XAUUSD",execution_enabled:false,signal_eligible:false,
+    provider_independence_status:"CLAIMED_NOT_VERIFIED",
+    note:"Read-only comparison only. Price agreement does not prove independent upstream provenance."};
+  const sifting=await fetchSiftingIoReadOnlyDiagnostic(env,now,true);
+  if(sifting.status!=="PROBE_PASSED")
+    return {...base,status:sifting.status,reason:sifting.reason??"SIFTINGIO_PROBE_NOT_PASSED",
+      siftingio:{status:sifting.status,reason:sifting.reason??null}};
+  const results=await Promise.allSettled([
+    fetchGoldCandlesFromXaus("xau","15m"),
+    fetchGoldCandlesFromBiquote("xau","15m")
+  ]);
+  const providers=results.map((result,index)=>{
+    const provider=index===0?"XAUS":"BIQUOTE";
+    if(result.status!=="fulfilled") return {provider,status:"UNAVAILABLE",
+      reason:classifyOhlcProviderFailure(String(result.reason?.message||"Provider unavailable"))};
+    const source=result.value;
+    const siftingByTime=new Map(sifting._candles.map(c=>[new Date(c.timestamp).toISOString(),c]));
+    const overlap=source.candles.filter(c=>siftingByTime.has(c.timestamp)).slice(-60);
+    const latestSource=source.candles.at(-1);
+    const latestSifting=sifting._candles.at(-1);
+    const fields=["open","high","low","close"];
+    const spreads=Object.fromEntries(fields.map(field=>{
+      let max=0;
+      for(const candle of overlap){
+        const other=siftingByTime.get(candle.timestamp);
+        max=Math.max(max,Math.abs(candle[field]/other[field]-1)*100);
+      }
+      return [field,round4(max)];
+    }));
+    const maxSpread=Math.max(...fields.map(field=>spreads[field]));
+    const latestMatch=Boolean(latestSource&&latestSifting&&
+      latestSource.timestamp===new Date(latestSifting.timestamp).toISOString());
+    return {provider,status:overlap.length>=3&&Number.isFinite(maxSpread)&&maxSpread<=CANDLE_SOURCE_MAX_SPREAD_PCT
+        ?"COMPARED_WITHIN_TOLERANCE":"DIVERGENT_OR_INSUFFICIENT_OVERLAP",
+      candle_count:source.candles.length,overlap_candles:overlap.length,
+      latest_timestamp_match:latestMatch,max_ohlc_spread_pct:maxSpread,
+      ohlc_spread_by_field_pct:spreads,tolerance_pct:CANDLE_SOURCE_MAX_SPREAD_PCT,
+      source_data_quality:source.data_quality?.status??"UNKNOWN"};
+  });
+  const allCompared=providers.length===2&&providers.every(item=>item.status==="COMPARED_WITHIN_TOLERANCE");
+  return {...base,status:allCompared?"COMPARISON_PASSED":"UNCONFIRMED",
+    siftingio:{status:sifting.status,quote:sifting.quote,bars:sifting.bars,
+      response_age_seconds:sifting.response_age_seconds},
+    comparisons:providers,
+    independence_status:"UNVERIFIED",
+    signal_eligible:false,execution_enabled:false,
+    note:"Comparison measures timestamp overlap and OHLC price spread against XAUS and BIQUOTE. A pass is not evidence of independent upstream data lineage and never enables signals or execution."};
 }
 
 async function fetchNaifReadOnlyDiagnostic(env, now=Date.now()) {
@@ -2640,6 +2694,13 @@ export default {
         return json({status:"UNAUTHORIZED",error:"Valid backend bearer token required",
           execution_enabled:false,signal_eligible:false},401);
       const diagnostic=await fetchSiftingIoReadOnlyDiagnostic(env);
+      return json(diagnostic,diagnostic.status==="UNAVAILABLE"?502:200);
+    }
+    if(url.pathname==="/v1/internal/market/siftingio-consensus-diagnostic"&&request.method==="GET") {
+      if(!bearerTokenMatches(request,env?.BACKEND_CANDLES_TOKEN))
+        return json({status:"UNAUTHORIZED",error:"Valid backend bearer token required",
+          execution_enabled:false,signal_eligible:false},401);
+      const diagnostic=await fetchSiftingIoCrossProviderDiagnostic(env);
       return json(diagnostic,diagnostic.status==="UNAVAILABLE"?502:200);
     }
     if(url.pathname==="/v1/internal/market/naif-diagnostic"&&request.method==="GET") {
