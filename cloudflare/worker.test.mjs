@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import worker, { classifyOhlcProviderFailure, classifyXauWeekendSession, validateArchivedSignalForTrade } from "./worker_core.js";
+import worker, { classifyOhlcProviderFailure, classifyXauWeekendSession, isProviderFreshnessMetadataConsistent, validateArchivedSignalForTrade } from "./worker_core.js";
 import { calculateLegacyPaperBalance, calculatePaperEntryFee, calculatePaperSettlement, ledgerEventReplayMatches } from "./ledger_math.mjs";
 
 const originalFetch = globalThis.fetch;
@@ -83,6 +83,16 @@ test("XAU weekend session estimate follows New York Friday close and Sunday open
   assert.equal(classifyXauWeekendSession(at("2026-07-05T20:30:00Z")).is_weekend_closed_estimate,true);
   assert.equal(classifyXauWeekendSession(at("2026-07-05T22:30:00Z")).status,"NOT_WEEKEND_CLOSED");
   assert.throws(()=>classifyXauWeekendSession(NaN),/finite timestamp/);
+});
+
+test("XAUS freshness metadata age must agree with its as-of timestamp",()=>{
+  assert.equal(isProviderFreshnessMetadataConsistent(10,12),true);
+  assert.equal(isProviderFreshnessMetadataConsistent(10,40),true);
+  assert.equal(isProviderFreshnessMetadataConsistent(10,41),false);
+  assert.equal(isProviderFreshnessMetadataConsistent(0,31),false);
+  assert.equal(isProviderFreshnessMetadataConsistent(-1,0),false);
+  assert.equal(isProviderFreshnessMetadataConsistent(10,NaN),false);
+  assert.equal(isProviderFreshnessMetadataConsistent(10,10,-1),false);
 });
 
 test("OHLC provider failures receive explicit diagnostic classes without weakening fail-closed behavior",async()=>{
