@@ -2028,6 +2028,26 @@ test("signal performance uses next candle open, completed horizons and refuses c
     assert.equal(body.horizons.find(x=>x.horizon_candles===4).scored,1);
     assert.equal(body.horizons.find(x=>x.horizon_candles===24).scored,1);
     assert.ok(body.horizons.every(x=>x.pending===0&&x.unavailable===0));
+    assert.ok(body.horizons.every(x=>x.non_overlapping_scored===1&&x.overlapping_scored===0));
+    assert.ok(body.horizons.every(x=>x.overlap_fraction_pct===0));
+    // Two hourly signals have overlapping 4h forward windows, but not 1h windows.
+    store.set("xau:latest:second",{...store.get("xau:latest:sample"),
+      last_candle_at:candles[11].timestamp,
+      recorded_at:new Date(Date.parse(candles[11].timestamp)+1000).toISOString()});
+    const overlapResponse=await worker.fetch(new Request("https://unit.test/v1/signals/performance"),{SIGNAL_HISTORY:kv});
+    const overlapBody=await overlapResponse.json();
+    const oneHour=overlapBody.horizons.find(x=>x.horizon_candles===1);
+    const fourHour=overlapBody.horizons.find(x=>x.horizon_candles===4);
+    assert.equal(oneHour.scored,2);
+    assert.equal(oneHour.non_overlapping_scored,2);
+    assert.equal(oneHour.overlapping_scored,0);
+    assert.equal(fourHour.scored,2);
+    assert.equal(fourHour.non_overlapping_scored,1);
+    assert.equal(fourHour.overlapping_scored,1);
+    assert.equal(fourHour.overlap_fraction_pct,50);
+    assert.equal(fourHour.non_overlapping_win_rate_pct,0);
+    assert.match(overlapBody.overlap_diagnostics_note,/correlated observations/);
+    store.delete("xau:latest:second");
     assert.equal(body.outcomes[0].outcomes[1].entry_price,candles[11].open);
     assert.equal(body.outcomes[0].outcomes[1].entry_basis,"next_completed_candle_open");
     assert.equal(body.cost_model.fee_bps_per_side,10);
