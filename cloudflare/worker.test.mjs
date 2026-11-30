@@ -4607,3 +4607,46 @@ test("Ayar market snapshot rejects overflowing derived order-book metrics",async
     assert.equal(body.execution_enabled,false);
   } finally {globalThis.fetch=originalFetch;}
 });
+
+
+test("SiftingIO cross-provider diagnostic compares aligned OHLC with XAUS and BIQUOTE without authorizing signals",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?siftingio-cross-provider-test")).default;
+  const originalFetch=globalThis.fetch,originalNow=Date.now;
+  const now=Date.parse("2026-11-25T18:00:30Z");
+  Date.now=()=>now;
+  const intervalMs=900000,lastClosed=Math.floor(now/intervalMs)*intervalMs-intervalMs;
+  const rows=Array.from({length:80},(_,i)=>{
+    const t=lastClosed-(79-i)*intervalMs,open=4000+i*.1,close=open+.05;
+    return {t,o:open,h:close+.1,l:open-.1,c:close,v:10};
+  });
+  globalThis.fetch=async(url)=>{
+    const value=String(url);
+    if(value.includes("/v1/last/quote/commodities/XAUUSD"))
+      return new Response(JSON.stringify({s:"XAUUSD",b:4000.1,a:4000.3,t:now-2000}),{status:200});
+    if(value.includes("/v1/hist/commodities/XAUUSD/bars"))
+      return new Response(JSON.stringify({data:rows,meta:{symbol:"XAUUSD",interval:"15m",as_of:new Date(now-1000).toISOString()}}),{status:200});
+    if(value.includes("xaus.com/api/v1/chart"))
+      return new Response(JSON.stringify({data_state:{status:"fresh",as_of:new Date(now-1000).toISOString(),age_seconds:1},
+        points:rows.map(r=>({t:r.t,o:r.o,h:r.h,l:r.l,c:r.c}))}),{status:200});
+    if(value.includes("biquote.io/api/XAUUSD/ohlc"))
+      return new Response(JSON.stringify({symbol:"XAUUSD",interval:"15m",bars:rows.map(r=>({
+        openTime:new Date(r.t).toISOString(),isOpen:false,open:r.o,high:r.h,low:r.l,close:r.c
+      }))}),{status:200});
+    throw new Error("Unexpected provider URL "+value);
+  };
+  try{
+    const response=await isolatedWorker.fetch(new Request(
+      "https://unit.test/v1/internal/market/siftingio-consensus-diagnostic",{headers:{
+        authorization:"Bearer "+"x".repeat(40)
+      }}),{BACKEND_CANDLES_TOKEN:"x".repeat(40),SIFTING_API_KEY:"sifting_test_key"});
+    assert.equal(response.status,200);
+    const body=await response.json();
+    assert.equal(body.status,"COMPARISON_PASSED",JSON.stringify(body));
+    assert.deepEqual(body.comparisons.map(item=>item.provider),["XAUS","BIQUOTE"]);
+    assert.ok(body.comparisons.every(item=>item.overlap_candles>=3));
+    assert.ok(body.comparisons.every(item=>item.max_ohlc_spread_pct===0));
+    assert.equal(body.independence_status,"UNVERIFIED");
+    assert.equal(body.signal_eligible,false);
+    assert.equal(body.execution_enabled,false);
+  }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
+});
