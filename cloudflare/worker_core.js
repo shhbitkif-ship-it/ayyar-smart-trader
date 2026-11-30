@@ -1031,7 +1031,7 @@ async function fetchGoldCandlesFromXaus(symbol, interval) {
   return {
     symbol, provider:"XAUS", provider_symbol:providerSymbol, source_url:"https://xaus.com/api/v1/chart",
     interval, interval_seconds:intervalSeconds, status:dataQuality.status==="CLEAN"?"LIVE":"PARTIAL",data_quality:dataQuality,
-    analysis_ready:candles.length>=60,minimum_analysis_candles:60,
+    analysis_ready:candles.length>=60&&dataQuality.status==="CLEAN",minimum_analysis_candles:60,
     retrieved_at:new Date().toISOString(), last_candle_at:last.timestamp,
     last_candle_close_at:new Date(lastCandleCloseAt).toISOString(),
     age_seconds:Math.max(0,Math.round(ageSeconds)), freshness_limit_seconds:freshnessLimit, candles,
@@ -1108,7 +1108,7 @@ async function fetchGoldCandlesFromBiquote(symbol, interval) {
     symbol,provider:"BIQUOTE",provider_symbol:"XAUUSD",
     source_url:"https://biquote.io/api/XAUUSD/ohlc",
     interval,interval_seconds:intervalSeconds,status:dataQuality.status==="CLEAN"?"LIVE":"PARTIAL",data_quality:dataQuality,
-    analysis_ready:candles.length>=60,minimum_analysis_candles:60,
+    analysis_ready:candles.length>=60&&dataQuality.status==="CLEAN",minimum_analysis_candles:60,
     retrieved_at:new Date().toISOString(),last_candle_at:last.timestamp,
     last_candle_close_at:new Date(lastCloseTime).toISOString(),
     age_seconds:Math.max(0,Math.round(ageSeconds)),freshness_limit_seconds:freshnessLimit,candles,
