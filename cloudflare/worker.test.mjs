@@ -948,6 +948,44 @@ test("signal endpoint accepts regular XAUUSD weekend and maintenance closures bu
   }finally{Date.now=originalNow;}
 });
 
+test("signal endpoint splits mixed Friday-close and weekend gaps without hiding active-session loss", async () => {
+  const originalNow=Date.now;
+  Date.now=()=>Date.parse("2026-11-30T08:00:00Z");
+  try{
+    const candles=[];
+    let close=3600;
+    const beforeStart=Date.parse("2026-11-27T08:45:00Z");
+    for(let i=0;i<44;i++){
+      const previous=close;
+      close+=i%2===0?0.4:-0.2;
+      candles.push({timestamp:new Date(beforeStart+i*15*60*1000).toISOString(),
+        open:previous,high:Math.max(previous,close)+0.1,low:Math.min(previous,close)-0.1,close});
+    }
+    const afterStart=Date.parse("2026-11-29T23:00:00Z");
+    for(let i=0;i<36;i++){
+      const previous=close;
+      close+=i%2===0?0.4:-0.2;
+      candles.push({timestamp:new Date(afterStart+i*15*60*1000).toISOString(),
+        open:previous,high:Math.max(previous,close)+0.1,low:Math.min(previous,close)-0.1,close});
+    }
+    const response=await worker.fetch(new Request("https://unit.test/v1/signals/evaluate",{
+      method:"POST",headers:{"content-type":"application/json"},
+      body:JSON.stringify({candles,timeframe_minutes:15})
+    }));
+    const body=await response.json();
+    assert.equal(response.status,200,JSON.stringify(body));
+    assert.equal(body.signal,"NO_TRADE");
+    assert.equal(body.data_status,"GAPPED");
+    assert.equal(body.gap_diagnostics.expected_closure_missing_intervals,196,JSON.stringify(body.gap_diagnostics));
+    assert.equal(body.gap_diagnostics.unexpected_missing_intervals,9,JSON.stringify(body.gap_diagnostics));
+    assert.equal(body.gap_diagnostics.expected_closure_gap_count,1);
+    assert.equal(body.gap_diagnostics.unexpected_gap_count,1);
+    assert.equal(body.gap_diagnostics.gap_details[0].classification,"MIXED_EXPECTED_AND_UNEXPECTED");
+    assert.equal(body.gap_diagnostics.gap_details[0].segments.length,2);
+    assert.equal(body.execution_enabled,false);
+  }finally{Date.now=originalNow;}
+});
+
 test("signal endpoint blocks fresh but gapped candle history", async () => {
   const originalNow=Date.now;
   Date.now=()=>Date.parse("2026-11-25T18:00:00Z");
