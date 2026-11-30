@@ -914,7 +914,7 @@ function diagnoseCandleGaps(gaps,intervalSeconds) {
     }).length,
     market_schedule:{timezone:"America/New_York",weekly_open:"Sunday 18:00",weekly_close:"Friday 17:00",
       daily_maintenance:"17:00-18:00 Monday-Friday",source:"FOREX.com published spot-gold market hours",source_url:"https://www.forex.com/en/help-and-support/market-trading-hours/"},
-    note:"Each missing candle is classified against the standard XAUUSD session schedule. Mixed gaps are split into expected closure and unexpected outage segments; unexpected intervals still block signal eligibility. Holidays and provider outages remain unclassified. No candle is filled or interpolated."};
+    note:"Each missing candle is classified against the standard XAUUSD session schedule. Mixed gaps are split into expected closure and unexpected outage segments; unexpected intervals still block signal eligibility. Holidays, provider outages, and all other unexpected intervals remain unclassified and block signal eligibility. No candle is filled or interpolated."};
 }
 
 function classifyOhlcProviderFailure(reason) {
