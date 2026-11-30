@@ -1720,7 +1720,8 @@ function calculateSignalPerformance(records,candles,costs={fee_bps:10,slippage_b
   const horizons=[1,4,24];
   const times=new Map(candles.map((c,i)=>[Date.parse(c.timestamp),i]));
   const stats=Object.fromEntries(horizons.map(h=>[h,{horizon_candles:h,scored:0,pending:0,unavailable:0,
-    wins:0,losses:0,flats:0,win_rate_pct:null,win_rate_ci_95_pct:null,average_return_pct:null,
+    wins:0,losses:0,flats:0,win_rate_pct:null,win_rate_ci_95_pct:null,
+    non_overlapping_scored:0,overlapping_scored:0,overlap_fraction_pct:null,non_overlapping_win_rate_pct:null,non_overlapping_win_rate_ci_95_pct:null,average_return_pct:null,
     average_favorable_pct:null,average_adverse_pct:null}]));
   const outcomes=[];
   let pending=0,unavailable=0,outsideCandleRange=0,missingCandleWithinRange=0;
@@ -1819,6 +1820,28 @@ function calculateSignalPerformance(records,candles,costs={fee_bps:10,slippage_b
       m.average_adverse_pct=round4(m._adverse/m.scored);
     }
     delete m._returns; delete m._grossReturns; delete m._favorable; delete m._adverse;
+  }
+  // Overlapping forward windows are correlated observations, not independent trials.
+  // Greedily retain the earliest scored signal, then skip signals until its horizon ends.
+  for(const horizon of horizons) {
+    const metric=stats[horizon];
+    const scored=outcomes.filter(row=>row.outcomes[horizon]?.status==="SCORED")
+      .sort((a,b)=>Date.parse(a.last_candle_at)-Date.parse(b.last_candle_at));
+    let nextAvailableAt=-Infinity,independentWins=0;
+    for(const row of scored) {
+      const signalAt=Date.parse(row.last_candle_at);
+      if(signalAt<nextAvailableAt) continue;
+      metric.non_overlapping_scored++;
+      if(row.outcomes[horizon].return_pct>0) independentWins++;
+      nextAvailableAt=signalAt+horizon*3600000;
+    }
+    metric.overlapping_scored=metric.scored-metric.non_overlapping_scored;
+    metric.overlap_fraction_pct=metric.scored?
+      round2(metric.overlapping_scored/metric.scored*100):null;
+    metric.non_overlapping_win_rate_pct=metric.non_overlapping_scored?
+      round2(independentWins/metric.non_overlapping_scored*100):null;
+    metric.non_overlapping_win_rate_ci_95_pct=metric.non_overlapping_scored?
+      wilsonWinRateInterval(independentWins,metric.non_overlapping_scored):null;
   }
   // Calendar-month cohorts expose regime changes without pretending overlapping
   // signal horizons form a tradable portfolio equity curve.
@@ -1920,7 +1943,8 @@ function calculateSignalPerformance(records,candles,costs={fee_bps:10,slippage_b
     regime_breakdown:regimeBreakdown,
     confidence_breakdown:confidenceBreakdown,
     confidence_breakdown_note:"Bands use the minimum 15m/60m/daily technical confluence score (0-100), not a probability of success. Results are descriptive only; fewer than 10 scored signals per horizon is marked INSUFFICIENT_SAMPLE.",
-    win_rate_uncertainty_note:"The 95% Wilson interval describes sampling uncertainty in the historical win rate; it is not a forecast or a probability that future trades will win. Small samples produce wide intervals.",
+    win_rate_uncertainty_note:"The 95% Wilson interval describes sampling uncertainty in the historical win rate; it is not a forecast or a probability that future trades will win. Small samples produce wide intervals. Because adjacent signal horizons can overlap, the all-signal interval may overstate precision; non_overlapping_win_rate_ci_95_pct uses a greedy non-overlapping subset as a conservative diagnostic, not a guarantee of statistical independence.",
+    overlap_diagnostics_note:"For each horizon, signals whose forward outcome windows overlap are counted as correlated observations. non_overlapping_scored greedily retains the earliest scored signal and skips later signals until that horizon ends; this is a diagnostic subset, not a portfolio simulation.",
     regime_breakdown_note:"Each signal is grouped by the market regime calculated only from completed candles available at that signal close. Signals before 60 candles are INSUFFICIENT_DATA. Regime cohorts are descriptive and not portfolio returns.",
     period_breakdown_note:"UTC calendar-month cohorts of scored signals. Each signal horizon is evaluated independently; overlapping signals are not compounded and these cohorts are not portfolio returns. Fewer than 10 scored signals is marked INSUFFICIENT_SAMPLE.",
     outcomes:outcomes.slice(0,50),directional_signals:ordered.length,pending_count:pending,
