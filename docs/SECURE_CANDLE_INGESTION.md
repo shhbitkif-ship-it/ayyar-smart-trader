@@ -79,3 +79,12 @@ XAUS and BIQUOTE can be compared for timestamp and OHLC price agreement, but tha
 The Worker environment variable `OHLC_PROVIDER_INDEPENDENCE_VERIFIED` must remain unset unless an operator has documented and reviewed evidence that the providers use independently sourced market data. Without the exact value `true`, the Worker may expose read-only diagnostics and price-concordance results, but it withholds server-verified candles and blocks signal eligibility. Setting this variable is an explicit operator attestation, not an automatic inference from matching prices.
 
 Broker execution remains disabled regardless of this setting.
+
+
+## Optional SiftingIO third-source diagnostic
+
+The Worker exposes an authenticated, read-only probe at `GET /v1/internal/market/siftingio-diagnostic`. It uses the optional Cloudflare secret `SIFTING_API_KEY` to validate the aggregated XAUUSD top-of-book quote and completed 15-minute OHLC bars. The probe checks the quote timestamp, response timestamp, OHLC bounds, duplicate timestamps, completed-bar freshness, and expected versus unexpected gaps.
+
+If the secret is absent, the endpoint returns `NOT_CONFIGURED` without contacting the provider. A passing probe returns `PROBE_PASSED`, but it never sets `signal_eligible` or enables execution. The provider describes its commodity prices as multi-source aggregated reference values; this probe does not establish whether its underlying venues overlap with XAUS or BIQUOTE. Keep `OHLC_PROVIDER_INDEPENDENCE_VERIFIED` unset until that lineage has been reviewed separately.
+
+The SiftingIO free tier requires an API key and has a monthly request quota. Store the key as a Cloudflare Worker secret; never put it in source code, Android, logs, or chat.

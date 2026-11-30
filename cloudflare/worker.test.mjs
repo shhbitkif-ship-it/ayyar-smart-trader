@@ -158,6 +158,66 @@ test("multi-timeframe status identifies weekend closure only when both candle fe
 
 
 
+test("SiftingIO read-only diagnostic requires backend auth and remains unconfigured without a key",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?siftingio-diagnostic-auth-test")).default;
+  const originalFetch=globalThis.fetch;
+  let providerCalls=0;
+  globalThis.fetch=async()=>{providerCalls++;throw new Error("Provider must not be called");};
+  try{
+    const url="https://unit.test/v1/internal/market/siftingio-diagnostic";
+    const missing=await isolatedWorker.fetch(new Request(url),{});
+    assert.equal(missing.status,401);
+    const configured=await isolatedWorker.fetch(new Request(url,{headers:{
+      authorization:"Bearer "+"x".repeat(40)
+    }}),{BACKEND_CANDLES_TOKEN:"x".repeat(40)});
+    assert.equal(configured.status,200);
+    const body=await configured.json();
+    assert.equal(body.status,"NOT_CONFIGURED");
+    assert.equal(body.reason,"SIFTING_API_KEY_NOT_CONFIGURED");
+    assert.equal(body.signal_eligible,false);
+    assert.equal(body.execution_enabled,false);
+    assert.equal(providerCalls,0);
+  }finally{globalThis.fetch=originalFetch;}
+});
+
+test("SiftingIO diagnostic validates fresh aggregated quote and completed 15m OHLC without authorizing signals",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?siftingio-diagnostic-success-test")).default;
+  const originalFetch=globalThis.fetch,originalNow=Date.now;
+  const now=Date.parse("2026-11-25T18:00:30Z");
+  Date.now=()=>now;
+  const intervalMs=900000,lastClosed=Math.floor(now/intervalMs)*intervalMs-intervalMs;
+  const bars=Array.from({length:80},(_,i)=>{
+    const open=4000+i*.1,close=open+.05;
+    return {t:lastClosed-(79-i)*intervalMs,o:open,h:close+.1,l:open-.1,c:close,v:12};
+  });
+  globalThis.fetch=async(url)=>{
+    const value=String(url);
+    if(value.includes("/v1/last/quote/commodities/XAUUSD"))
+      return new Response(JSON.stringify({s:"XAUUSD",b:"4000.1",B:"10",a:"4000.3",A:"8",t:now-2000}),
+        {status:200,headers:{"content-type":"application/json"}});
+    if(value.includes("/v1/hist/commodities/XAUUSD/bars"))
+      return new Response(JSON.stringify({data:bars,meta:{symbol:"XAUUSD",interval:"15m",
+        as_of:new Date(now-1000).toISOString(),next_cursor:null}}),
+        {status:200,headers:{"content-type":"application/json"}});
+    throw new Error("Unexpected SiftingIO URL "+value);
+  };
+  try{
+    const response=await isolatedWorker.fetch(new Request(
+      "https://unit.test/v1/internal/market/siftingio-diagnostic",{headers:{
+        authorization:"Bearer "+"x".repeat(40)
+      }}),{BACKEND_CANDLES_TOKEN:"x".repeat(40),SIFTING_API_KEY:"sifting_test_key"});
+    assert.equal(response.status,200);
+    const body=await response.json();
+    assert.equal(body.status,"PROBE_PASSED",JSON.stringify(body));
+    assert.equal(body.quote.status,"FRESH");
+    assert.equal(body.bars.candle_count,80);
+    assert.equal(body.bars.data_quality,"CLEAN");
+    assert.equal(body.provider_independence_status,"CLAIMED_NOT_VERIFIED");
+    assert.equal(body.signal_eligible,false);
+    assert.equal(body.execution_enabled,false);
+  }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
+});
+
 test("Naif read-only diagnostic requires backend auth and never exposes provider data without a key",async()=>{
   const isolatedWorker=(await import("./worker_core.js?naif-diagnostic-auth-test")).default;
   const originalFetch=globalThis.fetch;
