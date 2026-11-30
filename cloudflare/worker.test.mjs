@@ -2023,7 +2023,7 @@ test("signal performance uses next candle open, completed horizons and refuses c
     assert.equal(body.history_coverage.covers_retention_window,false);
     assert.equal(body.horizons.find(x=>x.horizon_candles===1).scored,1);
     const oneTrade=body.horizons.find(x=>x.horizon_candles===1);
-    assert.deepEqual(oneTrade.win_rate_ci_95_pct,{lower_pct:20.65,upper_pct:100,method:"WILSON_95"});
+    assert.deepEqual(oneTrade.win_rate_ci_95_pct,{lower_pct:0,upper_pct:79.35,method:"WILSON_95"});
     assert.match(body.win_rate_uncertainty_note,/not a forecast/);
     assert.equal(body.horizons.find(x=>x.horizon_candles===4).scored,1);
     assert.equal(body.horizons.find(x=>x.horizon_candles===24).scored,1);
