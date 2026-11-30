@@ -835,22 +835,37 @@ function isExpectedXauClosedMinute(timestamp) {
   return minuteOfDay>=17*60&&minuteOfDay<18*60;
 }
 
-function classifyXauCandleGap(gap,intervalSeconds) {
+function splitXauCandleGap(gap,intervalSeconds) {
   const from=Date.parse(gap?.from),to=Date.parse(gap?.to);
   const step=Number(intervalSeconds)*1000;
   if(!Number.isFinite(from)||!Number.isFinite(to)||!Number.isFinite(step)||step<=0||to<=from)
-    return "UNCLASSIFIED";
+    return {classification:"UNCLASSIFIED",segments:[]};
   const missing=Math.round((to-from)/step)-1;
-  if(missing<1||missing>10000) return "UNCLASSIFIED";
+  if(missing<1||missing>10000)
+    return {classification:"UNCLASSIFIED",segments:[]};
+  const segments=[];
   for(let index=1;index<=missing;index++) {
-    if(!isExpectedXauClosedMinute(from+index*step)) return "UNCLASSIFIED";
+    const timestamp=from+index*step;
+    const classification=isExpectedXauClosedMinute(timestamp)
+      ?"EXPECTED_MARKET_CLOSURE":"UNCLASSIFIED";
+    const last=segments[segments.length-1];
+    if(last&&last.classification===classification) {
+      last.to=new Date(timestamp).toISOString();
+      last.missing_intervals++;
+    } else {
+      segments.push({from:new Date(timestamp).toISOString(),to:new Date(timestamp).toISOString(),
+        missing_intervals:1,classification});
+    }
   }
-  return "EXPECTED_MARKET_CLOSURE";
+  const hasExpected=segments.some(segment=>segment.classification==="EXPECTED_MARKET_CLOSURE");
+  const hasUnexpected=segments.some(segment=>segment.classification!=="EXPECTED_MARKET_CLOSURE");
+  return {classification:hasExpected&&hasUnexpected?"MIXED_EXPECTED_AND_UNEXPECTED"
+      :hasUnexpected?"UNCLASSIFIED":"EXPECTED_MARKET_CLOSURE",segments};
 }
 
 function diagnoseCandleGaps(gaps,intervalSeconds) {
   const windows=new Map();
-  const classified=gaps.map(gap=>({...gap,classification:classifyXauCandleGap(gap,intervalSeconds)}));
+  const classified=gaps.map(gap=>({...gap,...splitXauCandleGap(gap,intervalSeconds)}));
   const gapDetails=classified.slice(0,50).map(gap=>{
     const from=Date.parse(gap.from),to=Date.parse(gap.to);
     const valid=Number.isFinite(from)&&Number.isFinite(to)&&to>from;
@@ -859,7 +874,8 @@ function diagnoseCandleGaps(gaps,intervalSeconds) {
       missing_intervals:Number(gap.missing_intervals)||null,
       elapsed_minutes:valid?Math.round((to-from)/60000*100)/100:null,
       weekday_utc:valid?new Date(from).toLocaleDateString("en-US",{timeZone:"UTC",weekday:"short"}):null,
-      classification:gap.classification
+      classification:gap.classification,
+      segments:gap.segments
     };
   });
   for(const gap of classified){
@@ -876,14 +892,20 @@ function diagnoseCandleGaps(gaps,intervalSeconds) {
     if(!item.dates.includes(date)) item.dates.push(date);
   }
   const recurring=[...windows.values()].filter(item=>item.occurrences>=2);
-  const expected=classified.filter(gap=>gap.classification==="EXPECTED_MARKET_CLOSURE");
-  const unexpected=classified.filter(gap=>gap.classification!=="EXPECTED_MARKET_CLOSURE");
+  const expected=classified.filter(gap=>gap.segments.some(segment=>segment.classification==="EXPECTED_MARKET_CLOSURE"));
+  const unexpected=classified.filter(gap=>gap.segments.some(segment=>segment.classification!=="EXPECTED_MARKET_CLOSURE"));
+  const expectedIntervals=classified.flatMap(gap=>gap.segments)
+    .filter(segment=>segment.classification==="EXPECTED_MARKET_CLOSURE")
+    .reduce((sum,segment)=>sum+segment.missing_intervals,0);
+  const unexpectedIntervals=classified.flatMap(gap=>gap.segments)
+    .filter(segment=>segment.classification!=="EXPECTED_MARKET_CLOSURE")
+    .reduce((sum,segment)=>sum+segment.missing_intervals,0);
   return {classification:!gaps.length?"NO_GAPS":unexpected.length
       ?"UNCLASSIFIED_GAPS_PRESENT":"EXPECTED_MARKET_CLOSURES_ONLY",
     gap_details:gapDetails,recurring_windows_utc:recurring,
     expected_closure_gap_count:expected.length,unexpected_gap_count:unexpected.length,
-    expected_closure_missing_intervals:expected.reduce((sum,gap)=>sum+(Number(gap.missing_intervals)||0),0),
-    unexpected_missing_intervals:unexpected.reduce((sum,gap)=>sum+(Number(gap.missing_intervals)||0),0),
+    expected_closure_missing_intervals:expectedIntervals,
+    unexpected_missing_intervals:unexpectedIntervals,
     isolated_gap_count:unexpected.filter(gap=>{
       const from=Date.parse(gap.from),to=Date.parse(gap.to);
       if(!Number.isFinite(from)||!Number.isFinite(to)) return true;
@@ -892,7 +914,7 @@ function diagnoseCandleGaps(gaps,intervalSeconds) {
     }).length,
     market_schedule:{timezone:"America/New_York",weekly_open:"Sunday 18:00",weekly_close:"Friday 17:00",
       daily_maintenance:"17:00-18:00 Monday-Friday",source:"FOREX.com published spot-gold market hours",source_url:"https://www.forex.com/en/help-and-support/market-trading-hours/"},
-    note:"Only missing intervals wholly inside the standard XAUUSD weekend closure or 17:00-18:00 New York daily break are classified as expected. Holidays, provider outages, and all other gaps remain unclassified and block signal eligibility. No candle is filled or interpolated."};
+    note:"Each missing candle is classified against the standard XAUUSD session schedule. Mixed gaps are split into expected closure and unexpected outage segments; unexpected intervals still block signal eligibility. Holidays and provider outages remain unclassified. No candle is filled or interpolated."};
 }
 
 function classifyOhlcProviderFailure(reason) {
