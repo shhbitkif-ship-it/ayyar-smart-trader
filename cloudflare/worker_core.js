@@ -917,6 +917,13 @@ function diagnoseCandleGaps(gaps,intervalSeconds) {
     note:"Each missing candle is classified against the standard XAUUSD session schedule. Mixed gaps are split into expected closure and unexpected outage segments; unexpected intervals still block signal eligibility. Holidays, provider outages, and all other unexpected intervals remain unclassified and block signal eligibility. No candle is filled or interpolated."};
 }
 
+function isProviderFreshnessMetadataConsistent(providerAgeSeconds,timestampAgeSeconds,toleranceSeconds=30) {
+  return Number.isFinite(providerAgeSeconds)&&providerAgeSeconds>=0&&
+    Number.isFinite(timestampAgeSeconds)&&timestampAgeSeconds>=-30&&
+    Number.isFinite(toleranceSeconds)&&toleranceSeconds>=0&&
+    Math.abs(providerAgeSeconds-timestampAgeSeconds)<=toleranceSeconds;
+}
+
 function classifyOhlcProviderFailure(reason) {
   const message=String(reason||"");
   if(/stale/i.test(message)&&!/missing|invalid/i.test(message)) return "SOURCE_STALE";
@@ -965,6 +972,8 @@ async function fetchGoldCandlesFromXaus(symbol, interval) {
   const timestampAge = (Date.now() - stateStamp.getTime()) / 1000;
   if (!Number.isFinite(timestampAge) || timestampAge < -30)
     throw new Error("XAUS OHLC provider data_state.as_of timestamp is in the future");
+  if (!isProviderFreshnessMetadataConsistent(stateAge,timestampAge))
+    throw new Error("XAUS OHLC provider freshness metadata age_seconds disagrees with as_of timestamp");
   if (timestampAge > XAUS_MAX_AGE_SECONDS)
     throw new Error("XAUS OHLC provider data_state.as_of timestamp is stale");
   if (!Array.isArray(payload?.points)) throw new Error("XAUS OHLC provider returned an unexpected chart schema");
@@ -3340,4 +3349,4 @@ export default {
     return json({error:"Not found"},404);
   }
 };
-export { classifyOhlcProviderFailure, classifyXauWeekendSession };
+export { classifyOhlcProviderFailure, classifyXauWeekendSession, isProviderFreshnessMetadataConsistent };
