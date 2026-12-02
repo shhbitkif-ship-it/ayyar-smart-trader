@@ -2495,17 +2495,12 @@ async function runScheduledPaperMonitor(env, scheduledTime) {
 export default {
   async scheduled(controller, env) {
     const scheduledTime=controller.scheduledTime;
-    const outcomes=await Promise.allSettled([
-      runScheduledPaperMonitor(env,scheduledTime),
-      runScheduledSiftingIoDiagnostic(env,scheduledTime)
-    ]);
-    if(outcomes[0].status==="rejected") throw outcomes[0].reason;
-    const monitor=outcomes[0].value;
-    const marketDiagnostic=outcomes[1].status==="fulfilled"
-      ?outcomes[1].value
-      :{status:"ERROR",reason:"Scheduled diagnostic task failed",
-        signal_eligible:false,execution_enabled:false};
-    return {...monitor,market_diagnostic:marketDiagnostic};
+    if(controller.cron==="2 * * * *") {
+      const marketDiagnostic=await runScheduledSiftingIoDiagnostic(env,scheduledTime);
+      return {status:"DIAGNOSTIC_ONLY",market_diagnostic:marketDiagnostic,
+        execution_enabled:false,signal_eligible:false};
+    }
+    return runScheduledPaperMonitor(env,scheduledTime);
   },
   async fetch(request, env) {
     const url=new URL(request.url);
