@@ -4684,3 +4684,76 @@ test("SiftingIO cross-provider diagnostic compares aligned OHLC with XAUS and BI
     assert.equal(body.execution_enabled,false);
   }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
 });
+
+
+test("scheduled SiftingIO diagnostic runs at most once per UTC hour and exposes only stored read-only status",async()=>{
+  const store=new Map();
+  const kv={
+    async put(key,value,options){store.set(key,{value:JSON.parse(value),options});},
+    async get(key){return store.get(key)?.value??null;}
+  };
+  const env={SIGNAL_HISTORY:kv,
+    PAPER_ACCOUNTS:{getByName(){return {async listAccountIds(){return [];}}}}};
+  const originalFetch=globalThis.fetch;
+  let providerCalls=0;
+  globalThis.fetch=async()=>{providerCalls++;throw new Error("No provider request is expected without SIFTING_API_KEY");};
+  try{
+    const firstAt=Date.parse("2026-12-01T10:05:00Z");
+    const first=await worker.scheduled({cron:"*/5 * * * *",scheduledTime:firstAt},env);
+    assert.equal(first.status,"IDLE");
+    assert.equal(first.market_diagnostic.status,"NOT_CONFIGURED");
+    assert.equal(first.market_diagnostic.signal_eligible,false);
+    assert.equal(first.market_diagnostic.execution_enabled,false);
+    assert.equal(providerCalls,0);
+    const latest=await worker.fetch(new Request("https://unit.test/v1/market/diagnostics/siftingio"),env);
+    assert.equal(latest.status,200);
+    const latestBody=await latest.json();
+    assert.equal(latestBody.status,"NOT_CONFIGURED");
+    assert.equal(latestBody.cadence,"HOURLY");
+    assert.equal(latestBody.signal_eligible,false);
+    assert.equal(latestBody.execution_enabled,false);
+    const second=await worker.scheduled({cron:"*/5 * * * *",scheduledTime:firstAt+5*60*1000},env);
+    assert.equal(second.market_diagnostic.status,"SKIPPED_THROTTLED");
+    assert.equal(providerCalls,0);
+    assert.equal([...store.keys()].filter(key=>key.startsWith("market-diagnostic:siftingio:hour:")).length,1);
+  }finally{globalThis.fetch=originalFetch;}
+});
+
+test("SiftingIO scheduled diagnostic failure is isolated from paper monitor and never authorizes signals",async()=>{
+  const store=new Map();
+  const kv={
+    async put(key,value,options){store.set(key,{value:JSON.parse(value),options});},
+    async get(key){return store.get(key)?.value??null;}
+  };
+  const env={SIGNAL_HISTORY:kv,
+    PAPER_ACCOUNTS:{getByName(){return {async listAccountIds(){return [];}}}},
+    SIFTING_API_KEY:"test-only-key"};
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async()=>{throw new Error("simulated upstream outage");};
+  try{
+    const result=await worker.scheduled({cron:"*/5 * * * *",
+      scheduledTime:Date.parse("2026-12-01T11:05:00Z")},env);
+    assert.equal(result.status,"IDLE");
+    assert.equal(result.market_diagnostic.status,"UNAVAILABLE");
+    assert.equal(result.market_diagnostic.signal_eligible,false);
+    assert.equal(result.market_diagnostic.execution_enabled,false);
+    const latest=await worker.fetch(new Request("https://unit.test/v1/market/diagnostics/siftingio"),env);
+    const body=await latest.json();
+    assert.equal(latest.status,200);
+    assert.equal(body.status,"UNAVAILABLE");
+    assert.equal(body.signal_eligible,false);
+    assert.equal(body.execution_enabled,false);
+    assert.equal(JSON.stringify(body).includes("test-only-key"),false);
+  }finally{globalThis.fetch=originalFetch;}
+});
+
+test("SiftingIO latest diagnostic endpoint fails closed when no scheduled result exists",async()=>{
+  const response=await worker.fetch(new Request("https://unit.test/v1/market/diagnostics/siftingio"),{
+    SIGNAL_HISTORY:{async get(){return null;}}
+  });
+  assert.equal(response.status,404);
+  const body=await response.json();
+  assert.equal(body.status,"NOT_RUN");
+  assert.equal(body.signal_eligible,false);
+  assert.equal(body.execution_enabled,false);
+});
