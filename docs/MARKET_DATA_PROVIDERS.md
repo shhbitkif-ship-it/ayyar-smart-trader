@@ -8,7 +8,7 @@ Keep live order placement disabled. Never scrape an authenticated account, store
 
 ## Current no-key market-data plan
 
-The production quote snapshot no longer depends on Talasanj or a user-created API key.
+This implementation removes the quote snapshot's dependency on Talasanj and on any user-created API key.
 
 - **Iranian gold, coins and USD/IRT:** NerkhAra's public JSON endpoint, `https://nerkhara.com/api/v1/latest.json`. Its published API requires no key or sign-up and refreshes on a roughly ten-minute cycle. Preserve each row's `updated_utc`, `stale`, `sources`, and `spread_pct` fields. The Worker exposes a fresh NerkhAra row as `REFERENCE`, keeps its timestamp and source metadata, and explicitly sets `signal_eligible=false` and `execution_enabled=false`. A stale or invalid row has no displayed price.
 - **Global XAU/USD spot:** NerkhAra's XAU row is not promoted to a live spot quote. The app accepts this snapshot only from the separate XAUS endpoint after its source timestamp, unit, provider age and 120-second maximum age all pass validation. If XAUS is unavailable or stale, XAU/USD is unavailable.
