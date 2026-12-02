@@ -2,7 +2,8 @@ import { handleTelegramWebhook } from "./telegram.js";
 import { fetchTalasanj } from "./providers.js";
 import { simulatePaperTrading } from "./paper.js";
 const SOURCE = "https://nerkhara.com/api/v1/latest.json";
-const MAX_AGE_SECONDS = 660;
+// Scalping quotes older than two minutes are not actionable, even if the source refreshes less often.
+const MAX_AGE_SECONDS = 120;
 const TALASANJ_MAX_AGE_SECONDS = 90;
 const XAUS_MAX_AGE_SECONDS = 120;
 const SYMBOLS = [
