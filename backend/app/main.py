@@ -4,6 +4,7 @@ from .engine import evaluate
 from .schemas import Candle, EvaluateRequest, SignalResponse
 from .verified_market_data import fetch_server_verified_candles
 from .market_data import market_snapshot
+from .tsetmc_ayar import fetch_ayar_shadow_quote
 from .config import DEFAULT_RISK_PER_TRADE, MAX_DAILY_LOSS, MAX_DRAWDOWN
 from .risk import PositionSizeRequest, calculate_position_size, TradePlanRequest, validate_trade_plan, AtrTradePlanRequest, build_atr_trade_plan
 from .backtest import BacktestRequest, WalkForwardRequest, backtest, run_walk_forward_backtest
@@ -36,6 +37,12 @@ async def market_status():
 @app.get("/v1/market/quotes")
 async def market_quotes():
     return await market_snapshot()
+
+
+@app.get("/v1/market/ayar")
+async def ayar_market_quote():
+    """Read-only TSETMC Ayar ETF quote; never used by the signal engine."""
+    return await fetch_ayar_shadow_quote()
 
 
 @app.get("/v1/risk/policy")
