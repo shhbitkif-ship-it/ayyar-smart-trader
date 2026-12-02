@@ -648,8 +648,12 @@ test("health endpoint responds", async () => {
 test("NerkhAra quotes are reference-only and XAUUSD prefers the separately validated XAUS spot", async () => {
   const isolatedWorker=(await import("./worker_core.js?nerkhara-reference-only-live-test")).default;
   const calls=[];
-  globalThis.fetch = async url => {
+  globalThis.fetch = async (url,init={}) => {
     const value=String(url);calls.push(value);
+    if(value.includes("nerkhara.com")) {
+      assert.ok(init.signal instanceof AbortSignal,"NerkhAra quote requests must have a bounded timeout");
+      assert.equal(init.signal.aborted,false);
+    }
     if(value.includes("nerkhara.com")) return new Response(JSON.stringify({
       generated_utc:new Date().toISOString(),items:freshItems
     }),{status:200,headers:{"content-type":"application/json"}});
