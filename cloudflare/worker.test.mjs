@@ -741,26 +741,31 @@ test("Iranian market quotes reject malformed, wrong-unit, stale and future-dated
   }finally{globalThis.fetch=originalFetch;}
 });
 
-test("gold 18k parity is calculated only from fresh synchronized live quotes",async()=>{
+test("gold 18k parity fails closed when Iranian inputs are reference-only",async()=>{
   const isolatedWorker=(await import("./worker_core.js?gold18-parity-diagnostic")).default;
-  const makeItems=(overrides={})=>freshItems.map(row=>({...row,...(overrides[row.id]||{})}));
-  globalThis.fetch=async()=>new Response(JSON.stringify({
-    generated_utc:new Date().toISOString(),items:makeItems()
-  }),{status:200,headers:{"content-type":"application/json"}});
+  globalThis.fetch=async url=>{
+    const value=String(url);
+    if(value.includes("nerkhara.com")) return new Response(JSON.stringify({
+      generated_utc:new Date().toISOString(),items:freshItems
+    }),{status:200,headers:{"content-type":"application/json"}});
+    if(value.includes("xaus.com/api/v1/spot")) return new Response(JSON.stringify(xausSpotFixture()),{
+      status:200,headers:{"content-type":"application/json"}});
+    throw new Error("Unexpected provider URL: "+value);
+  };
   try{
     const response=await isolatedWorker.fetch(new Request("https://unit.test/v1/market/gold18-parity"));
     const body=await response.json();
     assert.equal(response.status,200);
-    assert.equal(body.status,"AVAILABLE");
-    const expected=2650*70000*0.75/31.1034768;
-    assert.ok(Math.abs(body.theoretical_price_irt_per_gram-expected)<0.02);
-    assert.ok(Math.abs(body.premium_discount_pct-(7200000/expected-1)*100)<0.02);
-    assert.equal(body.inputs.GOLD18.status,"LIVE");
-    assert.match(body.note,/بدون اجرت/);
+    assert.equal(body.status,"UNAVAILABLE");
+    assert.equal(body.reason,"REQUIRED_LIVE_INPUT_MISSING");
+    assert.ok(body.missing_inputs.includes("GOLD18"));
+    assert.ok(body.missing_inputs.includes("USD_IRT"));
+    assert.equal(body.inputs.GOLD18.status,"REFERENCE");
+    assert.equal(body.inputs.XAUUSD.status,"LIVE");
   }finally{globalThis.fetch=originalFetch;}
 });
 
-test("gold 18k parity fails closed for stale, missing or time-misaligned inputs",async()=>{
+test("gold 18k parity fails closed for reference-only and stale inputs",async()=>{
   const isolatedWorker=(await import("./worker_core.js?gold-parity-safety-gate")).default;
   const now=Date.now();
   let items=freshItems.map(row=>({...row}));
@@ -773,7 +778,9 @@ test("gold 18k parity fails closed for stale, missing or time-misaligned inputs"
     let response=await isolatedWorker.fetch(new Request("https://unit.test/v1/market/gold18-parity"));
     let body=await response.json();
     assert.equal(body.status,"UNAVAILABLE");
-    assert.equal(body.reason,"INPUT_TIMESTAMP_SKEW");
+    assert.equal(body.reason,"REQUIRED_LIVE_INPUT_MISSING");
+    assert.ok(body.missing_inputs.includes("GOLD18"));
+    assert.ok(body.missing_inputs.includes("USD_IRT"));
     items=freshItems.map(row=>({...row,updated_utc:new Date(now).toISOString()}));
     items.find(row=>row.id==="usd").stale=true;
     const staleWorker=(await import("./worker_core.js?gold-parity-stale-input-case")).default;
@@ -3826,9 +3833,10 @@ test("market snapshot reports PARTIAL instead of LIVE when only some instruments
     const body=await response.json();
     assert.equal(response.status,200);
     assert.equal(body.status,"PARTIAL");
-    assert.equal(body.live_quotes,1);
+    assert.equal(body.live_quotes,0);
+    assert.equal(body.reference_quotes,1);
     assert.equal(body.total_quotes,8);
-    assert.equal(body.quotes.filter(q=>q.status==="LIVE").length,1);
+    assert.equal(body.quotes.filter(q=>q.status==="REFERENCE").length,1);
   } finally { globalThis.fetch=originalFetch; }
 });
 
@@ -3844,7 +3852,8 @@ test("market status endpoint exposes accurate partial quote counts", async () =>
     const body=await response.json();
     assert.equal(response.status,200);
     assert.equal(body.status,"PARTIAL");
-    assert.equal(body.live_quotes,1);
+    assert.equal(body.live_quotes,0);
+    assert.equal(body.reference_quotes,1);
     assert.equal(body.total_quotes,8);
   } finally { globalThis.fetch=originalFetch; }
 });
@@ -3861,11 +3870,15 @@ test("market status exposes per-symbol and per-source health without exposing pr
     assert.equal(response.status,200);
     assert.equal(body.quote_health.length,8);
     assert.ok(body.quote_health.every(row=>typeof row.symbol==="string"&&
-      ["LIVE","STALE","UNAVAILABLE"].includes(row.status)&&
+      ["LIVE","REFERENCE","STALE","UNAVAILABLE"].includes(row.status)&&
+      row.signal_eligible===false&&
       !Object.hasOwn(row,"price")&&!Object.hasOwn(row,"credential")));
     assert.equal(body.source_health.length,1);
     assert.equal(body.source_health[0].source,"NerkhAra");
-    assert.equal(body.source_health[0].live,8);
+    assert.equal(body.source_health[0].live,0);
+    assert.equal(body.source_health[0].reference,7);
+    assert.equal(body.source_health[0].unavailable,1);
+    assert.equal(body.reference_quotes,7);
     assert.equal(body.execution_enabled,false);
     assert.match(body.note,/does not prove/i);
   }finally{globalThis.fetch=originalFetch;}
