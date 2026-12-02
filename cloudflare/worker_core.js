@@ -3210,17 +3210,20 @@ export default {
         const stamp=parseStamp(q.timestamp);
         const age=stamp?(now-stamp.getTime())/1000:null;
         return {symbol:q.symbol,source:q.source||null,status:q.status,
+          market_data_role:q.market_data_role||null,
           timestamp:stamp?stamp.toISOString():null,age_seconds:age===null?null:Math.round(age*10)/10,
           unit:q.unit||null,reason:q.meta?.reason||null,
-          unit_valid:q.meta?.unit_valid===true};
+          unit_valid:q.meta?.unit_valid===true,signal_eligible:false};
       });
       const source_health=[...new Set(quote_health.map(q=>q.source).filter(Boolean))].map(source=>{
         const rows=quote_health.filter(q=>q.source===source);
         return {source,total:rows.length,live:rows.filter(q=>q.status==="LIVE").length,
+          reference:rows.filter(q=>q.status==="REFERENCE").length,
           stale:rows.filter(q=>q.status==="STALE").length,
           unavailable:rows.filter(q=>q.status==="UNAVAILABLE").length};
       });
       return json({status:s.status,as_of:s.as_of,live_quotes:s.quotes.filter(q=>q.status==="LIVE").length,
+        reference_quotes:s.quotes.filter(q=>q.status==="REFERENCE").length,
         total_quotes:s.quotes.length,session_estimate:classifyXauWeekendSession(),
         quote_health,source_health,attribution:s.attribution,
         note:"Quote health describes validated indicative snapshots only; it does not prove upstream tick connectivity or broker execution availability.",
