@@ -4698,9 +4698,9 @@ test("scheduled SiftingIO diagnostic runs at most once per UTC hour and exposes 
   let providerCalls=0;
   globalThis.fetch=async()=>{providerCalls++;throw new Error("No provider request is expected without SIFTING_API_KEY");};
   try{
-    const firstAt=Date.parse("2026-12-01T10:05:00Z");
+    const firstAt=Date.parse("2026-12-01T10:02:00Z");
     const first=await worker.scheduled({cron:"2 * * * *",scheduledTime:firstAt},env);
-    assert.equal(first.status,"IDLE");
+    assert.equal(first.status,"DIAGNOSTIC_ONLY");
     assert.equal(first.market_diagnostic.status,"NOT_CONFIGURED");
     assert.equal(first.market_diagnostic.signal_eligible,false);
     assert.equal(first.market_diagnostic.execution_enabled,false);
