@@ -655,6 +655,29 @@ test("fresh quotes require correct units and timestamps", async () => {
   } finally { globalThis.fetch = originalFetch; }
 });
 
+test("NerkhAra quotes older than the scalping freshness limit are STALE and hide their prices",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?strict-scalping-quote-freshness")).default;
+  const oldStamp=new Date(Date.now()-9*60*1000).toISOString();
+  globalThis.fetch=async url=>{
+    if(String(url).includes("nerkhara.com")) return new Response(JSON.stringify({
+      generated_utc:new Date().toISOString(),
+      items:freshItems.map(row=>({...row,updated_utc:oldStamp}))
+    }),{status:200,headers:{"content-type":"application/json"}});
+    if(String(url).includes("xaus.com")) throw new Error("No fresh XAU fallback in this test");
+    throw new Error("Unexpected provider URL: "+url);
+  };
+  try{
+    const response=await isolatedWorker.fetch(new Request("https://unit.test/v1/market/quotes"));
+    const body=await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.status,"UNAVAILABLE");
+    assert.equal(body.live_quotes,0);
+    assert.ok(body.quotes.every(quote=>quote.status==="STALE"));
+    assert.ok(body.quotes.every(quote=>quote.price===null));
+    assert.ok(body.quotes.every(quote=>quote.age_seconds>=540));
+  }finally{globalThis.fetch=originalFetch;}
+});
+
 test("Iranian market quotes reject malformed, wrong-unit, stale and future-dated provider rows",async()=>{
   const isolatedWorker=(await import("./worker_core.js?iranian-quote-validation-boundaries")).default;
   const now=Date.now();
