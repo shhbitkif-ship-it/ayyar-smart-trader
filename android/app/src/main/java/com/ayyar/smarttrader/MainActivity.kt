@@ -122,7 +122,7 @@ class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState
     }
     if(selectedTab==0) {
          item { Card(colors=CardDefaults.cardColors(containerColor=panel),shape=RoundedCornerShape(18.dp)){ Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Text("وضعیت داده‌های بازار",color=muted); when { snapshot==null -> Text("در حال اتصال به سرور…",color=Color.White); snapshot!!.isFailure -> Text("سرور هنوز در دسترس نیست؛ قیمت ساختگی نمایش داده نمی‌شود.",color=Color(0xFFFFB86B)); else -> if (snapshot!!.getOrThrow().any { it.status=="LIVE" }) Text("قیمت مرجع تازه دریافت شد؛ اعتبار کندل و سیگنال جداگانه بررسی می‌شود.",color=Color(0xFF8FD6A8)) else Text("اتصال برقرار است؛ فعلاً قیمت زنده معتبر در دسترس نیست.",color=Color(0xFFFFB86B)) }
+            Text("وضعیت داده‌های بازار",color=muted); when { snapshot==null -> Text("در حال اتصال به سرور…",color=Color.White); snapshot!!.isFailure -> Text("سرور هنوز در دسترس نیست؛ قیمت ساختگی نمایش داده نمی‌شود.",color=Color(0xFFFFB86B)); else -> if (snapshot!!.getOrThrow().any { it.status=="LIVE" }) Text("اونس جهانی از منبع کوتاه‌عمر دریافت شد؛ قیمت‌های ایران فقط مرجع هستند.",color=Color(0xFF8FD6A8)) else if (snapshot!!.getOrThrow().any { it.status=="REFERENCE" }) Text("قیمت‌های ایران فقط مرجع هستند؛ منبع کوتاه‌عمر اونس فعلاً در دسترس نیست.",color=Color(0xFFFFB86B)) else Text("اتصال برقرار است؛ فعلاً قیمت معتبر در دسترس نیست.",color=Color(0xFFFFB86B)) }
             Button(onClick={refresh++},colors=ButtonDefaults.buttonColors(containerColor=gold,contentColor=bg)){Text("به‌روزرسانی قیمت‌ها")}
          } } }
          item { MarketDataHealthCard(marketHealth) }
