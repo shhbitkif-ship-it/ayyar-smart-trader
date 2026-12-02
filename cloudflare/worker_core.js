@@ -1,9 +1,7 @@
 import { handleTelegramWebhook } from "./telegram.js";
-import { fetchTalasanj } from "./providers.js";
 import { simulatePaperTrading } from "./paper.js";
 const SOURCE = "https://nerkhara.com/api/v1/latest.json";
 const MAX_AGE_SECONDS = 660;
-const TALASANJ_MAX_AGE_SECONDS = 90;
 const XAUS_MAX_AGE_SECONDS = 120;
 const SYMBOLS = [
   ["GOLD18","طلای ۱۸ عیار","gold-18k","IRT","تومان"],
@@ -2043,19 +2041,23 @@ function normalise(item, def, provider="NerkhAra") {
   const stamp=parseStamp(item?.updated_utc);
   const age=stamp ? (Date.now()-stamp.getTime())/1000 : null;
   const unitValid=item?.unit===expectedUnit;
-  const maxAge=provider==="Talasanj"?TALASANJ_MAX_AGE_SECONDS:provider==="XAUS"?XAUS_MAX_AGE_SECONDS:MAX_AGE_SECONDS;
+  const maxAge=provider==="XAUS"?XAUS_MAX_AGE_SECONDS:MAX_AGE_SECONDS;
   const fresh=Boolean(validPrice && stamp && age>=-30 && age<=maxAge && item?.stale!==true && unitValid);
+  const referenceOnly=provider==="NerkhAra";
   return {
     symbol,name:item?.name?.fa || item?.name?.en || fallbackName,
     price:fresh?price:null,unit:displayUnit,source:provider,
     timestamp:stamp?stamp.toISOString():null,
     age_seconds:age===null?null:Math.round(age*10)/10,
-    status:fresh?"LIVE":validPrice&&unitValid?"STALE":"UNAVAILABLE",
+    status:fresh?(referenceOnly?"REFERENCE":"LIVE"):validPrice&&unitValid?"STALE":"UNAVAILABLE",
+    market_data_role:referenceOnly?"REFERENCE_ONLY":"SPOT_REFERENCE",
+    signal_eligible:false,execution_enabled:false,
     meta:{provider_id:id,source_unit:item?.unit??null,unit_valid:unitValid,
       updated_utc:item?.updated_utc??null,change_pct:item?.change_pct??null,
       sources:item?.sources??null,spread_pct:item?.spread_pct??null,
       method:item?.method??null,stale:item?.stale===true,
-      reason:fresh?null:"Quote is missing, stale, invalid, or has an unexpected unit"}
+      reason:fresh?(referenceOnly?"Reference snapshot only; not eligible for scalping signals":null):
+        "Quote is missing, stale, invalid, or has an unexpected unit"}
   };
 }
 async function fetchXausSpotQuote() {
@@ -2096,8 +2098,7 @@ function calculateGold18kParity(snapshot,now=Date.now()) {
     const stamp=parseStamp(quote.timestamp);
     if(!stamp) return true;
     const age=(now-stamp.getTime())/1000;
-    return age < -30 || age > (quote.source==="Talasanj"?TALASANJ_MAX_AGE_SECONDS:
-      quote.source==="XAUS"?XAUS_MAX_AGE_SECONDS:MAX_AGE_SECONDS);
+    return age < -30 || age > (quote.source==="XAUS"?XAUS_MAX_AGE_SECONDS:MAX_AGE_SECONDS);
   });
   const base={status:"UNAVAILABLE",symbol:"GOLD18",unit:"تومان/گرم",
     formula:"XAUUSD × USD_IRT × 0.75 ÷ 31.1034768",
@@ -2122,20 +2123,23 @@ function calculateGold18kParity(snapshot,now=Date.now()) {
 function refreshCachedSnapshotFreshness(snapshot,now=Date.now()) {
   if(!snapshot||!Array.isArray(snapshot.quotes)) return snapshot;
   const quotes=snapshot.quotes.map(quote=>{
-    if(quote?.status!=="LIVE") return quote;
+    if(!["LIVE","REFERENCE"].includes(quote?.status)) return quote;
     const stamp=parseStamp(quote.timestamp);
     const age=stamp?(now-stamp.getTime())/1000:null;
-    const maxAge=quote.source==="Talasanj"?TALASANJ_MAX_AGE_SECONDS:
-      quote.source==="XAUS"?XAUS_MAX_AGE_SECONDS:MAX_AGE_SECONDS;
+    const maxAge=quote.source==="XAUS"?XAUS_MAX_AGE_SECONDS:MAX_AGE_SECONDS;
     const fresh=Boolean(Number.isFinite(quote.price)&&quote.price>0&&stamp&&
       age>=-30&&age<=maxAge&&quote.meta?.unit_valid===true);
-    return {...quote,price:fresh?quote.price:null,status:fresh?"LIVE":"STALE",
+    const referenceOnly=quote.source==="NerkhAra";
+    return {...quote,price:fresh?quote.price:null,
+      status:fresh?(referenceOnly?"REFERENCE":"LIVE"):"STALE",
       age_seconds:age===null?null:Math.round(age*10)/10,
-      meta:{...(quote.meta||{}),reason:fresh?null:"Cached quote exceeded its source freshness limit or failed validation"}};
+      meta:{...(quote.meta||{}),reason:fresh?(referenceOnly?"Reference snapshot only; not eligible for scalping signals":null):
+        "Cached quote exceeded its source freshness limit or failed validation"}};
   });
   const liveQuotes=quotes.filter(quote=>quote.status==="LIVE").length;
-  return {...snapshot,quotes,live_quotes:liveQuotes,
-    status:liveQuotes===quotes.length?"LIVE":liveQuotes>0?"PARTIAL":"UNAVAILABLE",
+  const referenceQuotes=quotes.filter(quote=>quote.status==="REFERENCE").length;
+  return {...snapshot,quotes,live_quotes:liveQuotes,reference_quotes:referenceQuotes,
+    status:liveQuotes===quotes.length?"LIVE":liveQuotes>0||referenceQuotes>0?"PARTIAL":"UNAVAILABLE",
     freshness_checked_at:new Date(now).toISOString()};
 }
 
@@ -2335,48 +2339,45 @@ function evaluateAyarMarketQuality(market,env={}) {
   };
 }
 
-async function snapshot(env={}) {
-  if(cached && cached.status!=="UNAVAILABLE" && Date.now()-cachedAt<(cached.quotes?.[0]?.source==="Talasanj"?15000:60000)) {
+async function snapshot() {
+  if(cached && cached.status!=="UNAVAILABLE" && Date.now()-cachedAt<60000) {
     cached=refreshCachedSnapshotFreshness(cached);
     return cached;
   }
   try {
-    let payload=await fetchTalasanj(env);
-    let provider="Talasanj";
-    if(!payload) {
-      const response=await fetch(SOURCE,{headers:{accept:"application/json"},cf:{cacheTtl:60,cacheEverything:true}});
-      if(!response.ok) throw new Error("Provider HTTP "+response.status);
-      payload=await response.json();
-      provider="NerkhAra";
-    }
-    if(!payload || !Array.isArray(payload.items)) throw new Error("Unexpected provider schema");
+    const response=await fetch(SOURCE,{headers:{accept:"application/json"},cf:{cacheTtl:60,cacheEverything:true}});
+    if(!response.ok) throw new Error("NerkhAra HTTP "+response.status);
+    const payload=await response.json();
+    if(!payload || !Array.isArray(payload.items)) throw new Error("Unexpected NerkhAra schema");
     const byId=new Map(payload.items.filter(x=>x&&typeof x==="object").map(x=>[x.id,x]));
-    const quotes=SYMBOLS.map(def=>normalise(byId.get(def[2]),def,provider));
-    const xauIndex=SYMBOLS.findIndex(def=>def[2]==="xau");
-    if(xauIndex>=0&&quotes[xauIndex].status!=="LIVE") {
-      const xausQuote=await fetchXausSpotQuote();
-      if(xausQuote) quotes[xauIndex]=normalise(xausQuote,SYMBOLS[xauIndex],"XAUS");
-    }
-    const liveQuotes=quotes.filter(q=>q.status==="LIVE").length;
-    const status=liveQuotes===quotes.length?"LIVE":liveQuotes>0?"PARTIAL":"UNAVAILABLE";
-    const mixedSources=quotes.some(q=>q.source==="XAUS");
-    cached={status,live_quotes:liveQuotes,total_quotes:quotes.length,
-      as_of:new Date().toISOString(),provider_generated_at:parseStamp(payload.generated_utc)?.toISOString()??null,
-      quotes,notice:mixedSources?"XAU/USD may use XAUS spot fallback; Iranian rates retain their own provider timestamps. Indicative prices only, not broker execution quotes.":"Talasanj refreshes about every 20 seconds; NerkhAra refreshes about every ten minutes. Indicative market data only, not broker execution quotes. Stale or unavailable prices never produce signals.",
-      attribution:mixedSources?(provider==="Talasanj"?"اونس جهانی از XAUS؛ سایر نرخ‌ها از طلاسنج":"اونس جهانی از XAUS؛ سایر نرخ‌ها از NerkhAra"):(provider==="Talasanj"?"قیمت‌ها از طلاسنج — https://talasanj.info":"NerkhAra — https://nerkhara.com")};
-  } catch(e) {
-    const quotes=SYMBOLS.map(def=>normalise(null,def));
+    const quotes=SYMBOLS.map(def=>def[2]==="xau"
+      ?normalise(null,def,"NerkhAra")
+      :normalise(byId.get(def[2]),def,"NerkhAra"));
     const xauIndex=SYMBOLS.findIndex(def=>def[2]==="xau");
     if(xauIndex>=0) {
       const xausQuote=await fetchXausSpotQuote();
       if(xausQuote) quotes[xauIndex]=normalise(xausQuote,SYMBOLS[xauIndex],"XAUS");
     }
     const liveQuotes=quotes.filter(q=>q.status==="LIVE").length;
-    cached={status:liveQuotes===quotes.length?"LIVE":liveQuotes>0?"PARTIAL":"UNAVAILABLE",
+    const referenceQuotes=quotes.filter(q=>q.status==="REFERENCE").length;
+    const status=liveQuotes===quotes.length?"LIVE":liveQuotes>0||referenceQuotes>0?"PARTIAL":"UNAVAILABLE";
+    cached={status,live_quotes:liveQuotes,reference_quotes:referenceQuotes,total_quotes:quotes.length,
+      as_of:new Date().toISOString(),provider_generated_at:parseStamp(payload.generated_utc)?.toISOString()??null,
+      quotes,notice:"NerkhAra refreshes about every ten minutes and is reference-only for Iranian market prices. XAU/USD spot is accepted only from the separately validated XAUS feed (maximum age 120 seconds). No quote here is a broker execution price; stale or unavailable data never produces signals.",
+      attribution:"قیمت‌های مرجع بازار ایران از NerkhAra — https://nerkhara.com؛ اونس جهانی از XAUS — https://xaus.com"};
+  } catch(e) {
+    const quotes=SYMBOLS.map(def=>normalise(null,def,"NerkhAra"));
+    const xauIndex=SYMBOLS.findIndex(def=>def[2]==="xau");
+    if(xauIndex>=0) {
+      const xausQuote=await fetchXausSpotQuote();
+      if(xausQuote) quotes[xauIndex]=normalise(xausQuote,SYMBOLS[xauIndex],"XAUS");
+    }
+    const liveQuotes=quotes.filter(q=>q.status==="LIVE").length;
+    cached={status:liveQuotes>0?"PARTIAL":"UNAVAILABLE",live_quotes:liveQuotes,reference_quotes:0,
       as_of:new Date().toISOString(),provider_generated_at:null,
-      live_quotes:liveQuotes,total_quotes:SYMBOLS.length,quotes,
-      notice:liveQuotes?"XAU/USD is supplied by the XAUS spot fallback; other provider quotes remain unavailable. No synthetic prices are displayed.":"Market data providers are unavailable or stale. No synthetic prices are displayed.",
-      error:String(e?.name||"ProviderError"),attribution:liveQuotes?"اونس جهانی از XAUS — https://xaus.com؛ سایر نرخ‌ها ناموجود":"NerkhAra — https://nerkhara.com"};
+      total_quotes:SYMBOLS.length,quotes,
+      notice:liveQuotes?"Only the validated XAUS XAU/USD spot quote is available; Iranian reference quotes are unavailable.":"Market data providers are unavailable or stale. No synthetic prices are displayed.",
+      error:String(e?.name||"ProviderError"),attribution:liveQuotes?"اونس جهانی از XAUS — https://xaus.com؛ قیمت‌های مرجع ایران ناموجود":"NerkhAra — https://nerkhara.com"};
   }
   cachedAt=Date.now();
   return cached;
@@ -3209,17 +3210,20 @@ export default {
         const stamp=parseStamp(q.timestamp);
         const age=stamp?(now-stamp.getTime())/1000:null;
         return {symbol:q.symbol,source:q.source||null,status:q.status,
+          market_data_role:q.market_data_role||null,
           timestamp:stamp?stamp.toISOString():null,age_seconds:age===null?null:Math.round(age*10)/10,
           unit:q.unit||null,reason:q.meta?.reason||null,
-          unit_valid:q.meta?.unit_valid===true};
+          unit_valid:q.meta?.unit_valid===true,signal_eligible:false};
       });
       const source_health=[...new Set(quote_health.map(q=>q.source).filter(Boolean))].map(source=>{
         const rows=quote_health.filter(q=>q.source===source);
         return {source,total:rows.length,live:rows.filter(q=>q.status==="LIVE").length,
+          reference:rows.filter(q=>q.status==="REFERENCE").length,
           stale:rows.filter(q=>q.status==="STALE").length,
           unavailable:rows.filter(q=>q.status==="UNAVAILABLE").length};
       });
       return json({status:s.status,as_of:s.as_of,live_quotes:s.quotes.filter(q=>q.status==="LIVE").length,
+        reference_quotes:s.quotes.filter(q=>q.status==="REFERENCE").length,
         total_quotes:s.quotes.length,session_estimate:classifyXauWeekendSession(),
         quote_health,source_health,attribution:s.attribution,
         note:"Quote health describes validated indicative snapshots only; it does not prove upstream tick connectivity or broker execution availability.",

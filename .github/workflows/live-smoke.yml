@@ -44,6 +44,7 @@ jobs:
           status, payload = request("/v1/market/quotes")
           assert status == 200 and isinstance(payload.get("quotes"), list), "Quotes schema failed"
           live = 0
+          reference = 0
           expected = {"GOLD18":"تومان","GOLD24":"تومان","MESGHAL":"تومان",
                       "COIN_EMAMI":"تومان","COIN_HALF":"تومان",
                       "COIN_QUARTER":"تومان","USD_IRT":"تومان","XAUUSD":"USD/oz"}
@@ -52,15 +53,21 @@ jobs:
               symbol = q.get("symbol")
               assert symbol in expected, "Unknown market symbol: " + str(symbol)
               assert q.get("unit") == expected[symbol], "Unexpected display unit for " + symbol
-              assert q.get("status") in {"LIVE","STALE","UNAVAILABLE"}, "Unknown quote status"
+              assert q.get("status") in {"LIVE","REFERENCE","STALE","UNAVAILABLE"}, "Unknown quote status"
               if q.get("status") == "LIVE":
                   live += 1
                   assert isinstance(q.get("price"), (int,float)) and q["price"] > 0
                   assert q.get("timestamp"), "LIVE quote missing timestamp"
+              elif q.get("status") == "REFERENCE":
+                  reference += 1
+                  assert q.get("market_data_role") == "REFERENCE_ONLY"
+                  assert q.get("signal_eligible") is False and q.get("execution_enabled") is False
+                  assert isinstance(q.get("price"), (int,float)) and q["price"] > 0
+                  assert q.get("timestamp"), "REFERENCE quote missing source timestamp"
               else:
-                  assert q.get("price") is None, "Non-LIVE quote must not expose a price"
+                  assert q.get("price") is None, "Stale/unavailable quote must not expose a price"
               print("QUOTE", symbol, q.get("status"), q.get("price"), q.get("timestamp"), q.get("age_seconds"))
-          print("QUOTE_SUMMARY", json.dumps({"live":live,"total":len(expected),
+          print("QUOTE_SUMMARY", json.dumps({"live":live,"reference":reference,"total":len(expected),
                 "provider":payload.get("attribution"),"notice":payload.get("notice")}, ensure_ascii=False))
           if live == 0:
               print("WARNING: provider currently has no fresh quotes; fail-closed behavior is expected")

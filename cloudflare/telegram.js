@@ -45,17 +45,18 @@ export async function handleTelegramWebhook(request, env, snapshot, json) {
       : rows;
     const labels = {GOLD18:"طلای ۱۸ عیار",GOLD24:"طلای ۲۴ عیار",MESGHAL:"مظنه",COIN_EMAMI:"سکه امامی",COIN_HALF:"نیم‌سکه",COIN_QUARTER:"ربع‌سکه",USD_IRT:"دلار آزاد",XAUUSD:"اونس جهانی"};
     const lines = selected.map(q => {
-      const price = q.status === "LIVE" && q.price != null
+      const usable = ["LIVE","REFERENCE"].includes(q.status) && q.price != null;
+      const price = usable
         ? (q.symbol === "XAUUSD" ? Number(q.price).toLocaleString("en-US",{maximumFractionDigits:2}) + " USD/oz" : Number(q.price).toLocaleString("en-US",{maximumFractionDigits:0}) + " تومان")
         : "قیمت معتبر/تازه موجود نیست";
-      return (labels[q.symbol] || q.name) + ": " + price + " [" + q.status + "]";
+      const statusLabel = q.status === "REFERENCE" ? "مرجع؛ غیرقابل استفاده برای سیگنال" :
+        q.status === "LIVE" ? "تازه؛ فقط داده بازار" : q.status === "STALE" ? "قدیمی" : "ناموجود";
+      return (labels[q.symbol] || q.name) + ": " + price + " [" + statusLabel + "]";
     });
-    const provider = rows[0]?.source || "منبع بازار";
-    const attribution = provider === "Talasanj" ? "قیمت‌ها از طلاسنج: https://talasanj.info" : "منبع: NerkhAra";
-    const interval = provider === "Talasanj" ? "به‌روزرسانی تقریبی هر ۲۰ ثانیه" : "به‌روزرسانی تقریبی هر ۱۰ دقیقه";
     reply = (lines.length ? lines.join("\n") : "داده بازار در دسترس نیست.")
-      + "\n" + attribution + " | " + interval
-      + "\nاین داده شاخصی است؛ سیگنال خرید/فروش صادر نمی‌شود.";
+      + "\nقیمت‌های ایران از NerkhAra هستند و فقط نقش مرجع دارند (به‌روزرسانی حدود هر ۱۰ دقیقه)."
+      + "\nاونس جهانی فقط از XAUS با کنترل تازگی حداکثر ۱۲۰ ثانیه پذیرفته می‌شود."
+      + "\nاین داده‌ها قیمت اجرای کارگزاری نیستند؛ سیگنال و سفارش واقعی از این بخش صادر نمی‌شود.";
   } else {
     return json({ ok: true, ignored: true });
   }

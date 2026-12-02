@@ -11,6 +11,12 @@ const freshItems = [
   ["coin-half","IRT",42000000],["coin-quarter","IRT",25000000],
   ["usd","IRT",70000],["xau","USD",2650]
 ].map(([id,unit,price]) => ({id,unit,price,updated_utc:new Date().toISOString(),stale:false}));
+const xausSpotFixture = (stamp=new Date().toISOString()) => ({
+  data_state:{status:"fresh",as_of:stamp,age_seconds:1},
+  spot_usd_oz:2650,
+  xau:{unit:"oz",currency:"USD"},
+  updated_at:stamp
+});
 
 test("paper ledger fee and settlement math reconciles BUY and SELL positions",()=>{
   const buyEntryFee=calculatePaperEntryFee(0.1,2000,5);
@@ -639,20 +645,67 @@ test("health endpoint responds", async () => {
   assert.equal((await response.json()).status,"ok");
 });
 
-test("fresh quotes require correct units and timestamps", async () => {
-  globalThis.fetch = async () => new Response(JSON.stringify({
-    generated_utc:new Date().toISOString(),
-    items:freshItems
-  }),{status:200,headers:{"content-type":"application/json"}});
+test("NerkhAra quotes are reference-only and XAUUSD prefers the separately validated XAUS spot", async () => {
+  const isolatedWorker=(await import("./worker_core.js?nerkhara-reference-only-live-test")).default;
+  const calls=[];
+  globalThis.fetch = async url => {
+    const value=String(url);calls.push(value);
+    if(value.includes("nerkhara.com")) return new Response(JSON.stringify({
+      generated_utc:new Date().toISOString(),items:freshItems
+    }),{status:200,headers:{"content-type":"application/json"}});
+    if(value.includes("xaus.com/api/v1/spot")) return new Response(JSON.stringify(xausSpotFixture()),{
+      status:200,headers:{"content-type":"application/json"}});
+    throw new Error("Unexpected provider URL: "+value);
+  };
   try {
-    const response = await worker.fetch(new Request("https://unit.test/v1/market/quotes"));
+    const response = await isolatedWorker.fetch(new Request("https://unit.test/v1/market/quotes"));
     const body = await response.json();
     assert.equal(response.status,200);
     assert.equal(body.quotes.length,8);
-    assert.ok(body.quotes.every(q => q.status==="LIVE" && q.price>0));
+    assert.ok(body.quotes.filter(q=>q.source==="NerkhAra").every(q=>
+      q.status==="REFERENCE"&&q.price>0&&q.market_data_role==="REFERENCE_ONLY"&&
+      q.signal_eligible===false&&q.execution_enabled===false));
+    const xau=body.quotes.find(q=>q.symbol==="XAUUSD");
+    assert.equal(xau.status,"LIVE");
+    assert.equal(xau.source,"XAUS");
+    assert.equal(xau.market_data_role,"SPOT_REFERENCE");
+    assert.equal(body.live_quotes,1);
+    assert.equal(body.reference_quotes,7);
+    assert.equal(body.status,"PARTIAL");
+    assert.equal(calls.some(url=>url.includes("talasanj.info")),false);
     assert.equal(body.quotes.find(q=>q.symbol==="GOLD18").unit,"تومان");
-    assert.equal(body.quotes.find(q=>q.symbol==="XAUUSD").unit,"USD/oz");
+    assert.equal(xau.unit,"USD/oz");
   } finally { globalThis.fetch = originalFetch; }
+});
+
+test("NerkhAra XAUUSD is never promoted to live when XAUS spot is stale or unavailable",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?nerkhara-xau-reference-only-test")).default;
+  const stamp=new Date().toISOString();
+  globalThis.fetch=async url=>{
+    const value=String(url);
+    if(value.includes("nerkhara.com")) return new Response(JSON.stringify({
+      generated_utc:stamp,items:freshItems
+    }),{status:200,headers:{"content-type":"application/json"}});
+    if(value.includes("xaus.com/api/v1/spot")) {
+      const stale=new Date(Date.now()-121000).toISOString();
+      return new Response(JSON.stringify({...xausSpotFixture(stale),
+        data_state:{status:"fresh",as_of:stale,age_seconds:121},updated_at:stale
+      }),{status:200,headers:{"content-type":"application/json"}});
+    }
+    throw new Error("Unexpected provider URL: "+value);
+  };
+  try{
+    const response=await isolatedWorker.fetch(new Request("https://unit.test/v1/market/quotes"));
+    const body=await response.json();
+    const xau=body.quotes.find(q=>q.symbol==="XAUUSD");
+    assert.equal(response.status,200);
+    assert.equal(xau.status,"UNAVAILABLE");
+    assert.equal(xau.price,null);
+    assert.equal(xau.source,"NerkhAra");
+    assert.equal(body.live_quotes,0);
+    assert.equal(body.reference_quotes,7);
+    assert.equal(body.status,"PARTIAL");
+  }finally{globalThis.fetch=originalFetch;}
 });
 
 test("Iranian market quotes reject malformed, wrong-unit, stale and future-dated provider rows",async()=>{
@@ -676,39 +729,44 @@ test("Iranian market quotes reject malformed, wrong-unit, stale and future-dated
     const body=await response.json();
     assert.equal(response.status,200);
     const bySymbol=Object.fromEntries(body.quotes.map(quote=>[quote.symbol,quote]));
-    for(const symbol of ["GOLD18","GOLD24","MESGHAL","COIN_EMAMI","COIN_HALF"]){
-      assert.notEqual(bySymbol[symbol].status,"LIVE",symbol+" must not be presented as live");
-      assert.equal(bySymbol[symbol].price,null,symbol+" must not expose an unverified price");
-    }
     assert.equal(bySymbol.GOLD18.status,"UNAVAILABLE");
+    assert.equal(bySymbol.GOLD18.price,null);
     assert.equal(bySymbol.GOLD24.status,"UNAVAILABLE");
     for(const symbol of ["MESGHAL","COIN_EMAMI","COIN_HALF"]) assert.equal(bySymbol[symbol].status,"STALE");
-    assert.equal(bySymbol.XAUUSD.status,"LIVE");
+    assert.equal(bySymbol.COIN_QUARTER.status,"REFERENCE");
+    assert.equal(bySymbol.USD_IRT.status,"REFERENCE");
+    assert.equal(bySymbol.XAUUSD.status,"UNAVAILABLE");
     assert.equal(body.status,"PARTIAL");
-    assert.equal(body.live_quotes,3);
+    assert.equal(body.live_quotes,0);
+    assert.equal(body.reference_quotes,2);
   }finally{globalThis.fetch=originalFetch;}
 });
 
-test("gold 18k parity is calculated only from fresh synchronized live quotes",async()=>{
+test("gold 18k parity fails closed when Iranian inputs are reference-only",async()=>{
   const isolatedWorker=(await import("./worker_core.js?gold18-parity-diagnostic")).default;
-  const makeItems=(overrides={})=>freshItems.map(row=>({...row,...(overrides[row.id]||{})}));
-  globalThis.fetch=async()=>new Response(JSON.stringify({
-    generated_utc:new Date().toISOString(),items:makeItems()
-  }),{status:200,headers:{"content-type":"application/json"}});
+  globalThis.fetch=async url=>{
+    const value=String(url);
+    if(value.includes("nerkhara.com")) return new Response(JSON.stringify({
+      generated_utc:new Date().toISOString(),items:freshItems
+    }),{status:200,headers:{"content-type":"application/json"}});
+    if(value.includes("xaus.com/api/v1/spot")) return new Response(JSON.stringify(xausSpotFixture()),{
+      status:200,headers:{"content-type":"application/json"}});
+    throw new Error("Unexpected provider URL: "+value);
+  };
   try{
     const response=await isolatedWorker.fetch(new Request("https://unit.test/v1/market/gold18-parity"));
     const body=await response.json();
     assert.equal(response.status,200);
-    assert.equal(body.status,"AVAILABLE");
-    const expected=2650*70000*0.75/31.1034768;
-    assert.ok(Math.abs(body.theoretical_price_irt_per_gram-expected)<0.02);
-    assert.ok(Math.abs(body.premium_discount_pct-(7200000/expected-1)*100)<0.02);
-    assert.equal(body.inputs.GOLD18.status,"LIVE");
-    assert.match(body.note,/بدون اجرت/);
+    assert.equal(body.status,"UNAVAILABLE");
+    assert.equal(body.reason,"REQUIRED_LIVE_INPUT_MISSING");
+    assert.ok(body.missing_inputs.includes("GOLD18"));
+    assert.ok(body.missing_inputs.includes("USD_IRT"));
+    assert.equal(body.inputs.GOLD18.status,"REFERENCE");
+    assert.equal(body.inputs.XAUUSD.status,"LIVE");
   }finally{globalThis.fetch=originalFetch;}
 });
 
-test("gold 18k parity fails closed for stale, missing or time-misaligned inputs",async()=>{
+test("gold 18k parity fails closed for reference-only and stale inputs",async()=>{
   const isolatedWorker=(await import("./worker_core.js?gold-parity-safety-gate")).default;
   const now=Date.now();
   let items=freshItems.map(row=>({...row}));
@@ -721,7 +779,9 @@ test("gold 18k parity fails closed for stale, missing or time-misaligned inputs"
     let response=await isolatedWorker.fetch(new Request("https://unit.test/v1/market/gold18-parity"));
     let body=await response.json();
     assert.equal(body.status,"UNAVAILABLE");
-    assert.equal(body.reason,"INPUT_TIMESTAMP_SKEW");
+    assert.equal(body.reason,"REQUIRED_LIVE_INPUT_MISSING");
+    assert.ok(body.missing_inputs.includes("GOLD18"));
+    assert.ok(body.missing_inputs.includes("USD_IRT"));
     items=freshItems.map(row=>({...row,updated_utc:new Date(now).toISOString()}));
     items.find(row=>row.id==="usd").stale=true;
     const staleWorker=(await import("./worker_core.js?gold-parity-stale-input-case")).default;
@@ -1541,53 +1601,6 @@ test("Telegram webhook reports missing configuration without exposing secrets", 
     method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({})
   }), {});
   assert.equal(response.status,503);
-});
-
-
-import { fetchTalasanj } from "./providers.js";
-
-test("Talasanj provider maps only supported symbols with verified units and timestamps", async () => {
-  const originalFetch = globalThis.fetch;
-  const stamp = new Date().toISOString();
-  let seenAuthorization = false;
-  globalThis.fetch = async (url, options) => {
-    assert.equal(String(url), "https://talasanj.info/api/v1/prices");
-    seenAuthorization = options.headers.authorization === "Bearer test-only-key";
-    return new Response(JSON.stringify({
-      updated_at: stamp,
-      prices: {
-        gram18: { price: 7250000, updated_at: stamp },
-        gram24: { price: 9660000, updated_at: stamp },
-        mazaneh: { price: 31400000, updated_at: stamp },
-        coin_full: { price: 81000000, updated_at: stamp },
-        coin_half: { price: 43000000, updated_at: stamp },
-        coin_quarter: { price: 26000000, updated_at: stamp },
-        usd: { price: 71000, updated_at: stamp },
-        ounce: { price: 2660, updated_at: stamp }
-      }
-    }), { status: 200, headers: { "content-type": "application/json" } });
-  };
-  try {
-    const result = await fetchTalasanj({ TALASANJ_API_KEY: "test-only-key" });
-    assert.equal(seenAuthorization, true);
-    assert.equal(result.items.length, 8);
-    assert.equal(result.items.find(x => x.id === "gold-18k").unit, "IRT");
-    assert.equal(result.items.find(x => x.id === "xau").unit, "USD");
-    assert.ok(result.items.every(x => x.price > 0 && x.updated_utc === stamp));
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
-
-test("Talasanj provider fails closed when credentials or valid provider data are absent", async () => {
-  assert.equal(await fetchTalasanj({}), null);
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = async () => new Response("upstream unavailable", { status: 503 });
-  try {
-    assert.equal(await fetchTalasanj({ TALASANJ_API_KEY: "test-only-key" }), null);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
 });
 
 
@@ -2642,31 +2655,6 @@ test("CORS preflight advertises only the API methods and content type header", a
   assert.equal(response.headers.get("access-control-allow-headers"),"content-type,authorization");
   assert.equal(response.headers.get("access-control-max-age"),"86400");
   assert.equal(response.headers.get("x-frame-options"),"DENY");
-});
-
-
-test("Talasanj rejects boolean, string, non-finite and non-positive prices", async () => {
-  const originalFetch=globalThis.fetch;
-  const stamp=new Date().toISOString();
-  globalThis.fetch=async()=>new Response(JSON.stringify({updated_at:stamp,prices:{
-    gram18:{price:true,updated_at:stamp},gram24:{price:"9660000",updated_at:stamp},
-    mazaneh:{price:0,updated_at:stamp},coin_full:{price:Infinity,updated_at:stamp}
-  }}),{status:200,headers:{"content-type":"application/json"}});
-  try {
-    const result=await fetchTalasanj({TALASANJ_API_KEY:"test-only-key"});
-    assert.equal(result,null,"provider with no valid quotes must allow fallback");
-  } finally {globalThis.fetch=originalFetch;}
-});
-
-test("Talasanj rejects stale or malformed per-symbol timestamps", async () => {
-  const originalFetch=globalThis.fetch;
-  const old=new Date(Date.now()-120000).toISOString();
-  globalThis.fetch=async()=>new Response(JSON.stringify({updated_at:new Date().toISOString(),prices:{
-    gram18:{price:7250000,updated_at:old},gram24:{price:9660000,updated_at:"not-a-date"}
-  }}),{status:200,headers:{"content-type":"application/json"}});
-  try {
-    assert.equal(await fetchTalasanj({TALASANJ_API_KEY:"test-only-key"}),null);
-  } finally {globalThis.fetch=originalFetch;}
 });
 
 
@@ -3821,9 +3809,10 @@ test("market snapshot reports PARTIAL instead of LIVE when only some instruments
     const body=await response.json();
     assert.equal(response.status,200);
     assert.equal(body.status,"PARTIAL");
-    assert.equal(body.live_quotes,1);
+    assert.equal(body.live_quotes,0);
+    assert.equal(body.reference_quotes,1);
     assert.equal(body.total_quotes,8);
-    assert.equal(body.quotes.filter(q=>q.status==="LIVE").length,1);
+    assert.equal(body.quotes.filter(q=>q.status==="REFERENCE").length,1);
   } finally { globalThis.fetch=originalFetch; }
 });
 
@@ -3839,7 +3828,8 @@ test("market status endpoint exposes accurate partial quote counts", async () =>
     const body=await response.json();
     assert.equal(response.status,200);
     assert.equal(body.status,"PARTIAL");
-    assert.equal(body.live_quotes,1);
+    assert.equal(body.live_quotes,0);
+    assert.equal(body.reference_quotes,1);
     assert.equal(body.total_quotes,8);
   } finally { globalThis.fetch=originalFetch; }
 });
@@ -3856,11 +3846,15 @@ test("market status exposes per-symbol and per-source health without exposing pr
     assert.equal(response.status,200);
     assert.equal(body.quote_health.length,8);
     assert.ok(body.quote_health.every(row=>typeof row.symbol==="string"&&
-      ["LIVE","STALE","UNAVAILABLE"].includes(row.status)&&
+      ["LIVE","REFERENCE","STALE","UNAVAILABLE"].includes(row.status)&&
+      row.signal_eligible===false&&
       !Object.hasOwn(row,"price")&&!Object.hasOwn(row,"credential")));
     assert.equal(body.source_health.length,1);
     assert.equal(body.source_health[0].source,"NerkhAra");
-    assert.equal(body.source_health[0].live,8);
+    assert.equal(body.source_health[0].live,0);
+    assert.equal(body.source_health[0].reference,7);
+    assert.equal(body.source_health[0].unavailable,1);
+    assert.equal(body.reference_quotes,7);
     assert.equal(body.execution_enabled,false);
     assert.match(body.note,/does not prove/i);
   }finally{globalThis.fetch=originalFetch;}
@@ -3903,11 +3897,12 @@ test("market snapshot recovers immediately after provider outage without serving
 
     const second=await isolatedWorker.fetch(new Request("https://unit.test/v1/market/status"));
     const recovered=await second.json();
-    assert.equal(recovered.status,"LIVE");
-    assert.equal(recovered.live_quotes,8);
+    assert.equal(recovered.status,"PARTIAL");
+    assert.equal(recovered.live_quotes,0);
+    assert.equal(recovered.reference_quotes,7);
     assert.equal(recovered.total_quotes,8);
     assert.equal(providerCalls,2,"primary market provider must be retried after an unavailable snapshot");
-    assert.equal(spotFallbackCalls,1,"XAUS spot fallback should be attempted only during the outage");
+    assert.equal(spotFallbackCalls,2,"XAUS spot must be checked on every snapshot, even when NerkhAra recovers");
   } finally { globalThis.fetch=originalFetch; }
 });
 
@@ -4868,4 +4863,46 @@ test("five-minute paper-monitor cron does not run the hourly SiftingIO diagnosti
   assert.equal(result.status,"IDLE");
   assert.equal(result.market_diagnostic,undefined);
   assert.equal([...store.keys()].some(key=>key.startsWith("market-diagnostic:siftingio:")),false);
+});
+
+
+test("cached near-expiry NerkhAra and XAUS quotes are invalidated before their cache TTL ends",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?cached-quote-freshness-boundary")).default;
+  const originalFetch=globalThis.fetch;
+  const originalNow=Date.now;
+  const base=originalNow();
+  Date.now=()=>base;
+  const nearExpiryItems=freshItems.map(row=>({...row,updated_utc:new Date(base-659_000).toISOString()}));
+  globalThis.fetch=async url=>{
+    const value=String(url);
+    if(value.includes("nerkhara.com")) return new Response(JSON.stringify({
+      generated_utc:new Date(base).toISOString(),items:nearExpiryItems
+    }),{status:200,headers:{"content-type":"application/json"}});
+    if(value.includes("xaus.com/api/v1/spot")) {
+      const stamp=new Date(base-119_000).toISOString();
+      return new Response(JSON.stringify(xausSpotFixture(stamp)),{
+        status:200,headers:{"content-type":"application/json"}});
+    }
+    throw new Error("Unexpected provider URL: "+value);
+  };
+  try{
+    const first=await isolatedWorker.fetch(new Request("https://unit.test/v1/market/quotes"));
+    const firstBody=await first.json();
+    assert.equal(firstBody.quotes.find(q=>q.symbol==="GOLD18").status,"REFERENCE");
+    assert.equal(firstBody.quotes.find(q=>q.symbol==="XAUUSD").status,"LIVE");
+    Date.now=()=>base+5_000;
+    const second=await isolatedWorker.fetch(new Request("https://unit.test/v1/market/quotes"));
+    const secondBody=await second.json();
+    for(const symbol of ["GOLD18","XAUUSD"]){
+      const quote=secondBody.quotes.find(q=>q.symbol===symbol);
+      assert.equal(quote.status,"STALE",symbol+" must expire inside the cached snapshot");
+      assert.equal(quote.price,null,symbol+" stale cached price must be hidden");
+    }
+    assert.equal(secondBody.live_quotes,0);
+    assert.equal(secondBody.reference_quotes,0);
+    assert.equal(secondBody.status,"UNAVAILABLE");
+  }finally{
+    globalThis.fetch=originalFetch;
+    Date.now=originalNow;
+  }
 });
