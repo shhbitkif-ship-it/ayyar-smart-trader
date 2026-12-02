@@ -1124,8 +1124,8 @@ async function fetchSiftingIoReadOnlyDiagnostic(env, now=Date.now(), includeCand
   if(!key) return {...base,status:"NOT_CONFIGURED",reason:"SIFTING_API_KEY_NOT_CONFIGURED",
     note:"Optional third-party read-only diagnostic. No price or signal is inferred without a configured key."};
   const headers={accept:"application/json","X-API-Key":key,"user-agent":"AyyarSmartTrader/1.0"};
-  const request=async(url)=>{
-    const response=await fetch(url,{method:"GET",headers,signal:AbortSignal.timeout(10000)});
+  const request=async(url,extraHeaders={})=>{
+    const response=await fetch(url,{method:"GET",headers:{...headers,...extraHeaders},signal:AbortSignal.timeout(10000)});
     const body=await response.json().catch(()=>null);
     if(!response.ok) throw new Error("SiftingIO HTTP "+response.status+
       (body?.error?": "+String(body.error).slice(0,120):""));
@@ -1144,7 +1144,7 @@ async function fetchSiftingIoReadOnlyDiagnostic(env, now=Date.now(), includeCand
     const end=new Date(now).toISOString().slice(0,10);
     const barsPayload=await request("https://api.sifting.io/v1/hist/commodities/XAUUSD/bars?"+
       "start="+encodeURIComponent(start)+"&end="+encodeURIComponent(end)+
-      "&interval=15m&limit=1000");
+      "&interval=15m&limit=1000",{"accept-encoding":"gzip"});
     if(String(barsPayload.meta?.symbol||"").toUpperCase()!=="XAUUSD"||
        barsPayload.meta?.interval!=="15m"||!Array.isArray(barsPayload.data))
       throw new Error("SiftingIO returned an unexpected XAUUSD 15m bars schema");
