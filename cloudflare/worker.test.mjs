@@ -3755,7 +3755,7 @@ test("Wrangler config preserves signal history and declares SQLite paper account
   const config=JSON.parse(readFileSync(new URL("./wrangler.jsonc",import.meta.url),"utf8"));
   assert.equal(config.name,"ayyar-smart-trader-api");
   assert.equal(config.main,"worker.js");
-  assert.deepEqual(config.triggers.crons,["*/5 * * * *"]);
+  assert.deepEqual(config.triggers.crons,["*/5 * * * *","2 * * * *"]);
   assert.deepEqual(config.kv_namespaces,[{
     binding:"SIGNAL_HISTORY",id:"e3de061386ae467aae8f4d8da1e0e408"
   }]);
@@ -4699,7 +4699,7 @@ test("scheduled SiftingIO diagnostic runs at most once per UTC hour and exposes 
   globalThis.fetch=async()=>{providerCalls++;throw new Error("No provider request is expected without SIFTING_API_KEY");};
   try{
     const firstAt=Date.parse("2026-12-01T10:05:00Z");
-    const first=await worker.scheduled({cron:"*/5 * * * *",scheduledTime:firstAt},env);
+    const first=await worker.scheduled({cron:"2 * * * *",scheduledTime:firstAt},env);
     assert.equal(first.status,"IDLE");
     assert.equal(first.market_diagnostic.status,"NOT_CONFIGURED");
     assert.equal(first.market_diagnostic.signal_eligible,false);
@@ -4712,7 +4712,7 @@ test("scheduled SiftingIO diagnostic runs at most once per UTC hour and exposes 
     assert.equal(latestBody.cadence,"HOURLY");
     assert.equal(latestBody.signal_eligible,false);
     assert.equal(latestBody.execution_enabled,false);
-    const second=await worker.scheduled({cron:"*/5 * * * *",scheduledTime:firstAt+5*60*1000},env);
+    const second=await worker.scheduled({cron:"2 * * * *",scheduledTime:firstAt+5*60*1000},env);
     assert.equal(second.market_diagnostic.status,"SKIPPED_THROTTLED");
     assert.equal(providerCalls,0);
     assert.equal([...store.keys()].filter(key=>key.startsWith("market-diagnostic:siftingio:hour:")).length,1);
@@ -4731,9 +4731,9 @@ test("SiftingIO scheduled diagnostic failure is isolated from paper monitor and 
   const originalFetch=globalThis.fetch;
   globalThis.fetch=async()=>{throw new Error("simulated upstream outage");};
   try{
-    const result=await worker.scheduled({cron:"*/5 * * * *",
-      scheduledTime:Date.parse("2026-12-01T11:05:00Z")},env);
-    assert.equal(result.status,"IDLE");
+    const result=await worker.scheduled({cron:"2 * * * *",
+      scheduledTime:Date.parse("2026-12-01T11:02:00Z")},env);
+    assert.equal(result.status,"DIAGNOSTIC_ONLY");
     assert.equal(result.market_diagnostic.status,"UNAVAILABLE");
     assert.equal(result.market_diagnostic.signal_eligible,false);
     assert.equal(result.market_diagnostic.execution_enabled,false);
@@ -4756,4 +4756,18 @@ test("SiftingIO latest diagnostic endpoint fails closed when no scheduled result
   assert.equal(body.status,"NOT_RUN");
   assert.equal(body.signal_eligible,false);
   assert.equal(body.execution_enabled,false);
+});
+
+
+test("five-minute paper-monitor cron does not run the hourly SiftingIO diagnostic",async()=>{
+  const store=new Map();
+  const env={SIGNAL_HISTORY:{
+    async put(key,value){store.set(key,JSON.parse(value));},
+    async get(key){return store.get(key)??null;}
+  },PAPER_ACCOUNTS:{getByName(){return {async listAccountIds(){return [];}}}}};
+  const result=await worker.scheduled({cron:"*/5 * * * *",
+    scheduledTime:Date.parse("2026-12-01T12:05:00Z")},env);
+  assert.equal(result.status,"IDLE");
+  assert.equal(result.market_diagnostic,undefined);
+  assert.equal([...store.keys()].some(key=>key.startsWith("market-diagnostic:siftingio:")),false);
 });
