@@ -640,10 +640,14 @@ test("health endpoint responds", async () => {
 });
 
 test("fresh quotes require correct units and timestamps", async () => {
-  globalThis.fetch = async () => new Response(JSON.stringify({
-    generated_utc:new Date().toISOString(),
-    items:freshItems
-  }),{status:200,headers:{"content-type":"application/json"}});
+  globalThis.fetch = async (_url,init={}) => {
+    assert.ok(init.signal instanceof AbortSignal,"NerkhAra fallback requests must have a bounded timeout");
+    assert.equal(init.signal.aborted,false);
+    return new Response(JSON.stringify({
+      generated_utc:new Date().toISOString(),
+      items:freshItems
+    }),{status:200,headers:{"content-type":"application/json"}});
+  };
   try {
     const response = await worker.fetch(new Request("https://unit.test/v1/market/quotes"));
     const body = await response.json();
