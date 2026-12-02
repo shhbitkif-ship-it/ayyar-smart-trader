@@ -2344,7 +2344,8 @@ async function snapshot(env={}) {
     let payload=await fetchTalasanj(env);
     let provider="Talasanj";
     if(!payload) {
-      const response=await fetch(SOURCE,{headers:{accept:"application/json"},cf:{cacheTtl:60,cacheEverything:true}});
+      const response=await fetch(SOURCE,{headers:{accept:"application/json"},
+        cf:{cacheTtl:60,cacheEverything:true},signal:AbortSignal.timeout(8000)});
       if(!response.ok) throw new Error("Provider HTTP "+response.status);
       payload=await response.json();
       provider="NerkhAra";
@@ -2963,14 +2964,19 @@ export default {
       const symbol=url.searchParams.get("symbol")||"xau";
       const intervals=["15m","60m","1d"];
       try {
+        // Gold-18k parity is an informational side diagnostic. Start it alongside
+        // the three OHLC requests so a slow retail-price provider cannot add serial
+        // latency to the multi-timeframe XAU research endpoint.
+        const parityPromise=(async()=>{
+          try {
+            return calculateGold18kParity(await snapshot(env));
+          } catch(error) {
+            return {status:"UNAVAILABLE",symbol:"GOLD18",reason:"PARITY_DIAGNOSTIC_UNAVAILABLE",
+              note:"Parity diagnostic failed closed; it does not affect the XAU signal gate."};
+          }
+        })();
         const markets=await Promise.all(intervals.map(interval=>fetchGoldCandlesWithConsensus(symbol,interval,env)));
-        let gold18Parity;
-        try {
-          gold18Parity=calculateGold18kParity(await snapshot(env));
-        } catch(error) {
-          gold18Parity={status:"UNAVAILABLE",symbol:"GOLD18",reason:"PARITY_DIAGNOSTIC_UNAVAILABLE",
-            note:"Parity diagnostic failed closed; it does not affect the XAU signal gate."};
-        }
+        const gold18Parity=await parityPromise;
         const analyses=markets.map((market,i)=>evaluateSignal({
           candles:market.candles,timeframe_minutes:market.interval_seconds/60
         }));
