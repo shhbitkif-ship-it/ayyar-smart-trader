@@ -646,6 +646,7 @@ test("health endpoint responds", async () => {
 });
 
 test("NerkhAra quotes are reference-only and XAUUSD prefers the separately validated XAUS spot", async () => {
+  const isolatedWorker=(await import("./worker_core.js?nerkhara-reference-only-live-test")).default;
   const calls=[];
   globalThis.fetch = async url => {
     const value=String(url);calls.push(value);
@@ -657,7 +658,7 @@ test("NerkhAra quotes are reference-only and XAUUSD prefers the separately valid
     throw new Error("Unexpected provider URL: "+value);
   };
   try {
-    const response = await worker.fetch(new Request("https://unit.test/v1/market/quotes"));
+    const response = await isolatedWorker.fetch(new Request("https://unit.test/v1/market/quotes"));
     const body = await response.json();
     assert.equal(response.status,200);
     assert.equal(body.quotes.length,8);
