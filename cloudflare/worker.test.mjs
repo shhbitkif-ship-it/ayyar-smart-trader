@@ -3921,11 +3921,12 @@ test("market snapshot recovers immediately after provider outage without serving
 
     const second=await isolatedWorker.fetch(new Request("https://unit.test/v1/market/status"));
     const recovered=await second.json();
-    assert.equal(recovered.status,"LIVE");
-    assert.equal(recovered.live_quotes,8);
+    assert.equal(recovered.status,"PARTIAL");
+    assert.equal(recovered.live_quotes,0);
+    assert.equal(recovered.reference_quotes,7);
     assert.equal(recovered.total_quotes,8);
     assert.equal(providerCalls,2,"primary market provider must be retried after an unavailable snapshot");
-    assert.equal(spotFallbackCalls,1,"XAUS spot fallback should be attempted only during the outage");
+    assert.equal(spotFallbackCalls,2,"XAUS spot must be checked on every snapshot, even when NerkhAra recovers");
   } finally { globalThis.fetch=originalFetch; }
 });
 
