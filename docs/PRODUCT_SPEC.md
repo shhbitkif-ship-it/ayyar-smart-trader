@@ -9,8 +9,9 @@ This document consolidates the owner's master requirements. The product is inten
 
 ## 2. Data-source requirements
 - Use documented providers and server-side API credentials; never place API keys in the Android binary or public repository.
-- Primary Iran adapter: Talasanj API (gram18, gram24, mazaneh, coin_full, coin_half, coin_quarter, usd, ounce).
-- Global precious-metal adapter: Metals.Dev spot gold endpoint; Talasanj ounce is a labelled fallback.
+- Iranian market reference adapter: NerkhAra public JSON endpoint (gram18, gram24, mesghal, coins and USD/IRT). Treat snapshots as reference-only because the provider refreshes on an approximately ten-minute cycle; never use them to qualify scalping signals or broker execution.
+- Global XAU/USD spot: XAUS only after source timestamp, unit, provider age and 120-second maximum-age checks pass. If validation fails, show the quote as unavailable.
+- Global intraday OHLC: use the existing independent XAUS and BIQUOTE candle validation/consensus path. SiftingIO is diagnostic-only until its OHLC feed is independently confirmed.
 - Add secondary providers only after endpoint terms, units, timestamps, refresh cadence and reliability are verified. Provider disagreement must be surfaced, not averaged blindly.
 - Enforce stale-data checks and explicit UNAVAILABLE state. No fallback may disguise old data as live.
 - Historical OHLC/tick data is required for intraday indicators, backtests and model training. Snapshot-only feeds are not sufficient.
