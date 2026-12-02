@@ -2444,9 +2444,9 @@ async function runScheduledPaperMonitor(env, scheduledTime) {
     if(!["LIVE","PARTIAL"].includes(market.status)||!["XAUS","BIQUOTE"].includes(market.provider)||!market.candles?.length)
       throw new Error("Fresh completed XAU/USD 15m candles from an approved provider unavailable; no paper positions were changed");
     const unexpectedGapCount=Number(market.data_quality?.unexpected_gap_count??
-      (market.data_quality?.status==="CLEAN"?0:market.data_quality?.gap_count)||0);
+      (market.data_quality?.status==="CLEAN"?0:market.data_quality?.gap_count??0));
     const unexpectedMissingIntervals=Number(market.data_quality?.unexpected_missing_intervals??
-      (market.data_quality?.status==="CLEAN"?0:market.data_quality?.missing_intervals)||0);
+      (market.data_quality?.status==="CLEAN"?0:market.data_quality?.missing_intervals??0));
     if(market.data_quality?.status!=="CLEAN"||unexpectedGapCount>0||unexpectedMissingIntervals>0)
       throw new Error("XAU/USD 15m feed contains "+unexpectedGapCount+
         " unexpected candle gap(s) and "+unexpectedMissingIntervals+
