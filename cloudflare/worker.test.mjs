@@ -4864,3 +4864,45 @@ test("five-minute paper-monitor cron does not run the hourly SiftingIO diagnosti
   assert.equal(result.market_diagnostic,undefined);
   assert.equal([...store.keys()].some(key=>key.startsWith("market-diagnostic:siftingio:")),false);
 });
+
+
+test("cached near-expiry NerkhAra and XAUS quotes are invalidated before their cache TTL ends",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?cached-quote-freshness-boundary")).default;
+  const originalFetch=globalThis.fetch;
+  const originalNow=Date.now;
+  const base=originalNow();
+  Date.now=()=>base;
+  const nearExpiryItems=freshItems.map(row=>({...row,updated_utc:new Date(base-659_000).toISOString()}));
+  globalThis.fetch=async url=>{
+    const value=String(url);
+    if(value.includes("nerkhara.com")) return new Response(JSON.stringify({
+      generated_utc:new Date(base).toISOString(),items:nearExpiryItems
+    }),{status:200,headers:{"content-type":"application/json"}});
+    if(value.includes("xaus.com/api/v1/spot")) {
+      const stamp=new Date(base-119_000).toISOString();
+      return new Response(JSON.stringify(xausSpotFixture(stamp)),{
+        status:200,headers:{"content-type":"application/json"}});
+    }
+    throw new Error("Unexpected provider URL: "+value);
+  };
+  try{
+    const first=await isolatedWorker.fetch(new Request("https://unit.test/v1/market/quotes"));
+    const firstBody=await first.json();
+    assert.equal(firstBody.quotes.find(q=>q.symbol==="GOLD18").status,"REFERENCE");
+    assert.equal(firstBody.quotes.find(q=>q.symbol==="XAUUSD").status,"LIVE");
+    Date.now=()=>base+5_000;
+    const second=await isolatedWorker.fetch(new Request("https://unit.test/v1/market/quotes"));
+    const secondBody=await second.json();
+    for(const symbol of ["GOLD18","XAUUSD"]){
+      const quote=secondBody.quotes.find(q=>q.symbol===symbol);
+      assert.equal(quote.status,"STALE",symbol+" must expire inside the cached snapshot");
+      assert.equal(quote.price,null,symbol+" stale cached price must be hidden");
+    }
+    assert.equal(secondBody.live_quotes,0);
+    assert.equal(secondBody.reference_quotes,0);
+    assert.equal(secondBody.status,"UNAVAILABLE");
+  }finally{
+    globalThis.fetch=originalFetch;
+    Date.now=originalNow;
+  }
+});
