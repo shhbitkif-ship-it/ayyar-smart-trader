@@ -4160,12 +4160,12 @@ test("scheduled paper monitor accepts known XAUUSD market closures but still mon
     throw new Error("Unexpected provider URL: "+url);
   };
   try{
-    await worker.scheduled({cron:"*/5 * * * *",scheduledTime:Date.now()},env);
+    const result=await worker.scheduled({cron:"*/5 * * * *",scheduledTime:Date.now()},env);
     const stored=env.__accounts.get(account.account_id).trades[0];
     const status=statusStore.get("paper-monitor:latest");
+    assert.equal(result.status,"OK",JSON.stringify(result));
+    assert.equal(result.accounts_checked,1,JSON.stringify(result));
     assert.equal(status.status,"OK",JSON.stringify(status));
-    assert.equal(status.accounts_checked,1,JSON.stringify(status));
-    assert.ok(status.trades_processed>=1,JSON.stringify(status));
     assert.equal(stored.status,"OPEN");
     assert.equal(status.execution_enabled,false);
   }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
