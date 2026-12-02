@@ -4703,6 +4703,41 @@ test("Ayar market snapshot rejects overflowing derived order-book metrics",async
 });
 
 
+test("SiftingIO consensus diagnostic preserves actionable details when its probe is unconfirmed",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?siftingio-unconfirmed-details-test")).default;
+  const originalFetch=globalThis.fetch,originalNow=Date.now;
+  const now=Date.parse("2026-11-25T18:00:30Z");
+  Date.now=()=>now;
+  const intervalMs=900000,lastClosed=Math.floor(now/intervalMs)*intervalMs-intervalMs;
+  const rows=Array.from({length:70},(_,i)=>{
+    const adjusted=i>=35?i+2:i;
+    const t=lastClosed-(69-adjusted)*intervalMs,open=4000+i*.1,close=open+.05;
+    return {t,o:open,h:close+.1,l:open-.1,c:close,v:10};
+  });
+  globalThis.fetch=async url=>{
+    const value=String(url);
+    if(value.includes("/v1/last/quote/commodities/XAUUSD"))
+      return new Response(JSON.stringify({s:"XAUUSD",b:4000.1,a:4000.3,t:now-2000}),{status:200});
+    if(value.includes("/v1/hist/commodities/XAUUSD/bars"))
+      return new Response(JSON.stringify({data:rows,meta:{symbol:"XAUUSD",interval:"15m",as_of:new Date(now-1000).toISOString()}}),{status:200});
+    throw new Error("Unexpected provider URL "+value);
+  };
+  try{
+    const response=await isolatedWorker.fetch(new Request(
+      "https://unit.test/v1/internal/market/siftingio-consensus-diagnostic",{headers:{
+        authorization:"Bearer "+"x".repeat(40)
+      }}),{BACKEND_CANDLES_TOKEN:"x".repeat(40),SIFTING_API_KEY:"sifting_test_key"});
+    const body=await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.status,"UNCONFIRMED");
+    assert.equal(body.reason,"SIFTINGIO_BARS_NOT_READY");
+    assert.equal(body.siftingio.bars.status,"UNCONFIRMED");
+    assert.ok(body.siftingio.bars.gap_count>0);
+    assert.equal(body.signal_eligible,false);
+    assert.equal(body.execution_enabled,false);
+  }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
+});
+
 test("SiftingIO cross-provider diagnostic compares aligned OHLC with XAUS and BIQUOTE without authorizing signals",async()=>{
   const isolatedWorker=(await import("./worker_core.js?siftingio-cross-provider-test")).default;
   const originalFetch=globalThis.fetch,originalNow=Date.now;
