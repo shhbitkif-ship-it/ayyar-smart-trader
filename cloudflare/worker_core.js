@@ -2443,10 +2443,14 @@ async function runScheduledPaperMonitor(env, scheduledTime) {
     const market=await fetchGoldCandles("xau","15m");
     if(!["LIVE","PARTIAL"].includes(market.status)||!["XAUS","BIQUOTE"].includes(market.provider)||!market.candles?.length)
       throw new Error("Fresh completed XAU/USD 15m candles from an approved provider unavailable; no paper positions were changed");
-    if(market.data_quality?.status!=="CLEAN"||market.data_quality?.missing_intervals>0)
-      throw new Error("XAU/USD 15m feed contains "+Number(market.data_quality?.gap_count||0)+
-        " candle gap(s) and "+Number(market.data_quality?.missing_intervals||0)+
-        " missing interval(s); paper positions were not changed");
+    const unexpectedGapCount=Number(market.data_quality?.unexpected_gap_count??
+      (market.data_quality?.status==="CLEAN"?0:market.data_quality?.gap_count)||0);
+    const unexpectedMissingIntervals=Number(market.data_quality?.unexpected_missing_intervals??
+      (market.data_quality?.status==="CLEAN"?0:market.data_quality?.missing_intervals)||0);
+    if(market.data_quality?.status!=="CLEAN"||unexpectedGapCount>0||unexpectedMissingIntervals>0)
+      throw new Error("XAU/USD 15m feed contains "+unexpectedGapCount+
+        " unexpected candle gap(s) and "+unexpectedMissingIntervals+
+        " unexpected missing interval(s); paper positions were not changed");
     const checkedAt=new Date().toISOString();
     let accountsChecked=0,processed=0,closed=0;
     const failures=[];
