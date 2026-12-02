@@ -2443,10 +2443,39 @@ async function runScheduledPaperMonitor(env, scheduledTime) {
     const market=await fetchGoldCandles("xau","15m");
     if(!["LIVE","PARTIAL"].includes(market.status)||!["XAUS","BIQUOTE"].includes(market.provider)||!market.candles?.length)
       throw new Error("Fresh completed XAU/USD 15m candles from an approved provider unavailable; no paper positions were changed");
-    if(market.data_quality?.status!=="CLEAN"||market.data_quality?.missing_intervals>0)
-      throw new Error("XAU/USD 15m feed contains "+Number(market.data_quality?.gap_count||0)+
-        " candle gap(s) and "+Number(market.data_quality?.missing_intervals||0)+
-        " missing interval(s); paper positions were not changed");
+    const unexpectedGapCount=Number(market.data_quality?.unexpected_gap_count??
+      (market.data_quality?.status==="CLEAN"?0:market.data_quality?.gap_count??0));
+    const unexpectedMissingIntervals=Number(market.data_quality?.unexpected_missing_intervals??
+      (market.data_quality?.status==="CLEAN"?0:market.data_quality?.missing_intervals??0));
+    if(market.data_quality?.status!=="CLEAN"||unexpectedGapCount>0||unexpectedMissingIntervals>0) {
+      const quality=market.data_quality||{};
+      const diagnostics={
+        provider:market.provider||"unknown",
+        data_quality_status:quality.status||"UNKNOWN",
+        candle_count:Number(quality.candle_count||market.candles?.length||0),
+        gap_count:Number(quality.gap_count||0),
+        missing_intervals:Number(quality.missing_intervals||0),
+        expected_closure_gap_count:Number(quality.expected_closure_gap_count||0),
+        expected_closure_missing_intervals:Number(quality.expected_closure_missing_intervals||0),
+        unexpected_gap_count:unexpectedGapCount,
+        unexpected_missing_intervals:unexpectedMissingIntervals,
+        last_candle_at:market.last_candle_at||null,
+        age_seconds:Number.isFinite(Number(market.age_seconds))?Number(market.age_seconds):null,
+        gap_details:Array.isArray(quality.gap_diagnostics?.gap_details)
+          ?quality.gap_diagnostics.gap_details.slice(0,5).map(gap=>({
+            from:gap.from,to:gap.to,missing_intervals:gap.missing_intervals,
+            classification:gap.classification
+          })): []
+      };
+      const reason="XAU/USD 15m feed contains "+unexpectedGapCount+
+        " unexpected candle gap(s) and "+unexpectedMissingIntervals+
+        " unexpected missing interval(s); paper positions were not changed";
+      const error=new Error(reason);
+      error.data_quality_diagnostics=diagnostics;
+      error.provider_failures=[{provider:diagnostics.provider,
+        failure_class:"OHLC_DATA_QUALITY_REJECTED",reason}];
+      throw error;
+    }
     const checkedAt=new Date().toISOString();
     let accountsChecked=0,processed=0,closed=0;
     const failures=[];
@@ -2486,6 +2515,8 @@ async function runScheduledPaperMonitor(env, scheduledTime) {
         failure_class:String(item.failure_class||"UNKNOWN_FAILURE"),
         reason:String(item.reason||"Provider unavailable").slice(0,240)
       })):[],
+      data_quality_diagnostics:error?.data_quality_diagnostics&&typeof error.data_quality_diagnostics==="object"
+        ?error.data_quality_diagnostics:undefined,
       execution_enabled:false,mode:"PAPER_ONLY"
     }).catch(()=>{});
     throw error;
