@@ -1211,9 +1211,15 @@ async function fetchSiftingIoCrossProviderDiagnostic(env, now=Date.now()) {
     provider_independence_status:"CLAIMED_NOT_VERIFIED",
     note:"Read-only comparison only. Price agreement does not prove independent upstream provenance."};
   const sifting=await fetchSiftingIoReadOnlyDiagnostic(env,now,true);
-  if(sifting.status!=="PROBE_PASSED")
-    return {...base,status:sifting.status,reason:sifting.reason??"SIFTINGIO_PROBE_NOT_PASSED",
-      siftingio:{status:sifting.status,reason:sifting.reason??null}};
+  if(sifting.status!=="PROBE_PASSED") {
+    const probeReason=sifting.reason??(
+      sifting.quote?.status!=="FRESH"?"SIFTINGIO_QUOTE_STALE_OR_INVALID":
+      sifting.bars?.status!=="READY"?"SIFTINGIO_BARS_NOT_READY":"SIFTINGIO_PROBE_NOT_PASSED");
+    return {...base,status:sifting.status,reason:probeReason,
+      siftingio:{status:sifting.status,reason:probeReason,quote:sifting.quote??null,
+        bars:sifting.bars??null,response_as_of:sifting.response_as_of??null,
+        response_age_seconds:sifting.response_age_seconds??null}};
+  }
   const results=await Promise.allSettled([
     fetchGoldCandlesFromXaus("xau","15m"),
     fetchGoldCandlesFromBiquote("xau","15m")
