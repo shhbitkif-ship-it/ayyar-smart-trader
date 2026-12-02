@@ -4216,6 +4216,10 @@ test("scheduled paper monitor refuses BIQUOTE candles with gaps and leaves open 
     assert.equal(stored.status,"OPEN");
     assert.equal(statusStore.get("paper-monitor:latest").status,"ERROR");
     assert.match(statusStore.get("paper-monitor:latest").error,/1 unexpected candle gap/);
+    assert.equal(statusStore.get("paper-monitor:latest").provider_failures[0].provider,"BIQUOTE");
+    assert.equal(statusStore.get("paper-monitor:latest").provider_failures[0].failure_class,"OHLC_DATA_QUALITY_REJECTED");
+    assert.equal(statusStore.get("paper-monitor:latest").data_quality_diagnostics.unexpected_gap_count,1);
+    assert.equal(statusStore.get("paper-monitor:latest").data_quality_diagnostics.unexpected_missing_intervals,1);
     assert.equal(statusStore.get("paper-monitor:latest").execution_enabled,false);
   }finally{globalThis.fetch=originalFetch;}
 });
