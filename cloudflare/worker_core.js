@@ -2409,21 +2409,28 @@ async function runScheduledSiftingIoDiagnostic(env, scheduledTime) {
       note:"This UTC hourly diagnostic window has already been claimed."};
     await store.put(runKey,JSON.stringify({started_at:new Date(scheduledAt).toISOString()}),
       {expirationTtl:48*60*60});
+    const startedAt=new Date(scheduledAt).toISOString();
     const diagnostic=await fetchSiftingIoCrossProviderDiagnostic(env,scheduledAt);
-    const saved={...diagnostic,cadence:"HOURLY",
-      scheduled_at:new Date(scheduledAt).toISOString(),
-      completed_at:new Date().toISOString(),
+    const saved={...diagnostic,cadence:"HOURLY",started_at:startedAt,
+      scheduled_at:startedAt,completed_at:new Date().toISOString(),
       signal_eligible:false,execution_enabled:false};
-    await store.put(SIFTINGIO_DIAGNOSTIC_LATEST_KEY,JSON.stringify(saved),
-      {expirationTtl:30*24*60*60});
+    await Promise.all([
+      store.put(runKey,JSON.stringify(saved),{expirationTtl:48*60*60}),
+      store.put(SIFTINGIO_DIAGNOSTIC_LATEST_KEY,JSON.stringify(saved),
+        {expirationTtl:30*24*60*60})
+    ]);
     return saved;
   } catch(error) {
     const failed={...base,status:"ERROR",
+      started_at:new Date(scheduledAt).toISOString(),
       scheduled_at:new Date(scheduledAt).toISOString(),
       completed_at:new Date().toISOString(),
       reason:String(error?.message||"Scheduled SiftingIO diagnostic failed").slice(0,240)};
-    await store.put(SIFTINGIO_DIAGNOSTIC_LATEST_KEY,JSON.stringify(failed),
-      {expirationTtl:30*24*60*60}).catch(()=>{});
+    await Promise.all([
+      store.put(runKey,JSON.stringify(failed),{expirationTtl:48*60*60}).catch(()=>{}),
+      store.put(SIFTINGIO_DIAGNOSTIC_LATEST_KEY,JSON.stringify(failed),
+        {expirationTtl:30*24*60*60}).catch(()=>{})
+    ]);
     return failed;
   }
 }
