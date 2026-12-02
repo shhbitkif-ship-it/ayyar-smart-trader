@@ -50,3 +50,17 @@ A provider must pass all of these before its data can be labelled LIVE or used b
 ## Current status
 
 No broker feed is currently approved for live signals. HedgeTech's documented stream capability is the strongest official candidate, but account entitlement and exact instrument coverage still need confirmation. Mofid/Agah public views are useful research leads, not guaranteed real-time APIs. StreamData requires token/pricing/terms confirmation. Until a provider passes the acceptance gates, the existing engine must continue to return `NO_TRADE` whenever its current source-consensus checks fail.
+
+
+## Talasanj free API setup
+
+Talasanj documents a public `GET /api/v1/prices` endpoint. Its developer page says unauthenticated access is limited to 30 requests/day per IP for testing; a free API key raises the published allowance to 60 requests/minute and 20,000/day. The endpoint also offers an SSE stream, but streaming must be separately tested for Worker compatibility and timestamp quality before use.
+
+For the app's shared Cloudflare Worker, use a free key rather than relying on the low-volume unauthenticated trial:
+
+1. Open the official [Talasanj developer page](https://talasanj.info/توسعه-دهندگان) and follow its API-key creation flow.
+2. In Cloudflare Dashboard, open **Workers & Pages → ayyar-smart-trader-api → Settings → Variables and Secrets**.
+3. Add a **Secret** named `TALASANJ_API_KEY` and paste the key there. Never put it in GitHub source, Android resources, logs, or chat.
+4. Verify the Worker reports Talasanj as its quote source and that each symbol has a provider timestamp within the configured freshness limit.
+
+The Worker adapter already reads `TALASANJ_API_KEY`, validates each symbol's price, unit and source timestamp, and falls back when the provider is unavailable. A configured key is not proof of feed quality: keep the strict freshness gate and shadow-test the provider before considering any signal eligible.
