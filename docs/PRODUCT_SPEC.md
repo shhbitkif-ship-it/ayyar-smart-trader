@@ -57,6 +57,6 @@ This document consolidates the owner's master requirements. The product is inten
 - Keep an audit trail for quotes, signal decisions, strategy version, risk checks and provider outages.
 
 ## 10. Current implementation checkpoint
-- Implemented: FastAPI scaffold, Talasanj and Metals.Dev adapters, stale quote status, Android quote dashboard, Telegram shared quote client, EMA/RSI/MACD/Bollinger/ATR/VWAP/support-resistance/Fibonacci calculations, multi-timeframe confirmation gate, risk policy and position-size calculator.
+- Implemented: FastAPI scaffold, NerkhAra reference-only Iranian quote adapter, XAUS spot freshness validation, stale/unavailable quote handling, Android quote dashboard, Telegram shared quote client, EMA/RSI/MACD/Bollinger/ATR/VWAP/support-resistance/Fibonacci calculations, multi-timeframe confirmation gate, risk policy and position-size calculator.
 - Not yet implemented/verified: Render deployment, live provider credentials, historical intraday OHLC ingestion, DXY/futures feed, macro/news calendar, full signal plans and expiry/history, backtest engine, validated ML, signed release APK.
 - The build pipeline must pass before an APK is called installable. No successful build is claimed in this checkpoint.
