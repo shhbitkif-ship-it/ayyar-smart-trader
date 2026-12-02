@@ -71,7 +71,6 @@ def test_invalid_price_and_missing_source_timestamp_fail_closed():
     bad_price = normalize_ayar_quote(SEARCH, _quote(price=float("nan")), NOW)
     missing_time_payload = _quote()
     del missing_time_payload["closingPriceInfo"]["lastHEven"]
-    del missing_time_payload["closingPriceInfo"]["hEven"]
     missing_time = normalize_ayar_quote(SEARCH, missing_time_payload, NOW)
     assert bad_price["status"] == "UNAVAILABLE"
     assert missing_time["status"] == "STALE"
