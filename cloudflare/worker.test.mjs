@@ -200,15 +200,18 @@ test("SiftingIO diagnostic validates fresh aggregated quote and completed 15m OH
     const open=4000+i*.1,close=open+.05;
     return {t:lastClosed-(79-i)*intervalMs,o:open,h:close+.1,l:open-.1,c:close,v:12};
   });
-  globalThis.fetch=async(url)=>{
+  globalThis.fetch=async(url,init={})=>{
     const value=String(url);
     if(value.includes("/v1/last/quote/commodities/XAUUSD"))
       return new Response(JSON.stringify({s:"XAUUSD",b:"4000.1",B:"10",a:"4000.3",A:"8",t:now-2000}),
         {status:200,headers:{"content-type":"application/json"}});
-    if(value.includes("/v1/hist/commodities/XAUUSD/bars"))
+    if(value.includes("/v1/hist/commodities/XAUUSD/bars")){
+      assert.equal(new Headers(init.headers).get("accept-encoding"),"gzip",
+        "SiftingIO commodity historical bars require gzip encoding");
       return new Response(JSON.stringify({data:bars,meta:{symbol:"XAUUSD",interval:"15m",
         as_of:new Date(now-1000).toISOString(),next_cursor:null}}),
         {status:200,headers:{"content-type":"application/json"}});
+    }
     throw new Error("Unexpected SiftingIO URL "+value);
   };
   try{
