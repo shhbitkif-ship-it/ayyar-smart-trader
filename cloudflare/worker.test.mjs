@@ -4163,7 +4163,8 @@ test("scheduled paper monitor accepts known XAUUSD market closures but still mon
     await worker.scheduled({cron:"*/5 * * * *",scheduledTime:Date.now()},env);
     const stored=env.__accounts.get(account.account_id).trades[0];
     const status=statusStore.get("paper-monitor:latest");
-    assert.equal(status.status,"COMPLETED",JSON.stringify(status));
+    assert.equal(status.status,"OK",JSON.stringify(status));
+    assert.equal(status.accounts_checked,1,JSON.stringify(status));
     assert.ok(status.trades_processed>=1,JSON.stringify(status));
     assert.equal(stored.status,"OPEN");
     assert.equal(status.execution_enabled,false);
