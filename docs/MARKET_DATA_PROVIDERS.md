@@ -6,6 +6,18 @@ Broker-originated market data is a valid next step, but it must be integrated as
 
 Keep live order placement disabled. Never scrape an authenticated account, store a brokerage password, bypass a CAPTCHA, or infer a quote timestamp from the time our Worker fetched it.
 
+## Current no-key market-data plan
+
+The production quote snapshot no longer depends on Talasanj or a user-created API key.
+
+- **Iranian gold, coins and USD/IRT:** NerkhAra's public JSON endpoint, `https://nerkhara.com/api/v1/latest.json`. Its published API requires no key or sign-up and refreshes on a roughly ten-minute cycle. Preserve each row's `updated_utc`, `stale`, `sources`, and `spread_pct` fields. The Worker exposes a fresh NerkhAra row as `REFERENCE`, keeps its timestamp and source metadata, and explicitly sets `signal_eligible=false` and `execution_enabled=false`. A stale or invalid row has no displayed price.
+- **Global XAU/USD spot:** NerkhAra's XAU row is not promoted to a live spot quote. The app accepts this snapshot only from the separate XAUS endpoint after its source timestamp, unit, provider age and 120-second maximum age all pass validation. If XAUS is unavailable or stale, XAU/USD is unavailable.
+- **Global XAU/USD candles:** Continue to use the existing XAUS and BIQUOTE completed-candle validation and multi-timeframe consensus. SiftingIO remains an optional read-only diagnostic path; it is not required to obtain Iranian reference prices and a passed probe still does not authorize a signal.
+- **No synthetic fallback:** Never substitute daily means for intraday candles, never use a NerkhAra reference quote to satisfy the XAU/USD spot gate, and never turn a fetch time into a source timestamp.
+
+NerkhAra's own documentation states that its data refreshes every ten minutes and is informational rather than a broker execution quote. See the [official API documentation](https://nerkhara.com/en/api/) and [methodology](https://nerkhara.com/en/methodology/).
+
+
 ## Candidate sources
 
 | Source | Market coverage | Access model | What is verified | Intended role |
