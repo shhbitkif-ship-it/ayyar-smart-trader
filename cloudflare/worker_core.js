@@ -2383,6 +2383,44 @@ async function savePaperMonitorStatus(env, status) {
   return status;
 }
 
+
+const SIFTINGIO_DIAGNOSTIC_LATEST_KEY="market-diagnostic:siftingio:latest";
+const SIFTINGIO_DIAGNOSTIC_HOURLY_PREFIX="market-diagnostic:siftingio:hour:";
+async function runScheduledSiftingIoDiagnostic(env, scheduledTime) {
+  const store=env?.SIGNAL_HISTORY;
+  const scheduledAt=Number.isFinite(scheduledTime)?scheduledTime:Date.now();
+  const hourBucket=Math.floor(scheduledAt/3600000);
+  const runKey=SIFTINGIO_DIAGNOSTIC_HOURLY_PREFIX+hourBucket;
+  const base={provider:"SIFTINGIO",symbol:"XAUUSD",cadence:"HOURLY",
+    signal_eligible:false,execution_enabled:false};
+  if(!store?.get||!store?.put)
+    return {...base,status:"PERSISTENCE_UNAVAILABLE",reason:"SIGNAL_HISTORY_KV_UNAVAILABLE"};
+  try {
+    const prior=await store.get(runKey);
+    if(prior) return {...base,status:"SKIPPED_THROTTLED",
+      scheduled_at:new Date(scheduledAt).toISOString(),
+      note:"This UTC hourly diagnostic window has already been claimed."};
+    await store.put(runKey,JSON.stringify({started_at:new Date(scheduledAt).toISOString()}),
+      {expirationTtl:48*60*60});
+    const diagnostic=await fetchSiftingIoCrossProviderDiagnostic(env,scheduledAt);
+    const saved={...diagnostic,cadence:"HOURLY",
+      scheduled_at:new Date(scheduledAt).toISOString(),
+      completed_at:new Date().toISOString(),
+      signal_eligible:false,execution_enabled:false};
+    await store.put(SIFTINGIO_DIAGNOSTIC_LATEST_KEY,JSON.stringify(saved),
+      {expirationTtl:30*24*60*60});
+    return saved;
+  } catch(error) {
+    const failed={...base,status:"ERROR",
+      scheduled_at:new Date(scheduledAt).toISOString(),
+      completed_at:new Date().toISOString(),
+      reason:String(error?.message||"Scheduled SiftingIO diagnostic failed").slice(0,240)};
+    await store.put(SIFTINGIO_DIAGNOSTIC_LATEST_KEY,JSON.stringify(failed),
+      {expirationTtl:30*24*60*60}).catch(()=>{});
+    return failed;
+  }
+}
+
 async function runScheduledPaperMonitor(env, scheduledTime) {
   const startedAt=new Date().toISOString();
   try {
@@ -2456,7 +2494,13 @@ async function runScheduledPaperMonitor(env, scheduledTime) {
 
 export default {
   async scheduled(controller, env) {
-    return runScheduledPaperMonitor(env,controller.scheduledTime);
+    const scheduledTime=controller.scheduledTime;
+    if(controller.cron==="2 * * * *") {
+      const marketDiagnostic=await runScheduledSiftingIoDiagnostic(env,scheduledTime);
+      return {status:"DIAGNOSTIC_ONLY",market_diagnostic:marketDiagnostic,
+        execution_enabled:false,signal_eligible:false};
+    }
+    return runScheduledPaperMonitor(env,scheduledTime);
   },
   async fetch(request, env) {
     const url=new URL(request.url);
@@ -2733,6 +2777,27 @@ export default {
       const symbol=url.searchParams.get("symbol")||"xau",interval=url.searchParams.get("interval")||"60m";
       try { const market=await fetchGoldCandles(symbol,interval); return json({...classifyMarketRegime(market.candles),symbol,interval,provider:market.provider,last_candle_at:market.last_candle_at,execution_enabled:false}); }
       catch(e) { return json({status:"UNAVAILABLE",tradeable:false,symbol,interval,reason:String(e?.message||"Market regime unavailable"),execution_enabled:false},502); }
+    }
+    if(url.pathname==="/v1/market/diagnostics/siftingio"&&request.method==="GET") {
+      if(!env?.SIGNAL_HISTORY?.get)
+        return json({status:"UNAVAILABLE",reason:"SIGNAL_HISTORY_KV_UNAVAILABLE",
+          signal_eligible:false,execution_enabled:false},503);
+      try {
+        const stored=await env.SIGNAL_HISTORY.get(SIFTINGIO_DIAGNOSTIC_LATEST_KEY);
+        const diagnostic=typeof stored==="string"?JSON.parse(stored):stored;
+        if(!diagnostic||typeof diagnostic!=="object")
+          return json({status:"NOT_RUN",provider:"SIFTINGIO",symbol:"XAUUSD",
+            cadence:"HOURLY",signal_eligible:false,execution_enabled:false},404);
+        const checkedAt=Date.parse(diagnostic.completed_at||diagnostic.scheduled_at||"");
+        const ageSeconds=Number.isFinite(checkedAt)?Math.max(0,Math.round((Date.now()-checkedAt)/1000)):null;
+        return json({...diagnostic,age_seconds:ageSeconds,
+          stale:ageSeconds===null||ageSeconds>2*60*60,
+          signal_eligible:false,execution_enabled:false});
+      } catch(error) {
+        return json({status:"UNAVAILABLE",
+          reason:String(error?.message||"Stored diagnostic could not be read").slice(0,200),
+          signal_eligible:false,execution_enabled:false},503);
+      }
     }
     if(url.pathname==="/v1/internal/market/siftingio-diagnostic"&&request.method==="GET") {
       if(!bearerTokenMatches(request,env?.BACKEND_CANDLES_TOKEN))
