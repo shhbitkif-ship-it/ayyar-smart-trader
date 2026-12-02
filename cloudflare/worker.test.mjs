@@ -4813,6 +4813,13 @@ test("scheduled SiftingIO diagnostic runs at most once per UTC hour and exposes 
     const second=await worker.scheduled({cron:"2 * * * *",scheduledTime:firstAt+5*60*1000},env);
     assert.equal(second.market_diagnostic.status,"SKIPPED_THROTTLED");
     assert.equal(providerCalls,0);
+    const hourlyKey="market-diagnostic:siftingio:hour:"+Math.floor(firstAt/3600000);
+    const hourly=store.get(hourlyKey);
+    assert.equal(hourly.value.status,"NOT_CONFIGURED");
+    assert.equal(hourly.value.started_at,new Date(firstAt).toISOString());
+    assert.equal(hourly.value.signal_eligible,false);
+    assert.equal(hourly.value.execution_enabled,false);
+    assert.equal(hourly.options.expirationTtl,48*60*60);
     assert.equal([...store.keys()].filter(key=>key.startsWith("market-diagnostic:siftingio:hour:")).length,1);
   }finally{globalThis.fetch=originalFetch;}
 });
@@ -4842,6 +4849,12 @@ test("SiftingIO scheduled diagnostic failure is isolated from paper monitor and 
     assert.equal(body.signal_eligible,false);
     assert.equal(body.execution_enabled,false);
     assert.equal(JSON.stringify(body).includes("test-only-key"),false);
+    const hourlyKey="market-diagnostic:siftingio:hour:"+Math.floor(Date.parse("2026-12-01T11:02:00Z")/3600000);
+    const hourly=store.get(hourlyKey);
+    assert.equal(hourly.value.status,"UNAVAILABLE");
+    assert.equal(hourly.value.reason,"simulated upstream outage");
+    assert.equal(hourly.value.signal_eligible,false);
+    assert.equal(hourly.value.execution_enabled,false);
   }finally{globalThis.fetch=originalFetch;}
 });
 
