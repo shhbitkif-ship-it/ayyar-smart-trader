@@ -518,7 +518,7 @@ class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState
 
 @Composable private fun QuoteCard(q:QuoteUi){
  Card(colors=CardDefaults.cardColors(containerColor=panel),shape=RoundedCornerShape(16.dp)){ Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
-   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){ Text(q.name,color=Color.White,fontWeight=FontWeight.SemiBold); Text(q.status,color=if(q.status=="LIVE") Color(0xFF8FD6A8) else Color(0xFFFFB86B),fontSize=11.sp) }
+   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){ Text(q.name,color=Color.White,fontWeight=FontWeight.SemiBold); Text(when(q.status){"LIVE"->"تازه";"REFERENCE"->"مرجع";"STALE"->"قدیمی";else->"ناموجود"},color=when(q.status){"LIVE"->Color(0xFF8FD6A8);"REFERENCE"->Color(0xFFFFB86B);else->Color(0xFFFFB86B)},fontSize=11.sp) }
    Text(q.price,color=gold,fontSize=23.sp,fontWeight=FontWeight.Bold); Text(q.symbol + "  •  " + q.unit + "  •  " + q.source,color=muted,fontSize=11.sp); Text("آخرین به‌روزرسانی به وقت گوشی: " + formatLocalTimestamp(q.timestamp),color=muted,fontSize=10.sp)
  } }
 }
