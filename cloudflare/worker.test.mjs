@@ -648,8 +648,12 @@ test("health endpoint responds", async () => {
 test("NerkhAra quotes are reference-only and XAUUSD prefers the separately validated XAUS spot", async () => {
   const isolatedWorker=(await import("./worker_core.js?nerkhara-reference-only-live-test")).default;
   const calls=[];
-  globalThis.fetch = async url => {
+  globalThis.fetch = async (url,init={}) => {
     const value=String(url);calls.push(value);
+    if(value.includes("nerkhara.com")) {
+      assert.ok(init.signal instanceof AbortSignal,"NerkhAra quote requests must have a bounded timeout");
+      assert.equal(init.signal.aborted,false);
+    }
     if(value.includes("nerkhara.com")) return new Response(JSON.stringify({
       generated_utc:new Date().toISOString(),items:freshItems
     }),{status:200,headers:{"content-type":"application/json"}});
@@ -739,6 +743,34 @@ test("Iranian market quotes reject malformed, wrong-unit, stale and future-dated
     assert.equal(body.status,"PARTIAL");
     assert.equal(body.live_quotes,0);
     assert.equal(body.reference_quotes,2);
+  }finally{globalThis.fetch=originalFetch;}
+});
+
+test("Iranian quote rows with malformed or missing timestamps fail closed",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?iranian-quote-timestamp-boundaries")).default;
+  const rows=freshItems.map(row=>({...row}));
+  rows[0]={...rows[0],updated_utc:"not-a-timestamp"};
+  delete rows[1].updated_utc;
+  globalThis.fetch=async url=>{
+    if(String(url).includes("nerkhara.com")) return new Response(JSON.stringify({
+      generated_utc:new Date().toISOString(),items:rows
+    }),{status:200,headers:{"content-type":"application/json"}});
+    throw new Error("Unexpected provider URL: "+url);
+  };
+  try{
+    const response=await isolatedWorker.fetch(new Request("https://unit.test/v1/market/quotes"));
+    const body=await response.json();
+    assert.equal(response.status,200);
+    const bySymbol=Object.fromEntries(body.quotes.map(quote=>[quote.symbol,quote]));
+    for(const symbol of ["GOLD18","GOLD24"]){
+      assert.equal(bySymbol[symbol].status,"STALE");
+      assert.equal(bySymbol[symbol].price,null);
+      assert.equal(bySymbol[symbol].timestamp,null);
+    }
+    assert.equal(body.live_quotes,0);
+    assert.equal(body.reference_quotes,5);
+    assert.equal(body.status,"PARTIAL");
+    assert.ok(body.quotes.every(quote=>quote.signal_eligible===false&&quote.execution_enabled===false));
   }finally{globalThis.fetch=originalFetch;}
 });
 
