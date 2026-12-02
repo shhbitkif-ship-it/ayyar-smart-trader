@@ -4215,7 +4215,7 @@ test("scheduled paper monitor refuses BIQUOTE candles with gaps and leaves open 
     const stored=env.__accounts.get(account.account_id).trades[0];
     assert.equal(stored.status,"OPEN");
     assert.equal(statusStore.get("paper-monitor:latest").status,"ERROR");
-    assert.match(statusStore.get("paper-monitor:latest").error,/1 candle gap/);
+    assert.match(statusStore.get("paper-monitor:latest").error,/1 unexpected candle gap/);
     assert.equal(statusStore.get("paper-monitor:latest").execution_enabled,false);
   }finally{globalThis.fetch=originalFetch;}
 });
