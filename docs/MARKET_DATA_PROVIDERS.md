@@ -54,13 +54,19 @@ No broker feed is currently approved for live signals. HedgeTech's documented st
 
 ## Talasanj free API setup
 
-Talasanj documents a public `GET /api/v1/prices` endpoint. Its developer page says unauthenticated access is limited to 30 requests/day per IP for testing; a free API key raises the published allowance to 60 requests/minute and 20,000/day. The endpoint also offers an SSE stream, but streaming must be separately tested for Worker compatibility and timestamp quality before use.
+Talasanj's official developer page publishes these limits:
+- Unauthenticated testing: 10 requests/minute and 30 requests/day per IP.
+- Free API key: 60 requests/minute and 20,000 requests/day.
+- Up to 2 simultaneous live-stream connections on the free tier.
+- The provider says prices generally change no more often than every 20 seconds; polling faster adds no value. Use its live stream for prompt updates where the Worker runtime and provider protocol are compatible.
+- Source attribution to `talasanj.info` is required on displayed prices, including the free tier.
 
-For the app's shared Cloudflare Worker, use a free key rather than relying on the low-volume unauthenticated trial:
+For the shared Cloudflare Worker, use a free key rather than relying on the low-volume unauthenticated trial:
 
 1. Open the official [Talasanj developer page](https://talasanj.info/توسعه-دهندگان) and follow its API-key creation flow.
 2. In Cloudflare Dashboard, open **Workers & Pages → ayyar-smart-trader-api → Settings → Variables and Secrets**.
 3. Add a **Secret** named `TALASANJ_API_KEY` and paste the key there. Never put it in GitHub source, Android resources, logs, or chat.
 4. Verify the Worker reports Talasanj as its quote source and that each symbol has a provider timestamp within the configured freshness limit.
+5. Keep the provider's source attribution visible in the app wherever its prices are displayed.
 
-The Worker adapter already reads `TALASANJ_API_KEY`, validates each symbol's price, unit and source timestamp, and falls back when the provider is unavailable. A configured key is not proof of feed quality: keep the strict freshness gate and shadow-test the provider before considering any signal eligible.
+The Worker adapter already reads `TALASANJ_API_KEY`, validates each symbol's price, unit and source timestamp, and falls back when the provider is unavailable. A configured key is not proof of feed quality: keep the strict freshness gate and shadow-test the provider before considering any signal eligible. Do not poll more frequently than the provider's stated update cadence; assess SSE separately before implementing it.
