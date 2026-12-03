@@ -110,7 +110,16 @@ jobs:
           book = data["book"].get("bestLimits")
           if not quote or not nav or not isinstance(book, list):
               raise SystemExit("TSETMC quote, NAV, or order-book schema incomplete; snapshot not relayed")
-          if str(quote.get("insCode")) != ins_code or str(nav.get("insCode")) != ins_code:
+          quote_ins_code = str(quote.get("insCode") or "")
+          nav_ins_code = str(nav.get("insCode") or "")
+          if quote_ins_code != ins_code or nav_ins_code != ins_code:
+              print("TSETMC_IDENTITY_DIAGNOSTIC", json.dumps({
+                  "discovered_ins_code": ins_code,
+                  "quote_ins_code": quote_ins_code or None,
+                  "nav_ins_code": nav_ins_code or None,
+                  "quote_keys": sorted(quote.keys())[:30],
+                  "nav_keys": sorted(nav.keys())[:30]
+              }, ensure_ascii=False))
               raise SystemExit("TSETMC instrument identity mismatch")
 
           now = time.time()
