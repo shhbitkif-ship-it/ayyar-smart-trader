@@ -4921,6 +4921,49 @@ test("standard Ayar snapshot endpoint prefers a fresh GitHub relay and stays dis
   }finally{globalThis.fetch=originalFetch;}
 });
 
+test("market quotes feed exposes fresh Ayar relay as DISPLAY_ONLY and hides stale price",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?ayar-quotes-feed-relay-test")).default;
+  const now=Date.now(),store=new Map();
+  const relay={
+    status:"LIVE",symbol:"AYAR",source:"TSETMC_GITHUB_ACTIONS_RELAY",ins_code:"1234567890",
+    price:125000,closing_price:124500,redemption_nav:124000,subscription_nav:124200,
+    quote_at:new Date(now-30000).toISOString(),nav_at:new Date(now-35000).toISOString(),
+    retrieved_at:new Date(now-10000).toISOString(),best_bid:{price:124900,volume:5000},
+    best_ask:{price:125100,volume:4500},order_book_levels:5,trade_tape_sample_count:0
+  };
+  store.set("market:ayar:github-relay:v1",JSON.stringify(relay));
+  const env={SIGNAL_HISTORY:{async get(key){return store.get(key)??null;}}};
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async url=>{
+    if(String(url)==="https://nerkhara.com/api/v1/latest.json")
+      return new Response(JSON.stringify({items:[],generated_utc:new Date().toISOString()}),{
+        status:200,headers:{"content-type":"application/json"}});
+    if(String(url)==="https://xaus.com/api/v1/spot?compact=1") return new Response("{}",{status:503});
+    throw new Error("Unexpected upstream URL "+String(url));
+  };
+  try{
+    const response=await isolatedWorker.fetch(new Request("https://unit.test/v1/market/quotes"),env);
+    assert.equal(response.status,200);
+    const body=await response.json();
+    const quote=body.quotes.find(item=>item.symbol==="AYAR");
+    assert.ok(quote);
+    assert.equal(quote.price,125000);
+    assert.equal(quote.status,"DISPLAY_ONLY");
+    assert.equal(quote.unit,"ریال");
+    assert.equal(body.ayar_relay.signal_eligible,false);
+    assert.equal(body.ayar_relay.execution_enabled,false);
+    store.set("market:ayar:github-relay:v1",JSON.stringify({
+      ...relay,quote_at:new Date(now-1300000).toISOString(),
+      nav_at:new Date(now-1300000).toISOString(),retrieved_at:new Date(now-10000).toISOString()
+    }));
+    const staleResponse=await isolatedWorker.fetch(new Request("https://unit.test/v1/market/quotes"),env);
+    const staleBody=await staleResponse.json();
+    const staleQuote=staleBody.quotes.find(item=>item.symbol==="AYAR");
+    assert.equal(staleQuote.status,"STALE");
+    assert.equal(staleQuote.price,null);
+  }finally{globalThis.fetch=originalFetch;}
+});
+
 test("Ayar snapshot keeps a fresh last quote display-only when order book is unavailable",async()=>{
   const isolatedWorker=(await import("./worker_core.js?ayar-quote-only-partial-test")).default;
   const now=Date.now(),local=new Date(now+210*60*1000);
