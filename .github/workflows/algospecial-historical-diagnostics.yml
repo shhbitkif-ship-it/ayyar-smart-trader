@@ -1,6 +1,10 @@
 name: AlgoSpecial historical XAUUSD diagnostics
 
 on:
+  push:
+    branches: [main, fix/live-consensus-gate-market-sources]
+    paths:
+      - ".github/workflows/algospecial-historical-diagnostics.yml"
   workflow_dispatch:
   schedule:
     - cron: '17 6 * * 1'
