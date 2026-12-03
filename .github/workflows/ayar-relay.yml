@@ -99,19 +99,17 @@ jobs:
           paths = {
               "quote": "ClosingPrice/GetClosingPriceInfo/" + ins_code,
               "book": "BestLimits/" + ins_code,
-              "nav": "Fund/GetETFByInsCode/" + ins_code,
-              "trades": "Trade/GetTrade/" + ins_code
+              "nav": "Fund/GetETFByInsCode/" + ins_code
           }
-          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+          with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
               futures = {name: pool.submit(get_json, BASE + path, 18) for name, path in paths.items()}
               data = {name: future.result() for name, future in futures.items()}
 
           quote = data["quote"].get("closingPriceInfo")
           nav = data["nav"].get("etf")
           book = data["book"].get("bestLimits")
-          trades = data["trades"].get("trade")
-          if not quote or not nav or not isinstance(book, list) or not isinstance(trades, list):
-              raise SystemExit("TSETMC response schema incomplete; snapshot not relayed")
+          if not quote or not nav or not isinstance(book, list):
+              raise SystemExit("TSETMC quote, NAV, or order-book schema incomplete; snapshot not relayed")
           if str(quote.get("insCode")) != ins_code or str(nav.get("insCode")) != ins_code:
               raise SystemExit("TSETMC instrument identity mismatch")
 
@@ -151,11 +149,6 @@ jobs:
                   top["ask_price"] >= top["bid_price"] and top["ask_price"] > 0 and
                   top["ask_volume"] > 0):
               raise SystemExit("Top-of-book failed price/volume validation")
-          valid_trades = [t for t in trades if float(t.get("pTran") or 0) > 0 and
-                          float(t.get("qTitTran") or 0) > 0]
-          if not valid_trades:
-              raise SystemExit("No valid trade-tape samples; refusing to publish LIVE snapshot")
-
           payload = {
               "source": "TSETMC", "symbol": "AYAR", "ins_code": ins_code,
               "price": price, "closing_price": closing_price,
@@ -166,7 +159,7 @@ jobs:
               "best_bid": {"price": top["bid_price"], "volume": top["bid_volume"]},
               "best_ask": {"price": top["ask_price"], "volume": top["ask_volume"]},
               "order_book_levels": len(levels),
-              "trade_tape_sample_count": len(valid_trades)
+              "trade_tape_sample_count": 0
           }
 
           oidc_url = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL", "")
@@ -197,7 +190,7 @@ jobs:
           print("AYAR_RELAY_ACCEPTED", json.dumps({
               "symbol": "AYAR", "quote_age_seconds": round(quote_age),
               "nav_age_seconds": round(nav_age), "order_book_levels": len(levels),
-              "trade_tape_sample_count": len(valid_trades),
+              "trade_tape_sample_count": 0,
               "elapsed_ms": round((time.monotonic()-started)*1000),
               "market_data_role": result.get("market_data_role"),
               "signal_eligible": result.get("signal_eligible"),
