@@ -90,3 +90,17 @@ Observed result:
 - BIQUOTE's latest completed bars were timestamped in UTC and passed its initial per-provider checks, but this alone does not establish independent upstream lineage. XAUS still failed the stricter timestamp-alignment/freshness checks: its daily chart advertised `data_state.age_seconds=0` while the source timestamp was about 47,876 seconds old at probe time.
 
 **Decision:** AlgoSpecial remains historical-only and is not a candidate for live consensus at this time. The rolling-window zero-row result and quality catalog's October 30 cutoff make it unsuitable for current live validation; its historical sample may still be useful for offline research once its broker-server timezone is independently established. Do not repair the XAUS offsets by applying guessed timezone shifts. The existing live gate correctly remains `NO_TRADE`, with `signal_eligible=false` and `execution_enabled=false`.
+
+
+## BIQUOTE upstream-source lineage review (2026-12-03)
+
+The live provider probe's `/api/active` response identified the XAUUSD instrument with `source: "ScoreCM.com"`. BIQUOTE's own public documentation says its live ticks come from MetaTrader 5 feeds and shows the active-symbol response with ScoreCM.com as the XAUUSD source. This is more specific than the earlier generic description of BIQUOTE as a public quote API.
+
+- BIQUOTE API documentation: https://biquote.io/docs/
+- BIQUOTE product overview and feed description: https://biquote.io/
+- ScoreCM's public site describes XAUUSD as a CFD/metals instrument and advertises MT5 trading: https://www.scorecm.com/en/metals
+
+**Assessment:** BIQUOTE's observed XAUUSD feed is a broker MT5/CFD quote stream attributed to ScoreCM.com, not an exchange-centralized gold spot tape. The public evidence does not establish whether XAUS independently sources its prices or whether it has any shared upstream venue/broker relationship with ScoreCM. Therefore, the observed BIQUOTE source label is useful lineage metadata but is not sufficient to attest independence from XAUS.
+
+**Implementation consequence:** Preserve BIQUOTE's source/exchange metadata in diagnostics and continue to report upstream independence as `UNVERIFIED`. Do not set `OHLC_PROVIDER_INDEPENDENCE_VERIFIED=true` based solely on price agreement or the ScoreCM source label. The current safety gate correctly remains fail-closed, and the production API smoke-test job was skipped on this PR run (the Worker tests, backend tests, Android debug APK build, and consensus gate all passed).
+
