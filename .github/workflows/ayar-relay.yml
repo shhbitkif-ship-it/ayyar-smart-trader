@@ -62,12 +62,12 @@ jobs:
               raise last or RuntimeError("upstream request failed")
 
           def normalize(value):
-              return re.sub(r"\\s+", "", str(value or "").replace("ي", "ی").replace("ى", "ی").replace("ك", "ک"))
+              return re.sub(r"\s+", "", str(value or "").replace("ي", "ی").replace("ى", "ی").replace("ك", "ک"))
 
           def tsetmc_utc(deven, heven):
               date = str(deven or "").zfill(8)
               clock = str(heven or "").zfill(6)
-              if not re.fullmatch(r"\\d{8}", date) or not re.fullmatch(r"\\d{6}", clock):
+              if not re.fullmatch(r"\d{8}", date) or not re.fullmatch(r"\d{6}", clock):
                   raise ValueError("invalid TSETMC local timestamp")
               dt = datetime.strptime(date + clock, "%Y%m%d%H%M%S")
               return dt.replace(tzinfo=timezone.utc).timestamp() - 210 * 60
@@ -94,7 +94,7 @@ jobs:
               raise SystemExit("Exact Ayar ticker identity is missing or ambiguous; no code will be guessed")
           instrument = matches[0]
           ins_code = str(instrument.get("insCode") or instrument.get("inscode") or "")
-          if not re.fullmatch(r"\\d{8,20}", ins_code):
+          if not re.fullmatch(r"\d{8,20}", ins_code):
               raise SystemExit("TSETMC returned an invalid instrument code")
 
           paths = {
