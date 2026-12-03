@@ -497,7 +497,8 @@ test("consensus diagnostic reports converged XAUS and BIQUOTE data for all requi
         open:close-.05,high:close+.1,low:close-.1,close};
     });
     if(url.hostname==="xaus.com")
-      return new Response(JSON.stringify({data_state:{status:"fresh",as_of:new Date(fixedNow).toISOString(),age_seconds:1},points:candles.map(c=>({t:Date.parse(c.timestamp)/1000,o:c.open,h:c.high,l:c.low,c:c.close}))}),{status:200});
+      // The published XAUS /chart contract guarantees OHLCV points, not data_state.
+      return new Response(JSON.stringify({points:candles.map(c=>({t:Date.parse(c.timestamp)/1000,o:c.open,h:c.high,l:c.low,c:c.close}))}),{status:200});
     if(url.hostname==="biquote.io")
       return new Response(JSON.stringify(biquoteFixture(candles,interval)),{status:200});
     throw new Error("Unexpected provider URL "+url.href);
