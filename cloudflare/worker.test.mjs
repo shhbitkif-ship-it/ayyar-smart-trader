@@ -4803,14 +4803,47 @@ test("Ayar snapshot exposes only validated quote and book as display-only PARTIA
   } finally {globalThis.fetch=originalFetch;}
 });
 
-test("Ayar relay requires backend auth, validates freshness, stores display-only snapshot and serves it",async()=>{
-  const isolatedWorker=(await import("./worker_core.js?ayar-relay-storage-test")).default;
+test("Ayar relay verifies GitHub Actions OIDC identity before storing a display-only snapshot",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?ayar-relay-oidc-storage-test")).default;
   const store=new Map();
   const kv={
     async put(key,value,options){store.set(key,{value,options});},
     async get(key){return store.get(key)?.value??null;}
   };
-  const token="x".repeat(40),now=Date.now();
+  const now=Date.now(),nowSec=Math.floor(now/1000);
+  const pair=await crypto.subtle.generateKey({
+    name:"RSASSA-PKCS1-v1_5",modulusLength:2048,
+    publicExponent:new Uint8Array([1,0,1]),hash:"SHA-256"
+  },true,["sign","verify"]);
+  const jwk=await crypto.subtle.exportKey("jwk",pair.publicKey);
+  jwk.kid="test-oidc-key";jwk.alg="RS256";jwk.use="sig";
+  const encode=value=>btoa(String.fromCharCode(...new TextEncoder().encode(
+    typeof value==="string"?value:JSON.stringify(value))))
+    .replace(/=/g,"").replace(/\\+/g,"-").replace(/\\//g,"_");
+  const header=encode({alg:"RS256",typ:"JWT",kid:jwk.kid});
+  const claims=encode({
+    iss:"https://token.actions.githubusercontent.com",
+    aud:"api://ayyar-smart-trader-ayar-relay",
+    exp:nowSec+300,iat:nowSec,nbf:nowSec-5,
+    repository:"shhbitkif-shippit/ayyar-smart-trader",
+    ref:"refs/heads/main",
+    workflow_ref:"shhbitkif-ship-it/ayyar-smart-trader/.github/workflows/ayar-relay.yml@refs/heads/main",
+    job_workflow_ref:"shhbitkif-ship-it/ayyar-smart-trader/.github/workflows/ayar-relay.yml@refs/heads/main",
+    event_name:"schedule"
+  });
+  const signingInput=header+"."+claims;
+  const signature=await crypto.subtle.sign("RSASSA-PKCS1-v1_5",pair.privateKey,
+    new TextEncoder().encode(signingInput));
+  const signaturePart=btoa(String.fromCharCode(...new Uint8Array(signature)))
+    .replace(/=/g,"").replace(/\\+/g,"-").replace(/\\//g,"_");
+  const token=signingInput+"."+signaturePart;
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async url=>{
+    assert.equal(String(url),"https://token.actions.githubusercontent.com/.well-known/jwks");
+    return new Response(JSON.stringify({keys:[jwk]}),{
+      status:200,headers:{"content-type":"application/json"}
+    });
+  };
   const payload={
     source:"TSETMC",symbol:"AYAR",ins_code:"1234567890",
     price:125000,closing_price:124500,redemption_nav:124000,subscription_nav:124200,
@@ -4826,7 +4859,7 @@ test("Ayar relay requires backend auth, validates freshness, stores display-only
     assert.equal(unauthorized.status,401);
     const accepted=await isolatedWorker.fetch(new Request(url,{method:"POST",
       headers:{"content-type":"application/json",authorization:"Bearer "+token},
-      body:JSON.stringify(payload)}),{BACKEND_CANDLES_TOKEN:token,SIGNAL_HISTORY:kv});
+      body:JSON.stringify(payload)}),{SIGNAL_HISTORY:kv});
     assert.equal(accepted.status,200);
     const acceptedBody=await accepted.json();
     assert.equal(acceptedBody.status,"ACCEPTED");
@@ -4846,9 +4879,9 @@ test("Ayar relay requires backend auth, validates freshness, stores display-only
       nav_at:new Date(now-1800000).toISOString()};
     const rejected=await isolatedWorker.fetch(new Request(url,{method:"POST",
       headers:{"content-type":"application/json",authorization:"Bearer "+token},
-      body:JSON.stringify(stalePayload)}),{BACKEND_CANDLES_TOKEN:token,SIGNAL_HISTORY:kv});
+      body:JSON.stringify(stalePayload)}),{SIGNAL_HISTORY:kv});
     assert.equal(rejected.status,422);
-  }finally{}
+  }finally{globalThis.fetch=originalFetch;}
 });
 
 test("standard Ayar snapshot endpoint prefers a fresh GitHub relay and stays display-only",async()=>{
