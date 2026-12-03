@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 concurrency:
   group: ayar-tsetmc-relay
@@ -18,8 +19,6 @@ jobs:
     timeout-minutes: 3
     steps:
       - name: Fetch and validate Ayar market snapshot, then relay securely
-        env:
-          BACKEND_CANDLES_TOKEN: ${{ secrets.BACKEND_CANDLES_TOKEN }}
         run: |
           python - <<'PY'
           import concurrent.futures
@@ -77,10 +76,6 @@ jobs:
               if not (number > 0 and number < 1e15):
                   raise ValueError("invalid positive numeric field")
               return number
-
-          token = os.environ.get("BACKEND_CANDLES_TOKEN", "").strip()
-          if len(token) < 32:
-              raise SystemExit("BACKEND_CANDLES_TOKEN is missing or too short")
 
           started = time.monotonic()
           search_url = BASE + "Instrument/GetInstrumentSearch/" + urllib.parse.quote("عیار")
@@ -170,10 +165,24 @@ jobs:
               "trade_tape_sample_count": len(valid_trades)
           }
 
+          oidc_url = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL", "")
+          oidc_request_token = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "")
+          if not oidc_url or not oidc_request_token:
+              raise SystemExit("GitHub Actions OIDC token request is unavailable")
+          separator = "&" if "?" in oidc_url else "?"
+          token_request = urllib.request.Request(
+              oidc_url + separator + urllib.parse.urlencode({"audience":"api://ayyar-smart-trader-ayar-relay"}),
+              headers={"Authorization":"Bearer " + oidc_request_token,
+                       "Accept":"application/json"})
+          with urllib.request.urlopen(token_request, timeout=15) as response:
+              oidc_token = json.loads(response.read().decode("utf-8")).get("value", "")
+          if not oidc_token:
+              raise SystemExit("GitHub Actions did not issue an OIDC identity token")
+
           relay_url = "https://ayyar-smart-trader-api.ayyar-smart-trader.workers.dev/v1/internal/market/ayar-relay"
           request = urllib.request.Request(
               relay_url, data=json.dumps(payload).encode("utf-8"), method="POST",
-              headers={"Authorization": "Bearer " + token,
+              headers={"Authorization": "Bearer " + oidc_token,
                        "Content-Type": "application/json",
                        "Accept": "application/json",
                        "User-Agent": "AyyarSmartTrader-TSETMC-Relay/1.0"})
