@@ -4744,6 +4744,42 @@ test("Ayar TSETMC discovery and market GETs retry one transient network failure"
   } finally {globalThis.fetch=originalFetch;}
 });
 
+test("Ayar snapshot exposes only validated quote and book as display-only PARTIAL when NAV or tape fails",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?ayar-partial-display-test")).default;
+  const now=Date.now(),local=new Date(now+210*60*1000);
+  const deven=Number(local.getUTCFullYear()+String(local.getUTCMonth()+1).padStart(2,"0")+String(local.getUTCDate()).padStart(2,"0"));
+  const heven=Number(String(local.getUTCHours()).padStart(2,"0")+String(local.getUTCMinutes()).padStart(2,"0")+String(local.getUTCSeconds()).padStart(2,"0"));
+  const code="12345678901234567",originalFetch=globalThis.fetch,calls=new Map();
+  globalThis.fetch=async url=>{
+    const value=String(url),count=(calls.get(value)||0)+1;calls.set(value,count);
+    if(value.includes("Instrument/GetInstrumentSearch"))
+      return new Response(JSON.stringify({instrumentSearch:[{lVal18AFC:"عیار",insCode:code}]}),{status:200});
+    if(value.includes("ClosingPrice/GetClosingPriceInfo"))
+      return new Response(JSON.stringify({closingPriceInfo:{insCode:code,dEven:deven,hEven:heven,pDrCotVal:105000,pClosing:104500,instrumentState:{cEtaval:"A"}}}),{status:200});
+    if(value.includes("BestLimits"))
+      return new Response(JSON.stringify({bestLimits:[{pd:104900,qd:500,po:105100,qo:600}]}),{status:200});
+    if(value.includes("Fund/GetETFByInsCode")||value.includes("Trade/GetTrade"))
+      return new Response("temporarily unavailable",{status:503});
+    throw new Error("Unexpected TSETMC URL "+value);
+  };
+  try {
+    const response=await isolatedWorker.fetch(new Request("https://unit.test/v1/market/ayar/snapshot"));
+    const body=await response.json();
+    assert.equal(response.status,200,JSON.stringify(body));
+    assert.equal(body.status,"PARTIAL",JSON.stringify(body));
+    assert.equal(body.market_data_role,"DISPLAY_ONLY");
+    assert.equal(body.price,105000);
+    assert.equal(body.best_bid.price,104900);
+    assert.equal(body.best_ask.price,105100);
+    assert.equal(body.redemption_nav,null);
+    assert.equal(body.premium_discount_pct,null);
+    assert.equal(body.signal_eligible,false);
+    assert.equal(body.execution_enabled,false);
+    assert.deepEqual(body.failed_endpoints,["Fund","Trade"]);
+    assert.equal([...calls.entries()].filter(([url])=>url.includes("Fund/GetETFByInsCode")).at(0)[1],2);
+  } finally {globalThis.fetch=originalFetch;}
+});
+
 test("Ayar market snapshot blocks stale NAV even when the quote is fresh",async()=>{
   const isolatedWorker=(await import("./worker_core.js?ayar-stale-nav-block-test")).default;
   const now=Date.now(),local=new Date(now+210*60*1000),stale=new Date(now-3600*1000+210*60*1000);
