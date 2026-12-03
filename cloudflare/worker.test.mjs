@@ -4850,7 +4850,7 @@ test("Ayar relay verifies GitHub Actions OIDC identity before storing a display-
     quote_at:new Date(now-30000).toISOString(),nav_at:new Date(now-35000).toISOString(),
     retrieved_at:new Date(now).toISOString(),
     best_bid:{price:124900,volume:5000},best_ask:{price:125100,volume:4500},
-    order_book_levels:5,trade_tape_sample_count:12
+    order_book_levels:5,trade_tape_sample_count:0
   };
   try{
     const url="https://unit.test/v1/internal/market/ayar-relay";
