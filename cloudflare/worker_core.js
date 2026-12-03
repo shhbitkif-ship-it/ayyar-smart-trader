@@ -995,9 +995,27 @@ async function fetchGoldCandlesFromXaus(symbol, interval) {
     const offsetDistribution=[...alignmentOffsets.entries()]
       .map(([offset_ms,count])=>({offset_ms,count}))
       .sort((a,b)=>b.count-a.count).slice(0,12);
+    // XAUS documents this endpoint as a Yahoo Finance proxy, but its public
+    // response contract does not promise Yahoo's chart.meta timezone fields.
+    // Capture only bounded, non-sensitive metadata when the proxy happens to
+    // expose it; never infer or apply a timestamp correction from these hints.
+    const chartMeta=payload?.meta&&typeof payload.meta==="object"?payload.meta:
+      payload?.chart?.result?.[0]?.meta&&typeof payload.chart.result[0].meta==="object"
+        ?payload.chart.result[0].meta:null;
+    const metadataDiagnostics={
+      symbol:typeof chartMeta?.symbol==="string"?chartMeta.symbol.slice(0,32):null,
+      exchange_timezone_name:typeof chartMeta?.exchangeTimezoneName==="string"
+        ?chartMeta.exchangeTimezoneName.slice(0,64):null,
+      timezone:typeof chartMeta?.timezone==="string"?chartMeta.timezone.slice(0,16):null,
+      gmtoffset:Number.isFinite(Number(chartMeta?.gmtoffset))?Number(chartMeta.gmtoffset):null,
+      data_granularity:typeof chartMeta?.dataGranularity==="string"
+        ?chartMeta.dataGranularity.slice(0,16):null,
+      range:typeof chartMeta?.range==="string"?chartMeta.range.slice(0,16):null
+    };
     throw new Error("XAUS candle timestamps are not aligned to the declared interval; data quality check failed ("+
       JSON.stringify({interval_ms:intervalMs,misaligned_point_count:[...alignmentOffsets.values()].reduce((a,b)=>a+b,0),
-        distinct_offset_count:alignmentOffsets.size,offset_distribution:offsetDistribution,samples:alignmentSamples})+")");
+        distinct_offset_count:alignmentOffsets.size,offset_distribution:offsetDistribution,
+        metadata_diagnostics:metadataDiagnostics,samples:alignmentSamples})+")");
   }
   if (rejectedCompletedPoints>0)
     throw new Error("XAUS returned "+rejectedCompletedPoints+" malformed completed OHLC points; data quality check failed");
