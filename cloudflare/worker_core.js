@@ -971,8 +971,13 @@ async function fetchGoldCandlesFromXaus(symbol, interval) {
     const time = rawTime > 1e12 ? rawTime : rawTime * 1000;
     if (!Number.isFinite(time)) { rejectedCompletedPoints++; continue; }
     if (time >= currentBucket) continue;
-    if (time % intervalMs !== 0) {
-      throw new Error("XAUS returned a candle timestamp that is not aligned to its declared interval; data quality check failed");
+    const alignmentOffsetMs = ((time % intervalMs) + intervalMs) % intervalMs;
+    if (alignmentOffsetMs !== 0) {
+      // Keep the rejection fail-closed, but include bounded diagnostics so we
+      // can distinguish a provider timezone/session offset from malformed data.
+      throw new Error("XAUS returned a candle timestamp that is not aligned to its declared interval; data quality check failed (raw_t=" +
+        String(point?.t).slice(0,32) + ", utc=" + new Date(time).toISOString() +
+        ", interval_ms=" + intervalMs + ", offset_ms=" + alignmentOffsetMs + ")");
     }
     const open=Number(point?.o), high=Number(point?.h);
     const low=Number(point?.l), close=Number(point?.c);
