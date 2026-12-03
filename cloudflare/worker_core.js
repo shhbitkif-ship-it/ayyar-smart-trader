@@ -3020,12 +3020,20 @@ export default {
       if(!raw) return json({status:"UNAVAILABLE",reason:"No relayed Ayar snapshot has been received",
         signal_eligible:false,execution_enabled:false},503);
       try {
-        const market=JSON.parse(raw),age=(Date.now()-Date.parse(market.retrieved_at))/1000;
-        if(!Number.isFinite(age)||age<0||age>900)
-          return json({status:"STALE",age_seconds:Number.isFinite(age)?Math.round(age):null,
+        const market=JSON.parse(raw),now=Date.now();
+        const age=(now-Date.parse(market.retrieved_at))/1000;
+        const quoteAge=(now-Date.parse(market.quote_at))/1000;
+        const navAge=(now-Date.parse(market.nav_at))/1000;
+        if(!Number.isFinite(age)||age<0||age>900||
+           !Number.isFinite(quoteAge)||quoteAge< -30||quoteAge>1200||
+           !Number.isFinite(navAge)||navAge< -30||navAge>1200)
+          return json({status:"STALE",relay_age_seconds:Number.isFinite(age)?Math.round(age):null,
+            quote_age_seconds:Number.isFinite(quoteAge)?Math.round(quoteAge):null,
+            nav_age_seconds:Number.isFinite(navAge)?Math.round(navAge):null,
             signal_eligible:false,execution_enabled:false},503);
         return json({...market,status:"PARTIAL",market_data_role:"DISPLAY_ONLY",
-          relay_age_seconds:Math.round(age),signal_eligible:false,execution_enabled:false});
+          relay_age_seconds:Math.round(age),quote_age_seconds:Math.round(quoteAge),
+          nav_age_seconds:Math.round(navAge),signal_eligible:false,execution_enabled:false});
       } catch {
         return json({status:"UNAVAILABLE",reason:"Stored relay snapshot is invalid",
           signal_eligible:false,execution_enabled:false},503);
@@ -3038,11 +3046,16 @@ export default {
         try {
           const raw=await env.SIGNAL_HISTORY.get("market:ayar:github-relay:v1");
           if(raw) {
-            const relayed=JSON.parse(raw);
-            const relayAge=(Date.now()-Date.parse(relayed.retrieved_at))/1000;
-            if(Number.isFinite(relayAge)&&relayAge>=0&&relayAge<=900)
+            const relayed=JSON.parse(raw),now=Date.now();
+            const relayAge=(now-Date.parse(relayed.retrieved_at))/1000;
+            const quoteAge=(now-Date.parse(relayed.quote_at))/1000;
+            const navAge=(now-Date.parse(relayed.nav_at))/1000;
+            if(Number.isFinite(relayAge)&&relayAge>=0&&relayAge<=900&&
+               Number.isFinite(quoteAge)&&quoteAge>=-30&&quoteAge<=1200&&
+               Number.isFinite(navAge)&&navAge>=-30&&navAge<=1200)
               return json({...relayed,status:"PARTIAL",market_data_role:"DISPLAY_ONLY",
-                relay_age_seconds:Math.round(relayAge),signal_eligible:false,execution_enabled:false});
+                relay_age_seconds:Math.round(relayAge),quote_age_seconds:Math.round(quoteAge),
+                nav_age_seconds:Math.round(navAge),signal_eligible:false,execution_enabled:false});
           }
         } catch {}
       }
