@@ -1649,29 +1649,28 @@ function biquoteFixture(candles, interval) {
     bars:candles.map(c=>({openTime:c.timestamp,open:c.open,high:c.high,low:c.low,close:c.close,isOpen:false}))};
 }
 
-test("OHLC endpoint rejects missing XAUS freshness metadata", async () => {
+test("OHLC endpoint accepts the published XAUS chart contract without optional freshness metadata", async () => {
   const intervalMs=3600000,lastClosed=Math.floor(Date.now()/intervalMs)*intervalMs-intervalMs;
   const candles=Array.from({length:80},(_,i)=>{const close=2600+i*.1;return {timestamp:new Date(lastClosed-(79-i)*intervalMs).toISOString(),open:close,high:close+1,low:close-1,close};});
   const payload=xausChartFixture(candles);delete payload.data_state;
   globalThis.fetch=async()=>new Response(JSON.stringify(payload),{status:200});
   try {
     const response=await worker.fetch(new Request("https://unit.test/v1/market/candles?symbol=xau&interval=60m"));
-    const body=await response.json();assert.equal(response.status,502);
-    assert.match(body.error,/XAUS OHLC provider data_state metadata is missing/i);assert.equal(body.execution_enabled,false);
+    const body=await response.json();assert.equal(response.status,200);
+    assert.equal(body.execution_enabled,false);
   } finally {globalThis.fetch=originalFetch;}
 });
 
-test("OHLC endpoint rejects stale XAUS freshness metadata even when candle timestamps look current", async () => {
+test("OHLC endpoint rejects an explicitly stale XAUS chart state", async () => {
   const intervalMs=3600000,lastClosed=Math.floor(Date.now()/intervalMs)*intervalMs-intervalMs;
   const candles=Array.from({length:80},(_,i)=>{const close=2600+i*.1;return {timestamp:new Date(lastClosed-(79-i)*intervalMs).toISOString(),open:close,high:close+1,low:close-1,close};});
   const payload=xausChartFixture(candles);
-  payload.data_state.as_of=new Date(Date.now()-10*60*1000).toISOString();
-  payload.data_state.age_seconds=600;
+  payload.data_state.status="stale";
   globalThis.fetch=async()=>new Response(JSON.stringify(payload),{status:200});
   try {
     const response=await worker.fetch(new Request("https://unit.test/v1/market/candles?symbol=xau&interval=60m"));
     const body=await response.json();assert.equal(response.status,502);
-    assert.match(body.error,/XAUS OHLC provider data_state.age_seconds is stale/i);assert.equal(body.execution_enabled,false);
+    assert.match(body.error,/XAUS OHLC provider data_state status is stale/i);assert.equal(body.execution_enabled,false);
   } finally {globalThis.fetch=originalFetch;}
 });
 
