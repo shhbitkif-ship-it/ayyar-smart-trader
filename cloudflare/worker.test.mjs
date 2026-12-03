@@ -4907,6 +4907,17 @@ test("standard Ayar snapshot endpoint prefers a fresh GitHub relay and stays dis
     assert.equal(body.market_data_role,"DISPLAY_ONLY");
     assert.equal(body.signal_eligible,false);
     assert.equal(body.execution_enabled,false);
+    const stale={...JSON.parse(store.get("market:ayar:github-relay:v1")),
+      quote_at:new Date(now-1300000).toISOString(),
+      nav_at:new Date(now-1300000).toISOString(),
+      retrieved_at:new Date(now-10000).toISOString()};
+    store.set("market:ayar:github-relay:v1",JSON.stringify(stale));
+    const staleRelay=await isolatedWorker.fetch(new Request("https://unit.test/v1/market/ayar/relayed-snapshot"),env);
+    assert.equal(staleRelay.status,503);
+    const staleBody=await staleRelay.json();
+    assert.equal(staleBody.status,"STALE");
+    assert.ok(staleBody.quote_age_seconds>1200);
+    assert.equal(staleBody.signal_eligible,false);
   }finally{globalThis.fetch=originalFetch;}
 });
 
