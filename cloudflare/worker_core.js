@@ -2166,8 +2166,10 @@ function refreshCachedSnapshotFreshness(snapshot,now=Date.now()) {
 
 async function discoverAyarInstrument() {
   const endpoint="https://cdn.tsetmc.com/api/Instrument/GetInstrumentSearch/"+encodeURIComponent("عیار");
+  const started=Date.now();
+  let attempts=0;
   try {
-    let response=null,lastError=null,attempts=0;
+    let response=null,lastError=null;
     for(let attempt=1;attempt<=2;attempt++) {
       attempts=attempt;
       try {
@@ -2224,8 +2226,12 @@ async function discoverAyarInstrument() {
       next_step:"Instrument identity only; live price, NAV, timestamp alignment and liquidity remain unverified.",
       execution_enabled:false};
   } catch(error) {
+    const reason=String(error?.message||"TSETMC instrument discovery failed").slice(0,240);
+    const timeout=error?.name==="AbortError"||error?.name==="TimeoutError"||
+      /abort|timeout|timed out/i.test(reason);
     return {status:"UNAVAILABLE",symbol:"AYAR",source:"TSETMC",
-      reason:String(error?.message||"TSETMC instrument discovery failed").slice(0,240),
+      reason,failure_class:timeout?"UPSTREAM_TIMEOUT_OR_NETWORK_ROUTE_BLOCKED":"UPSTREAM_REQUEST_FAILED",
+      endpoint_host:"cdn.tsetmc.com",attempts,elapsed_ms:Date.now()-started,
       retrieved_at:new Date().toISOString(),execution_enabled:false,
       note:"No instrument code or market price is guessed when TSETMC discovery is unavailable."};
   }
