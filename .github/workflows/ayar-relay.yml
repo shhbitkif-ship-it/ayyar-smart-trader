@@ -85,6 +85,28 @@ jobs:
               return number
 
           started = time.monotonic()
+          # An intentionally invalid payload proves that Worker OIDC verification
+          # accepted this workflow identity; 422 is expected and stores nothing.
+          auth_probe = urllib.request.Request(
+              "https://ayyar-smart-trader-api.ayyar-smart-trader.workers.dev/v1/internal/market/ayar-relay",
+              data=b"{}", method="POST",
+              headers={"Authorization":"Bearer " + oidc_token,
+                       "Content-Type":"application/json",
+                       "Accept":"application/json"})
+          try:
+              with urllib.request.urlopen(auth_probe, timeout=15) as response:
+                  probe_status = response.status
+                  probe_body = json.loads(response.read().decode("utf-8"))
+          except urllib.error.HTTPError as error:
+              probe_status = error.code
+              probe_body = json.loads(error.read().decode("utf-8"))
+          if probe_status != 422 or probe_body.get("status") != "REJECTED":
+              raise SystemExit("Cloudflare Worker rejected the GitHub OIDC identity")
+          print("AYAR_RELAY_OIDC_AUTH_OK", json.dumps({
+              "repository":"shhbitkif-ship-it/ayyar-smart-trader",
+              "workflow":"ayar-relay.yml","auth_probe_http_status":probe_status
+          }, ensure_ascii=False))
+
           search_url = BASE + "Instrument/GetInstrumentSearch/" + urllib.parse.quote("عیار")
           search = get_json(search_url, timeout=30)
           rows = search if isinstance(search, list) else (
