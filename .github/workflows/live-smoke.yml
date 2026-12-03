@@ -28,15 +28,28 @@ jobs:
 
           def request(path, method="GET", body=None):
               data = None if body is None else json.dumps(body).encode()
-              req = urllib.request.Request(
-                  base + path, data=data, method=method,
-                  headers={"User-Agent":"AyyarSmartTrader-Diagnostics/1.1",
-                           "Accept":"application/json","Content-Type":"application/json"})
-              try:
-                  with urllib.request.urlopen(req, timeout=25) as response:
-                      return response.status, json.loads(response.read().decode("utf-8"))
-              except urllib.error.HTTPError as error:
-                  return error.code, json.loads(error.read().decode("utf-8"))
+              attempts = 3 if method == "GET" else 1
+              for attempt in range(attempts):
+                  req = urllib.request.Request(
+                      base + path, data=data, method=method,
+                      headers={"User-Agent":"AyyarSmartTrader-Diagnostics/1.2",
+                               "Accept":"application/json","Content-Type":"application/json"})
+                  try:
+                      with urllib.request.urlopen(req, timeout=45) as response:
+                          return response.status, json.loads(response.read().decode("utf-8"))
+                  except urllib.error.HTTPError as error:
+                      try:
+                          payload = json.loads(error.read().decode("utf-8"))
+                      except Exception:
+                          payload = {"error":"non_json_http_error"}
+                      return error.code, payload
+                  except (TimeoutError, ConnectionError, urllib.error.URLError) as error:
+                      if attempt + 1 >= attempts:
+                          raise
+                      print("TRANSIENT_REQUEST_RETRY", json.dumps({
+                          "path":path,"method":method,"attempt":attempt+1,
+                          "error_type":type(error).__name__}, ensure_ascii=False))
+              raise RuntimeError("Request retry loop ended unexpectedly")
 
           status, health = request("/health")
           print("WORKER_HEALTH", status, json.dumps(health, ensure_ascii=False))
