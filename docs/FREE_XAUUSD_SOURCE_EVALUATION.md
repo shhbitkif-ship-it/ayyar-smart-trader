@@ -75,3 +75,18 @@ Official documentation reviewed:
 Added `.github/workflows/algospecial-historical-diagnostics.yml`. It can be run manually or weekly and requests a fixed historical XAUUSD M15 sample from 2026-10-01 through 2026-10-03. It records only response/schema and data-quality metadata (row count, malformed rows, OHLC violations, duplicate timestamps, and raw timestamp range); it does not print price values.
 
 The probe deliberately preserves the provider's naive broker-server timestamps without converting them to UTC. The fixed broker timezone and daylight-saving convention have not been independently established. The workflow labels the feed `HISTORICAL_ONLY_NOT_LIVE`, `signal_eligible=false`, and `execution_enabled=false`. A successful historical-quality probe is not evidence of live freshness, provider independence, or permission to redistribute the data.
+
+
+## Automated provider availability recheck (2026-12-03, 18:18 UTC)
+
+The scheduled live-source gate now also requests AlgoSpecial M15, H1 and D1 bars over a rolling 30-calendar-day window and checks its provider quality endpoint. This is a read-only probe; its timestamps remain broker-server time and are never converted or used by the signal engine.
+
+Observed result:
+
+- All three OHLC requests returned HTTP 200 but **zero rows** for the requested 2026-11-03 through 2026-12-03 window.
+- The provider quality catalog still reported its latest available bar as **2026-10-30** for M15 and H1, and 2026-10-30 for D1. Thus the catalog's latest sample was about 34 days behind this recheck, and no recent/live bars were available.
+- Provider quality metadata reported M15 grade A (97/100), H1 grade A (98.6/100), and D1 grade B (88.3/100). These are provider-reported historical scores, not an independent audit. The report also listed 2,942 M15 gaps, 66 H1 gaps, and 467 weekend D1 bars, alongside zero/missing spread warnings.
+- The earlier fixed historical sample (2026-10-01 to 2026-10-03) returned 176 valid M15 rows, zero malformed rows, zero OHLC-bound violations, zero duplicate timestamps, 174 normal 15-minute deltas and one 75-minute gap. Its last returned timestamp was 2026-10-02 20:45:00, before the requested end date.
+- BIQUOTE's latest completed bars were timestamped in UTC and passed its initial per-provider checks, but this alone does not establish independent upstream lineage. XAUS still failed the stricter timestamp-alignment/freshness checks: its daily chart advertised `data_state.age_seconds=0` while the source timestamp was about 47,876 seconds old at probe time.
+
+**Decision:** AlgoSpecial remains historical-only and is not a candidate for live consensus at this time. The rolling-window zero-row result and quality catalog's October 30 cutoff make it unsuitable for current live validation; its historical sample may still be useful for offline research once its broker-server timezone is independently established. Do not repair the XAUS offsets by applying guessed timezone shifts. The existing live gate correctly remains `NO_TRADE`, with `signal_eligible=false` and `execution_enabled=false`.
