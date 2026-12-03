@@ -2290,13 +2290,56 @@ async function fetchAyarMarketSnapshot(insCode,now=Date.now()) {
     ]);
     const endpoint_diagnostics=results.map(({data,...diagnostic})=>diagnostic);
     const failed=results.filter(result=>!result.ok);
-    if(failed.length) return {
-      status:"UNAVAILABLE",symbol:"AYAR",source:"TSETMC",
-      reason:"One or more TSETMC market endpoints failed",
-      failed_endpoints:failed.map(item=>item.endpoint),
-      endpoint_diagnostics,execution_enabled:false,
-      retrieved_at:new Date(now).toISOString()
-    };
+    if(failed.length) {
+      // A fresh quote plus a valid order book may be displayed as PARTIAL,
+      // but missing NAV/trade-tape data must never be treated as a full snapshot.
+      const quoteResult=results[0],bookResult=results[1];
+      if(quoteResult.ok&&bookResult.ok) {
+        const quote=quoteResult.data?.closingPriceInfo;
+        const book=bookResult.data?.bestLimits;
+        const last=Number(quote?.pDrCotVal),close=Number(quote?.pClosing);
+        const quoteAt=tsetmcLocalTimestamp(quote?.dEven,quote?.hEven);
+        const quoteAge=quoteAt===null?null:(now-quoteAt)/1000;
+        const active=String(quote?.instrumentState?.cEtaval??"").trim()==="A"||
+          String(quote?.instrumentState?.cEtavalTitle??"").trim()==="مجاز";
+        const levels=Array.isArray(book)?book.map(level=>({
+          bid_price:Number(level?.pd),bid_volume:Number(level?.qd),
+          ask_price:Number(level?.po),ask_volume:Number(level?.qo)
+        })).filter(level=>[level.bid_price,level.bid_volume,level.ask_price,level.ask_volume]
+          .every(v=>Number.isFinite(v)&&v>=0)):[];
+        const top=levels[0];
+        const quoteValid=quote&&String(quote.insCode)===String(insCode)&&
+          [last,close].every(v=>Number.isFinite(v)&&v>0&&v<=1e15)&&
+          quoteAge!==null&&quoteAge>=-30&&quoteAge<=1200&&active;
+        const bookValid=top&&top.bid_price>0&&top.ask_price>0&&
+          top.bid_volume>0&&top.ask_volume>0&&top.ask_price>=top.bid_price;
+        if(quoteValid&&bookValid) {
+          const spreadBps=((top.ask_price-top.bid_price)/((top.ask_price+top.bid_price)/2))*10000;
+          return {
+            status:"PARTIAL",symbol:"AYAR",source:"TSETMC",ins_code:String(insCode),
+            market_data_role:"DISPLAY_ONLY",currency_unit:"RIAL",
+            price:last,closing_price:close,quote_at:new Date(quoteAt).toISOString(),
+            quote_age_seconds:Math.round(quoteAge),
+            best_bid:{price:top.bid_price,volume:top.bid_volume},
+            best_ask:{price:top.ask_price,volume:top.ask_volume},
+            order_book_levels:levels.length,
+            order_book_spread_bps:Number(spreadBps.toFixed(2)),
+            redemption_nav:null,subscription_nav:null,premium_discount_pct:null,
+            trade_tape_sample_count:null,failed_endpoints:failed.map(item=>item.endpoint),
+            endpoint_diagnostics,signal_eligible:false,execution_enabled:false,
+            retrieved_at:new Date(now).toISOString(),
+            note:"Display-only partial quote. NAV/trade-tape unavailable; no signal or trade readiness."
+          };
+        }
+      }
+      return {
+        status:"UNAVAILABLE",symbol:"AYAR",source:"TSETMC",
+        reason:"Required quote/order-book data failed validation or one or more endpoints failed",
+        failed_endpoints:failed.map(item=>item.endpoint),
+        endpoint_diagnostics,signal_eligible:false,execution_enabled:false,
+        retrieved_at:new Date(now).toISOString()
+      };
+    }
     const [quoteResult,bookResult,navResult,tradeResult]=results;
     const quotePayload=quoteResult.data,bookPayload=bookResult.data,
       navPayload=navResult.data,tradePayload=tradeResult.data;
