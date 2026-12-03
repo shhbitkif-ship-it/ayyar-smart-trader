@@ -2910,6 +2910,76 @@ export default {
           execution_enabled:false},400);
       }
     }
+    if(url.pathname==="/v1/internal/market/ayar-relay"&&request.method==="POST") {
+      if(!bearerTokenMatches(request,env?.BACKEND_CANDLES_TOKEN))
+        return json({status:"UNAUTHORIZED",error:"Valid backend bearer token required",
+          signal_eligible:false,execution_enabled:false},401);
+      if(!env?.SIGNAL_HISTORY?.put)
+        return json({status:"UNAVAILABLE",error:"Relay storage is not configured",
+          signal_eligible:false,execution_enabled:false},503);
+      const length=Number(request.headers.get("content-length")||0);
+      if(length>16000) return json({status:"REJECTED",error:"Relay payload too large"},413);
+      let payload;
+      try { payload=await request.json(); }
+      catch { return json({status:"REJECTED",error:"Invalid JSON payload"},400); }
+      const finitePositive=value=>Number.isFinite(Number(value))&&Number(value)>0&&Number(value)<=1e15;
+      const quoteAt=Date.parse(payload?.quote_at||"");
+      const navAt=Date.parse(payload?.nav_at||"");
+      const retrievedAt=Date.parse(payload?.retrieved_at||"");
+      const age=Number.isFinite(quoteAt)?(Date.now()-quoteAt)/1000:null;
+      const navAge=Number.isFinite(navAt)?(Date.now()-navAt)/1000:null;
+      const bid=payload?.best_bid,ask=payload?.best_ask;
+      const valid=payload?.source==="TSETMC"&&payload?.symbol==="AYAR"&&
+        /^\\d{8,20}$/.test(String(payload?.ins_code||""))&&
+        finitePositive(payload?.price)&&finitePositive(payload?.closing_price)&&
+        finitePositive(payload?.redemption_nav)&&finitePositive(payload?.subscription_nav)&&
+        Number.isFinite(age)&&age>=-30&&age<=1200&&
+        Number.isFinite(navAge)&&navAge>=-30&&navAge<=1200&&
+        Math.abs(quoteAt-navAt)<=300000&&
+        Number.isFinite(retrievedAt)&&Math.abs(Date.now()-retrievedAt)<=120000&&
+        bid&&ask&&finitePositive(bid.price)&&finitePositive(bid.volume)&&
+        finitePositive(ask.price)&&finitePositive(ask.volume)&&
+        Number(ask.price)>=Number(bid.price)&&
+        Number.isInteger(payload?.trade_tape_sample_count)&&payload.trade_tape_sample_count>0&&
+        Number.isInteger(payload?.order_book_levels)&&payload.order_book_levels>0;
+      if(!valid) return json({status:"REJECTED",error:"Relay payload failed identity, freshness, price, NAV, or liquidity validation",
+        signal_eligible:false,execution_enabled:false},422);
+      const stored={status:"LIVE",symbol:"AYAR",source:"TSETMC_GITHUB_ACTIONS_RELAY",
+        ins_code:String(payload.ins_code),currency_unit:"RIAL",
+        price:Number(payload.price),closing_price:Number(payload.closing_price),
+        redemption_nav:Number(payload.redemption_nav),subscription_nav:Number(payload.subscription_nav),
+        premium_discount_pct:Number(((Number(payload.price)/Number(payload.redemption_nav)-1)*100).toFixed(4)),
+        quote_at:new Date(quoteAt).toISOString(),nav_at:new Date(navAt).toISOString(),
+        quote_age_seconds:Math.round(age),nav_age_seconds:Math.round(navAge),
+        best_bid:{price:Number(bid.price),volume:Number(bid.volume)},
+        best_ask:{price:Number(ask.price),volume:Number(ask.volume)},
+        order_book_levels:payload.order_book_levels,
+        trade_tape_sample_count:payload.trade_tape_sample_count,
+        retrieved_at:new Date().toISOString(),market_data_role:"DISPLAY_ONLY",
+        signal_eligible:false,execution_enabled:false,
+        note:"Relayed read-only TSETMC snapshot. Display-only; never eligible for signals or order execution."};
+      await env.SIGNAL_HISTORY.put("market:ayar:github-relay:v1",JSON.stringify(stored),{expirationTtl:900});
+      return json({status:"ACCEPTED",market_data_role:"DISPLAY_ONLY",
+        quote_age_seconds:stored.quote_age_seconds,signal_eligible:false,execution_enabled:false});
+    }
+    if(url.pathname==="/v1/market/ayar/relayed-snapshot"&&request.method==="GET") {
+      if(!env?.SIGNAL_HISTORY?.get)
+        return json({status:"UNAVAILABLE",signal_eligible:false,execution_enabled:false},503);
+      const raw=await env.SIGNAL_HISTORY.get("market:ayar:github-relay:v1");
+      if(!raw) return json({status:"UNAVAILABLE",reason:"No relayed Ayar snapshot has been received",
+        signal_eligible:false,execution_enabled:false},503);
+      try {
+        const market=JSON.parse(raw),age=(Date.now()-Date.parse(market.retrieved_at))/1000;
+        if(!Number.isFinite(age)||age<0||age>900)
+          return json({status:"STALE",age_seconds:Number.isFinite(age)?Math.round(age):null,
+            signal_eligible:false,execution_enabled:false},503);
+        return json({...market,status:"PARTIAL",market_data_role:"DISPLAY_ONLY",
+          relay_age_seconds:Math.round(age),signal_eligible:false,execution_enabled:false});
+      } catch {
+        return json({status:"UNAVAILABLE",reason:"Stored relay snapshot is invalid",
+          signal_eligible:false,execution_enabled:false},503);
+      }
+    }
     if(url.pathname==="/v1/market/ayar/discovery"&&request.method==="GET")
       return json(await discoverAyarInstrument());
     if(url.pathname==="/v1/market/ayar/snapshot"&&request.method==="GET") {
