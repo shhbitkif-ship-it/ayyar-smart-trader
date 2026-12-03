@@ -3844,6 +3844,29 @@ test("Ayar snapshot reports which TSETMC endpoint failed without exposing quote 
   } finally { globalThis.fetch=originalFetch; }
 });
 
+test("Ayar discovery reports bounded timeout and network-route diagnostics without guessing an instrument code",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?ayar-discovery-timeout-diagnostics-test")).default;
+  const originalFetch=globalThis.fetch;
+  let calls=0;
+  globalThis.fetch=async()=>{
+    calls++;
+    throw new Error("The operation was aborted due to timeout");
+  };
+  try {
+    const response=await isolatedWorker.fetch(new Request("https://unit.test/v1/market/ayar/discovery"));
+    const body=await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.status,"UNAVAILABLE");
+    assert.equal(body.failure_class,"UPSTREAM_TIMEOUT_OR_NETWORK_ROUTE_BLOCKED");
+    assert.equal(body.endpoint_host,"cdn.tsetmc.com");
+    assert.equal(body.attempts,2);
+    assert.equal(calls,2);
+    assert.ok(body.elapsed_ms>=0);
+    assert.equal(body.ins_code,undefined);
+    assert.equal(body.execution_enabled,false);
+  } finally {globalThis.fetch=originalFetch;}
+});
+
 test("Ayar discovery normalizes Arabic Yeh and Kaf variants before exact ticker matching",async()=>{
   const isolatedWorker=(await import("./worker_core.js?ayar-discovery-arabic-normalization-test")).default;
   const originalFetch=globalThis.fetch;
