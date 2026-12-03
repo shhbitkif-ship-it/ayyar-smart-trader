@@ -2249,6 +2249,8 @@ function tsetmcLocalTimestamp(deven,hEven) {
 async function fetchAyarMarketSnapshot(insCode,now=Date.now()) {
   const base="https://cdn.tsetmc.com/api/";
   const headers={accept:"application/json","user-agent":"Mozilla/5.0 AyyarSmartTrader/1.0"};
+  // Read-only TSETMC GETs get one bounded retry for transient network failures;
+  // 4xx responses and schema/identity validation failures are never retried.
   const request=async path=>{
     const endpoint=path.split("/")[0],started=Date.now();
     let lastError=null,lastStatus=null;
