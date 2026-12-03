@@ -2039,6 +2039,57 @@ function bearerTokenMatches(request, expected) {
   return difference===0;
 }
 
+let githubActionsJwksCache=null;
+let githubActionsJwksFetchedAt=0;
+
+async function verifyAyarRelayGithubOidc(request) {
+  try {
+    const authorization=request.headers.get("authorization")||"";
+    if(!authorization.startsWith("Bearer ")||authorization.length>8200) return false;
+    const token=authorization.slice(7).trim();
+    const parts=token.split(".");
+    if(parts.length!==3) return false;
+    const decodePart=value=>{
+      const normalized=value.replace(/-/g,"+").replace(/_/g,"/");
+      const padded=normalized+"=".repeat((4-normalized.length%4)%4);
+      return Uint8Array.from(atob(padded),char=>char.charCodeAt(0));
+    };
+    const header=JSON.parse(new TextDecoder().decode(decodePart(parts[0])));
+    const claims=JSON.parse(new TextDecoder().decode(decodePart(parts[1])));
+    if(header.alg!=="RS256"||typeof header.kid!=="string"||
+       claims.iss!=="https://token.actions.githubusercontent.com") return false;
+    const audience=claims.aud;
+    if(!(audience==="api://ayyar-smart-trader-ayar-relay"||
+         Array.isArray(audience)&&audience.includes("api://ayyar-smart-trader-ayar-relay"))) return false;
+    const now=Math.floor(Date.now()/1000);
+    if(!Number.isFinite(claims.exp)||claims.exp<=now||
+       !Number.isFinite(claims.iat)||claims.iat>now+30||now-claims.iat>600||
+       claims.nbf!==undefined&&(!Number.isFinite(claims.nbf)||claims.nbf>now+30)) return false;
+    if(claims.repository!=="shhbitkif-ship-it/ayyar-smart-trader"||
+       claims.ref!=="refs/heads/main"||
+       claims.workflow_ref!=="shhbitkif-ship-it/ayyar-smart-trader/.github/workflows/ayar-relay.yml@refs/heads/main"||
+       !["schedule","workflow_dispatch"].includes(claims.event_name)) return false;
+    if(claims.job_workflow_ref&&claims.job_workflow_ref!==
+       "shhbitkif-ship-it/ayyar-smart-trader/.github/workflows/ayar-relay.yml@refs/heads/main") return false;
+    if(!githubActionsJwksCache||Date.now()-githubActionsJwksFetchedAt>3600000) {
+      const response=await fetch("https://token.actions.githubusercontent.com/.well-known/jwks",{
+        headers:{accept:"application/json"},signal:AbortSignal.timeout(5000)
+      });
+      if(!response.ok) return false;
+      const jwks=await response.json();
+      if(!Array.isArray(jwks?.keys)) return false;
+      githubActionsJwksCache=jwks.keys;
+      githubActionsJwksFetchedAt=Date.now();
+    }
+    const jwk=githubActionsJwksCache.find(key=>key.kid===header.kid&&key.kty==="RSA");
+    if(!jwk) return false;
+    const publicKey=await crypto.subtle.importKey("jwk",jwk,
+      {name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
+    return await crypto.subtle.verify("RSASSA-PKCS1-v1_5",publicKey,
+      decodePart(parts[2]),new TextEncoder().encode(parts[0]+"."+parts[1]));
+  } catch { return false; }
+}
+
 function json(data, status=200) {
   return new Response(JSON.stringify(data), {status,headers:{
     "content-type":"application/json; charset=utf-8","cache-control":"no-store",
