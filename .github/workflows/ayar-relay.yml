@@ -130,8 +130,7 @@ jobs:
               probe_body = json.loads(error.read().decode("utf-8"))
           if probe_status != 422 or probe_body.get("status") != "REJECTED":
               print("AYAR_RELAY_OIDC_AUTH_FAILED", json.dumps({
-                  "http_status":probe_status,"response_status":probe_body.get("status"),
-                  "error":probe_body.get("error")
+                  "http_status":probe_status,"response":probe_body
               }, ensure_ascii=False))
               raise SystemExit("Cloudflare Worker rejected the GitHub OIDC identity")
           print("AYAR_RELAY_OIDC_AUTH_OK", json.dumps({
