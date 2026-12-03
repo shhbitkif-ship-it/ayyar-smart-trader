@@ -2930,7 +2930,7 @@ export default {
       const navAge=Number.isFinite(navAt)?(Date.now()-navAt)/1000:null;
       const bid=payload?.best_bid,ask=payload?.best_ask;
       const valid=payload?.source==="TSETMC"&&payload?.symbol==="AYAR"&&
-        /^\\d{8,20}$/.test(String(payload?.ins_code||""))&&
+        /^\d{8,20}$/.test(String(payload?.ins_code||""))&&
         finitePositive(payload?.price)&&finitePositive(payload?.closing_price)&&
         finitePositive(payload?.redemption_nav)&&finitePositive(payload?.subscription_nav)&&
         Number.isFinite(age)&&age>=-30&&age<=1200&&
