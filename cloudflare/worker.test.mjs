@@ -3795,7 +3795,7 @@ test("Ayar discovery normalizes Arabic Yeh and Kaf variants before exact ticker 
   const isolatedWorker=(await import("./worker_core.js?ayar-discovery-arabic-normalization-test")).default;
   const originalFetch=globalThis.fetch;
   globalThis.fetch=async url=>{
-    assert.match(String(url),/Instrument\\/GetInstrumentSearch/);
+    assert.ok(String(url).includes("Instrument/GetInstrumentSearch"));
     return new Response(JSON.stringify({instrumentSearch:[{lVal18AFC:"عيار",lVal30:"صندوق سرمایه‌گذاری طلا",insCode:"12345678901234567"}]}),{status:200,headers:{"content-type":"application/json"}});
   };
   try {
