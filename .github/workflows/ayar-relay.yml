@@ -116,7 +116,7 @@ jobs:
           nav_ins_code = str(nav.get("insCode") or "")
           identity_ins_code = str(identity.get("insCode") or "")
           identity_symbol = normalize(identity.get("lVal18AFC") or identity.get("lVal18"))
-          identity_valid = identity_ins_code == ins_code and identity_symbol == "عیار"
+          identity_valid = identity_ins_code in {ins_code, "0"} and identity_symbol == "عیار"
           # Some TSETMC ClosingPriceInfo responses use insCode="0" as a sentinel.
           # Accept that sentinel only when the separate identity endpoint and NAV
           # both independently confirm the exact discovered instrument.
