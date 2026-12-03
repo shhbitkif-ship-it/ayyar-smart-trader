@@ -71,7 +71,13 @@ jobs:
           if ayar.get("status") == "PARTIAL":
               assert ayar.get("market_data_role") == "DISPLAY_ONLY", ayar
               assert ayar.get("signal_eligible") is False and ayar.get("execution_enabled") is False, ayar
-              assert ayar.get("price", 0) > 0 and ayar.get("best_bid", {}).get("price", 0) > 0, ayar
+              assert ayar.get("price", 0) > 0, ayar
+              if ayar.get("best_bid") is not None:
+                  assert ayar["best_bid"].get("price", 0) > 0, ayar
+              if ayar.get("best_ask") is not None:
+                  assert ayar["best_ask"].get("price", 0) > 0, ayar
+              if ayar.get("order_book_status") == "UNAVAILABLE":
+                  assert ayar.get("best_bid") is None and ayar.get("best_ask") is None, ayar
               assert ayar.get("redemption_nav") is None and ayar.get("premium_discount_pct") is None, ayar
           if ayar.get("status") == "LIVE":
               assert ayar.get("source") == "TSETMC" and ayar.get("symbol") == "AYAR", ayar
