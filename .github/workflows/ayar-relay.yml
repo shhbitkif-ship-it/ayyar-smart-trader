@@ -1,6 +1,10 @@
 name: Ayar TSETMC relay
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/ayar-relay.yml"
   workflow_dispatch:
   schedule:
     - cron: "*/5 * * * *"
