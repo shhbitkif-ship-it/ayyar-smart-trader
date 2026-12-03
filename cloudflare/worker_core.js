@@ -966,6 +966,8 @@ async function fetchGoldCandlesFromXaus(symbol, interval) {
   const currentBucket = Math.floor(Date.now() / intervalMs) * intervalMs;
   const candles = [];
   let rejectedCompletedPoints=0;
+  const alignmentOffsets=new Map();
+  const alignmentSamples=[];
   for (const point of payload.points) {
     const rawTime = Number(point?.t);
     const time = rawTime > 1e12 ? rawTime : rawTime * 1000;
@@ -973,11 +975,12 @@ async function fetchGoldCandlesFromXaus(symbol, interval) {
     if (time >= currentBucket) continue;
     const alignmentOffsetMs = ((time % intervalMs) + intervalMs) % intervalMs;
     if (alignmentOffsetMs !== 0) {
-      // Keep the rejection fail-closed, but include bounded diagnostics so we
-      // can distinguish a provider timezone/session offset from malformed data.
-      throw new Error("XAUS returned a candle timestamp that is not aligned to its declared interval; data quality check failed (raw_t=" +
-        String(point?.t).slice(0,32) + ", utc=" + new Date(time).toISOString() +
-        ", interval_ms=" + intervalMs + ", offset_ms=" + alignmentOffsetMs + ")");
+      alignmentOffsets.set(alignmentOffsetMs,(alignmentOffsets.get(alignmentOffsetMs)||0)+1);
+      if(alignmentSamples.length<8) alignmentSamples.push({
+        raw_t:String(point?.t).slice(0,32),utc:new Date(time).toISOString(),
+        offset_ms:alignmentOffsetMs
+      });
+      continue;
     }
     const open=Number(point?.o), high=Number(point?.h);
     const low=Number(point?.l), close=Number(point?.c);
@@ -987,6 +990,14 @@ async function fetchGoldCandlesFromXaus(symbol, interval) {
       continue;
     }
     candles.push({timestamp:new Date(time).toISOString(),open,high,low,close});
+  }
+  if(alignmentOffsets.size>0) {
+    const offsetDistribution=[...alignmentOffsets.entries()]
+      .map(([offset_ms,count])=>({offset_ms,count}))
+      .sort((a,b)=>b.count-a.count).slice(0,12);
+    throw new Error("XAUS candle timestamps are not aligned to the declared interval; data quality check failed ("+
+      JSON.stringify({interval_ms:intervalMs,misaligned_point_count:[...alignmentOffsets.values()].reduce((a,b)=>a+b,0),
+        distinct_offset_count:alignmentOffsets.size,offset_distribution:offsetDistribution,samples:alignmentSamples})+")");
   }
   if (rejectedCompletedPoints>0)
     throw new Error("XAUS returned "+rejectedCompletedPoints+" malformed completed OHLC points; data quality check failed");
