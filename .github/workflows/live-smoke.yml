@@ -57,9 +57,10 @@ jobs:
           if ayar.get("status") == "LIVE":
               assert ayar.get("source") == "TSETMC" and ayar.get("symbol") == "AYAR", ayar
               assert ayar.get("currency_unit") == "RIAL", ayar
-              for key in ("price", "closing_price", "redemption_nav", "subscription_nav",
-                          "quote_age_seconds", "nav_age_seconds", "order_book_spread_bps"):
+              for key in ("price", "closing_price", "redemption_nav", "subscription_nav"):
                   assert isinstance(ayar.get(key), (int, float)) and ayar[key] > 0, (key, ayar)
+              for key in ("quote_age_seconds", "nav_age_seconds", "order_book_spread_bps"):
+                  assert isinstance(ayar.get(key), (int, float)) and ayar[key] >= 0, (key, ayar)
               assert ayar.get("quote_at") and ayar.get("nav_at"), ayar
               assert ayar.get("best_bid", {}).get("price", 0) > 0, ayar
               assert ayar.get("best_ask", {}).get("price", 0) > 0, ayar
