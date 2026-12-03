@@ -3808,6 +3808,27 @@ test("Ayar discovery normalizes Arabic Yeh and Kaf variants before exact ticker 
   } finally { globalThis.fetch=originalFetch; }
 });
 
+test("Ayar discovery exposes bounded public search diagnostics when exact ticker is absent",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?ayar-discovery-empty-diagnostics-test")).default;
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async()=>new Response(JSON.stringify({instrumentSearch:[
+    {lVal18AFC:"طلا",lVal30:"صندوق طلای نمونه",insCode:"12345678901234568"},
+    {lVal18AFC:"عیار-۲",lVal30:"صندوق نمونه دیگر",insCode:"12345678901234569"}
+  ]}),{status:200,headers:{"content-type":"application/json"}});
+  try {
+    const response=await isolatedWorker.fetch(new Request("https://unit.test/v1/market/ayar/discovery"));
+    const body=await response.json();
+    assert.equal(body.status,"UNAVAILABLE");
+    assert.equal(body.reason,"EXACT_SYMBOL_NOT_FOUND");
+    assert.equal(body.candidate_count,0);
+    assert.equal(body.result_count,2);
+    assert.equal(body.sample_rows.length,2);
+    assert.equal(body.sample_rows[0].ticker,"طلا");
+    assert.equal(body.execution_enabled,false);
+    assert.equal(body.ins_code,undefined);
+  } finally { globalThis.fetch=originalFetch; }
+});
+
 test("Ayar discovery only accepts one exact TSETMC ticker match and never guesses a code",async()=>{
   const isolatedWorker=(await import("./worker_core.js?ayar-discovery-exact-match-test")).default;
   const originalFetch=globalThis.fetch;
