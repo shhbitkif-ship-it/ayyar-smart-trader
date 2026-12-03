@@ -48,3 +48,18 @@ XAUS's published `/api/v1/chart` contract describes OHLCV points but does not pu
 The latest production smoke run passed its safety assertions, but source consensus remains unconfirmed because XAUS is rejected and BIQUOTE alone is not sufficient. `signal_eligible` and `execution_enabled` remain false.
 
 The XAUS OpenAPI describes `/api/v1/chart` as a **Yahoo Finance proxy**. Its documented response exposes OHLCV points but not Yahoo chart metadata such as `exchangeTimezoneName`, `gmtoffset`, or `dataGranularity`. Those upstream fields would be needed to distinguish a legitimate exchange-local candle boundary from malformed or shifted timestamps. Until XAUS exposes or documents that metadata, the worker cannot safely derive the correct phase from the public response alone.
+
+
+## TSETMC Ayar discovery connectivity investigation (2026-12-03)
+
+The post-deployment production smoke test completed successfully at the HTTP/safety-check level, but the Ayar-specific TSETMC discovery request remained unavailable:
+
+- GET /api/Instrument/GetInstrumentSearch/عیار timed out on both bounded attempts (10 seconds each).
+- Because exact instrument identity was not returned, the worker correctly did not guess an insCode; quote, order book, NAV, and trade-tape requests were not attempted.
+- The smoke run showed the generic XAUUSD spot quote as fresh, but this does not establish an Ayar ETF quote.
+- Public community-maintained TSETMC API notes report that the CDN API may be geo-restricted outside Iran and that an Iran-based egress/proxy may be required. This is not an official TSETMC guarantee and does not prove that this particular timeout is geo-blocking; upstream outage, routing, or CDN behavior remain possible.
+- A bounded diagnostic field now distinguishes UPSTREAM_TIMEOUT_OR_NETWORK_ROUTE_BLOCKED from other request failures and records the endpoint host, attempt count, and elapsed time. It does not expose credentials or invent an instrument code.
+
+**Next infrastructure decision:** if repeat diagnostics continue to time out, route TSETMC requests through a controlled Iran-based egress relay (or obtain an approved TSETMC data feed). Do not use a public/open proxy, embed relay credentials in the Android app, or treat a third-party quote page as TSETMC confirmation. Keep all Ayar signal and execution gates closed until instrument identity, quote freshness, order book, NAV, and trade-tape validations pass.
+
+The separate XAUS/BIQUOTE consensus issue also remains open; a working Ayar quote would not resolve XAUUSD candle-source consensus.
