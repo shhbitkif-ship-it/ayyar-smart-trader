@@ -3796,6 +3796,9 @@ test("Ayar snapshot reports which TSETMC endpoint failed without exposing quote 
   const originalFetch=globalThis.fetch;
   globalThis.fetch=async url=>{
     const value=String(url);
+    if(value.includes("Instrument/GetInstrumentSearch")) return new Response(JSON.stringify({
+      instrumentSearch:[{lVal18AFC:"عیار",lVal30:"صندوق سرمایه‌گذاری طلا",insCode:"12345678901234567"}]
+    }),{status:200,headers:{"content-type":"application/json"}});
     if(value.includes("/BestLimits/")) return new Response("upstream unavailable",{status:503});
     return new Response("{}",{status:200,headers:{"content-type":"application/json"}});
   };
