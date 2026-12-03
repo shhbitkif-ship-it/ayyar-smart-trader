@@ -2294,9 +2294,9 @@ async function fetchAyarMarketSnapshot(insCode,now=Date.now()) {
       // A fresh quote plus a valid order book may be displayed as PARTIAL,
       // but missing NAV/trade-tape data must never be treated as a full snapshot.
       const quoteResult=results[0],bookResult=results[1];
-      if(quoteResult.ok&&bookResult.ok) {
+      if(quoteResult.ok) {
         const quote=quoteResult.data?.closingPriceInfo;
-        const book=bookResult.data?.bestLimits;
+        const book=bookResult.ok?bookResult.data?.bestLimits:null;
         const last=Number(quote?.pDrCotVal),close=Number(quote?.pClosing);
         const quoteAt=tsetmcLocalTimestamp(quote?.dEven,quote?.hEven);
         const quoteAge=quoteAt===null?null:(now-quoteAt)/1000;
@@ -2313,22 +2313,23 @@ async function fetchAyarMarketSnapshot(insCode,now=Date.now()) {
           quoteAge!==null&&quoteAge>=-30&&quoteAge<=1200&&active;
         const bookValid=top&&top.bid_price>0&&top.ask_price>0&&
           top.bid_volume>0&&top.ask_volume>0&&top.ask_price>=top.bid_price;
-        if(quoteValid&&bookValid) {
-          const spreadBps=((top.ask_price-top.bid_price)/((top.ask_price+top.bid_price)/2))*10000;
+        if(quoteValid) {
+          const spreadBps=bookValid?((top.ask_price-top.bid_price)/((top.ask_price+top.bid_price)/2))*10000:null;
           return {
             status:"PARTIAL",symbol:"AYAR",source:"TSETMC",ins_code:String(insCode),
             market_data_role:"DISPLAY_ONLY",currency_unit:"RIAL",
             price:last,closing_price:close,quote_at:new Date(quoteAt).toISOString(),
             quote_age_seconds:Math.round(quoteAge),
-            best_bid:{price:top.bid_price,volume:top.bid_volume},
-            best_ask:{price:top.ask_price,volume:top.ask_volume},
-            order_book_levels:levels.length,
-            order_book_spread_bps:Number(spreadBps.toFixed(2)),
+            best_bid:bookValid?{price:top.bid_price,volume:top.bid_volume}:null,
+            best_ask:bookValid?{price:top.ask_price,volume:top.ask_volume}:null,
+            order_book_status:bookValid?"AVAILABLE":"UNAVAILABLE",
+            order_book_levels:bookValid?levels.length:0,
+            order_book_spread_bps:bookValid?Number(spreadBps.toFixed(2)):null,
             redemption_nav:null,subscription_nav:null,premium_discount_pct:null,
             trade_tape_sample_count:null,failed_endpoints:failed.map(item=>item.endpoint),
             endpoint_diagnostics,signal_eligible:false,execution_enabled:false,
             retrieved_at:new Date(now).toISOString(),
-            note:"Display-only partial quote. NAV/trade-tape unavailable; no signal or trade readiness."
+            note:"Display-only validated last quote. Order book, NAV or trade-tape may be unavailable; no signal or trade readiness."
           };
         }
       }
