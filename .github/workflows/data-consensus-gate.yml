@@ -252,40 +252,49 @@ jobs:
           assert set(by_interval) == expected_intervals, "All three market_sources intervals must be reported"
 
           def parse_utc(value):
-              assert isinstance(value, str) and value, "Missing candle-close timestamp"
+              assert isinstance(value, str) and value, "Missing provider candle-close timestamp"
               parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-              assert parsed.tzinfo is not None, "Timestamp must include timezone"
+              assert parsed.tzinfo is not None, "Provider timestamp must include timezone"
               return parsed.astimezone(timezone.utc)
 
           for interval in sorted(expected_intervals):
               source = by_interval[interval]
               consensus = source.get("source_consensus") or {}
-              age = source.get("age_seconds")
-              limit = source.get("freshness_limit_seconds")
-              age_valid = isinstance(age, (int, float)) and math.isfinite(age) and age >= 0
-              limit_valid = isinstance(limit, (int, float)) and math.isfinite(limit) and limit > 0
-              if age_valid and limit_valid:
-                  assert age <= limit or source.get("analysis_ready") is not True, (
-                      "Stale source cannot be analysis-ready: " + interval
-                  )
-              elif source.get("analysis_ready") is True:
-                  raise AssertionError("Analysis-ready source requires valid freshness metadata: " + interval)
-
+              quality = source.get("data_quality") or {}
+              assert isinstance(quality, dict), "Unexpected data_quality schema: " + interval
+              diagnostics = consensus.get("provider_diagnostics") or []
+              assert consensus.get("required_providers") == ["XAUS", "BIQUOTE"], interval
               if source.get("analysis_ready") is True:
-                  parse_utc(source.get("last_candle_close_at"))
+                  assert source.get("status") == "LIVE", interval
+                  assert quality.get("status") == "CLEAN", interval
                   assert source.get("source_quality") == "CONVERGED", interval
                   assert consensus.get("status") == "CONVERGED", interval
-                  assert source.get("data_quality") == "CLEAN", interval
+                  assert consensus.get("independence_status") == "VERIFIED", interval
+                  assert len(diagnostics) == 2, interval
+              for provider in diagnostics:
+                  assert provider.get("provider") in {"XAUS", "BIQUOTE"}, interval
+                  age = provider.get("age_seconds")
+                  limit = provider.get("freshness_limit_seconds")
+                  age_valid = isinstance(age, (int, float)) and math.isfinite(age) and age >= 0
+                  limit_valid = isinstance(limit, (int, float)) and math.isfinite(limit) and limit > 0
+                  if source.get("analysis_ready") is True:
+                      assert age_valid and limit_valid, "Ready source requires provider freshness metadata: " + interval
+                      assert age <= limit, "Stale provider cannot be analysis-ready: " + interval
+                      assert provider.get("request_status") == "FULFILLED", interval
+                      parse_utc(provider.get("last_candle_close_at"))
+              if source.get("analysis_ready") is not True:
+                  assert payload.get("signal") == "NO_TRADE", "Unready timeframe must block directional signal: " + interval
 
               print("TIMEFRAME", interval, json.dumps({
                   "status": source.get("status"),
                   "analysis_ready": source.get("analysis_ready"),
                   "source_quality": source.get("source_quality"),
-                  "data_quality": source.get("data_quality"),
+                  "data_quality": quality.get("status"),
                   "consensus": consensus.get("status"),
-                  "age_seconds": age,
-                  "freshness_limit_seconds": limit,
-                  "last_candle_close_at": source.get("last_candle_close_at")
+                  "providers": [{"provider": p.get("provider"), "request_status": p.get("request_status"),
+                                 "age_seconds": p.get("age_seconds"),
+                                 "freshness_limit_seconds": p.get("freshness_limit_seconds")}
+                                for p in diagnostics]
               }, ensure_ascii=False))
 
           if payload["signal"] in {"BUY", "SELL"}:
