@@ -1657,7 +1657,9 @@ test("OHLC endpoint accepts the published XAUS chart contract without optional f
   try {
     const response=await worker.fetch(new Request("https://unit.test/v1/market/candles?symbol=xau&interval=60m"));
     const body=await response.json();assert.equal(response.status,200);
-    assert.equal(body.execution_enabled,false);
+    assert.equal(body.status,"LIVE");
+    assert.ok(Array.isArray(body.candles));
+    assert.ok(body.candles.length>=60);
   } finally {globalThis.fetch=originalFetch;}
 });
 
@@ -1670,7 +1672,7 @@ test("OHLC endpoint rejects an explicitly stale XAUS chart state", async () => {
   try {
     const response=await worker.fetch(new Request("https://unit.test/v1/market/candles?symbol=xau&interval=60m"));
     const body=await response.json();assert.equal(response.status,502);
-    assert.match(body.error,/XAUS OHLC provider data_state status is stale/i);assert.equal(body.execution_enabled,false);
+    assert.match(body.error,/XAUS OHLC provider data state is stale/i);assert.equal(body.execution_enabled,false);
   } finally {globalThis.fetch=originalFetch;}
 });
 
