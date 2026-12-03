@@ -4724,7 +4724,7 @@ test("Ayar TSETMC discovery and market GETs retry one transient network failure"
       return new Response(JSON.stringify({closingPriceInfo:{insCode:code,dEven:deven,hEven:heven,pDrCotVal:105000,pClosing:104500,instrumentState:{cEtaval:"A"}}}),{status:200});
     }
     if(value.includes("Fund/GetETFByInsCode"))
-      return new Response(JSON.stringify({etf:{insCode:code,deven,hEven,pRedTran:100000,pSubTran:100500}}),{status:200});
+      return new Response(JSON.stringify({etf:{insCode:code,deven,hEven:heven,pRedTran:100000,pSubTran:100500}}),{status:200});
     if(value.includes("BestLimits"))
       return new Response(JSON.stringify({bestLimits:[{pd:104900,qd:500,po:105100,qo:600}]}),{status:200});
     if(value.includes("Trade/GetTrade"))
