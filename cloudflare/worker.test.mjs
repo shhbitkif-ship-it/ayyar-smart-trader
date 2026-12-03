@@ -1753,6 +1753,31 @@ test("global gold candle endpoint rejects timestamps misaligned to declared inte
   }finally{globalThis.fetch=originalFetch;}
 });
 
+test("misaligned XAUS diagnostics include optional Yahoo timezone metadata without normalizing timestamps", async () => {
+  const originalFetch=globalThis.fetch;
+  const intervalMs=3600000;
+  const lastClosed=Math.floor(Date.now()/intervalMs)*intervalMs-intervalMs;
+  const candles=Array.from({length:80},(_,i)=>{
+    const close=2600+i;
+    return {timestamp:new Date(lastClosed-(79-i)*intervalMs+(i===79?1000:0)).toISOString(),
+      open:close,high:close+1,low:close-1,close};
+  });
+  const payload=xausChartFixture(candles);
+  payload.meta={symbol:"XAUUSD",exchangeTimezoneName:"America/New_York",
+    timezone:"EDT",gmtoffset:-14400,dataGranularity:"1h",range:"3mo"};
+  globalThis.fetch=async()=>new Response(JSON.stringify(payload),{status:200,headers:{"content-type":"application/json"}});
+  try {
+    const response=await worker.fetch(new Request("https://unit.test/v1/market/candles?symbol=xau&interval=60m"));
+    const body=await response.json();
+    assert.equal(response.status,502);
+    assert.equal(body.status,"UNAVAILABLE");
+    assert.deepEqual(body.candles,[]);
+    assert.match(body.error,/exchange_timezone_name/);
+    assert.match(body.error,/America\\/New_York/);
+    assert.match(body.error,/gmtoffset/);
+  } finally { globalThis.fetch=originalFetch; }
+});
+
 test("global gold candle endpoint rejects stale upstream OHLC data", async () => {
   const originalFetch=globalThis.fetch;
   const old=Date.now()-24*3600000;
