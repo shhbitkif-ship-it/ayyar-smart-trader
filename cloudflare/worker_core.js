@@ -2168,13 +2168,19 @@ async function discoverAyarInstrument() {
       name:String(row?.lVal30??row?.name??row?.instrument?.lVal30??"").slice(0,120),
       ins_code:String(row?.insCode??row?.inscode??row?.instrument?.insCode??"")
     })).filter(row=>/^\d{8,20}$/.test(row.ins_code));
-    if(matches.length!==1) return {
-      status:"UNAVAILABLE",symbol:"AYAR",source:"TSETMC",
-      reason:matches.length===0?"EXACT_SYMBOL_NOT_FOUND":"AMBIGUOUS_EXACT_SYMBOL_MATCH",
-      candidate_count:matches.length,retrieved_at:new Date().toISOString(),
-      execution_enabled:false,
-      note:"Instrument identity is not confirmed. No fund quote, NAV, or trading signal is inferred."
-    };
+    if(matches.length!==1) {
+      const sample_rows=rows.slice(0,8).map(row=>({
+        ticker:String(row?.lVal18AFC??row?.symbol??row?.insName??row?.instrument?.lVal18AFC??"").slice(0,32),
+        name:String(row?.lVal30??row?.name??row?.instrument?.lVal30??"").slice(0,100)
+      }));
+      return {
+        status:"UNAVAILABLE",symbol:"AYAR",source:"TSETMC",
+        reason:matches.length===0?"EXACT_SYMBOL_NOT_FOUND":"AMBIGUOUS_EXACT_SYMBOL_MATCH",
+        candidate_count:matches.length,result_count:rows.length,sample_rows,
+        retrieved_at:new Date().toISOString(),execution_enabled:false,
+        note:"Instrument identity is not confirmed. No fund quote, NAV, or trading signal is inferred."
+      };
+    }
     return {status:"IDENTIFIED",symbol:"AYAR",ticker:matches[0].symbol,
       instrument_name:matches[0].name,ins_code:matches[0].ins_code,
       source:"TSETMC",source_url:endpoint,retrieved_at:new Date().toISOString(),
