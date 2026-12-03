@@ -2213,17 +2213,37 @@ async function fetchAyarMarketSnapshot(insCode,now=Date.now()) {
   const base="https://cdn.tsetmc.com/api/";
   const headers={accept:"application/json","user-agent":"Mozilla/5.0 AyyarSmartTrader/1.0"};
   const request=async path=>{
-    const response=await fetch(base+path,{headers,signal:AbortSignal.timeout(8000)});
-    if(!response.ok) throw new Error("TSETMC HTTP "+response.status+" for "+path.split("/")[0]);
-    return response.json();
+    const endpoint=path.split("/")[0],started=Date.now();
+    try {
+      const response=await fetch(base+path,{headers,signal:AbortSignal.timeout(8000)});
+      if(!response.ok) return {ok:false,endpoint,http_status:response.status,elapsed_ms:Date.now()-started,error:"HTTP_ERROR"};
+      const data=await response.json();
+      return {ok:true,endpoint,http_status:response.status,elapsed_ms:Date.now()-started,data,
+        response_keys:Object.keys(data??{}).slice(0,12)};
+    } catch(error) {
+      return {ok:false,endpoint,http_status:null,elapsed_ms:Date.now()-started,
+        error:String(error?.name==="AbortError"||error?.name==="TimeoutError"?"TIMEOUT":error?.message||"FETCH_ERROR").slice(0,120)};
+    }
   };
   try {
-    const [quotePayload,bookPayload,navPayload,tradePayload]=await Promise.all([
+    const results=await Promise.all([
       request("ClosingPrice/GetClosingPriceInfo/"+insCode),
       request("BestLimits/"+insCode),
       request("Fund/GetETFByInsCode/"+insCode),
       request("Trade/GetTrade/"+insCode)
     ]);
+    const endpoint_diagnostics=results.map(({data,...diagnostic})=>diagnostic);
+    const failed=results.filter(result=>!result.ok);
+    if(failed.length) return {
+      status:"UNAVAILABLE",symbol:"AYAR",source:"TSETMC",
+      reason:"One or more TSETMC market endpoints failed",
+      failed_endpoints:failed.map(item=>item.endpoint),
+      endpoint_diagnostics,execution_enabled:false,
+      retrieved_at:new Date(now).toISOString()
+    };
+    const [quoteResult,bookResult,navResult,tradeResult]=results;
+    const quotePayload=quoteResult.data,bookPayload=bookResult.data,
+      navPayload=navResult.data,tradePayload=tradeResult.data;
     const quote=quotePayload?.closingPriceInfo;
     const nav=navPayload?.etf;
     const book=bookPayload?.bestLimits;

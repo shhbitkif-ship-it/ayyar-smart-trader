@@ -3791,6 +3791,32 @@ test("Wrangler config preserves signal history and declares SQLite paper account
 });
 
 
+test("Ayar snapshot reports which TSETMC endpoint failed without exposing quote data",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?ayar-endpoint-failure-diagnostics-test")).default;
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async url=>{
+    const value=String(url);
+    if(value.includes("Instrument/GetInstrumentSearch")) return new Response(JSON.stringify({
+      instrumentSearch:[{lVal18AFC:"عیار",lVal30:"صندوق سرمایه‌گذاری طلا",insCode:"12345678901234567"}]
+    }),{status:200,headers:{"content-type":"application/json"}});
+    if(value.includes("/BestLimits/")) return new Response("upstream unavailable",{status:503});
+    return new Response("{}",{status:200,headers:{"content-type":"application/json"}});
+  };
+  try {
+    const response=await isolatedWorker.fetch(new Request("https://unit.test/v1/market/ayar/snapshot"));
+    const body=await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.status,"UNAVAILABLE");
+    assert.ok(body.failed_endpoints.includes("BestLimits"));
+    const failed=body.endpoint_diagnostics.find(item=>item.endpoint==="BestLimits");
+    assert.equal(failed.http_status,503);
+    assert.equal(failed.error,"HTTP_ERROR");
+    assert.equal(body.execution_enabled,false);
+    assert.equal(body.price,undefined);
+    assert.equal(body.ins_code,undefined);
+  } finally { globalThis.fetch=originalFetch; }
+});
+
 test("Ayar discovery normalizes Arabic Yeh and Kaf variants before exact ticker matching",async()=>{
   const isolatedWorker=(await import("./worker_core.js?ayar-discovery-arabic-normalization-test")).default;
   const originalFetch=globalThis.fetch;
