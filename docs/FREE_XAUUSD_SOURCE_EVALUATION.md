@@ -104,3 +104,27 @@ The live provider probe's `/api/active` response identified the XAUUSD instrumen
 
 **Implementation consequence:** Preserve BIQUOTE's source/exchange metadata in diagnostics and continue to report upstream independence as `UNVERIFIED`. Do not set `OHLC_PROVIDER_INDEPENDENCE_VERIFIED=true` based solely on price agreement or the ScoreCM source label. The current safety gate correctly remains fail-closed, and the production API smoke-test job was skipped on this PR run (the Worker tests, backend tests, Android debug APK build, and consensus gate all passed).
 
+
+## SiftingIO XAUUSD aggregated-feed candidate (2026-12-03)
+
+The official SiftingIO pages document a dedicated XAUUSD spot product with live REST/WebSocket quotes, bid/ask, Unix-millisecond engine timestamps, and historical OHLC bars from one minute upward. Its XAUUSD page describes the published value as an aggregate across multiple independent sources rather than a single broker feed. The free commodities tier is documented as including live and historical gold prices, 10,000 REST calls/month, 60 requests/minute, one WebSocket connection, and five symbol subscriptions; an account and API key are required.
+
+**Potential value:** This is the strongest candidate found so far for a third *aggregated spot-reference* feed, because its stated product model differs from BIQUOTE's observed ScoreCM MT5 broker feed. Its UTC/Unix-millisecond event timestamp is also easier to age-check than XAUS chart timestamps or AlgoSpecial's unresolved broker-server time.
+
+**Important limitations / unverified facts:**
+
+- SiftingIO says source scores and per-source breakdowns remain internal; raw upstream names and upstream timestamps are not exposed on the public wire. Its public methodology describes independent venues, but we cannot independently verify which venues currently contribute to XAUUSD or prove that none overlaps XAUS's upstream.
+- The provider's published timestamp is the SiftingIO engine production time, not each upstream venue's original event time. It is useful for measuring publication age, but does not independently establish upstream latency.
+- Its XAUUSD history depth varies with source coverage. The general free-tier page says full available history, not a fixed guaranteed start date for XAUUSD; actual returned bars must be measured.
+- A free account and API key are required. No key is currently configured in this repository, so no live API response, entitlement, rate-limit header, quote age, candle quality, or reconnect behavior has been tested.
+- SiftingIO describes its data as aggregated/calculated third-party market data and disclaims guarantees of accuracy, completeness, and timeliness. Its terms and app-display permissions must be checked before public use.
+
+**Decision:** CONDITIONAL_CANDIDATE_NOT_YET_VALIDATED. Do not add SiftingIO to the production consensus or signal engine yet. First run a read-only probe after a free key is deliberately provisioned in a server-side secret. Capture quote timestamp age, bid/ask sanity, cadence, WebSocket reconnects, and completed 15m/60m/1d bars over several sessions. Retain the source classification as an aggregated spot reference, distinct from BIQUOTE's broker CFD stream. Then compare price/time behavior against XAUS and BIQUOTE without assuming independence. A SiftingIO-vs-BIQUOTE agreement alone is not enough to attest independence because SiftingIO's raw venue list is not public.
+
+**Safety:** Keep signal_eligible=false for the probe, keep the current consensus gate unchanged, and keep execution_enabled=false. No API key, account credential, or provider data was added to the repository.
+
+Official references:
+- XAUUSD product and endpoint semantics: https://sifting.io/symbols/commodities/XAUUSD
+- Free market-data tier and commodities inclusion: https://sifting.io/free-market-data-api
+- Data methodology and source opacity: https://sifting.io/data-methodology
+- REST/WebSocket API quickstart: https://sifting.io/docs/quickstart
