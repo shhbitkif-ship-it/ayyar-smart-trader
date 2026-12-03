@@ -87,3 +87,16 @@ The production OIDC authorization probe was also verified from GitHub Actions: t
 
 
 The standard Android `/v1/market/quotes` feed now appends AYAR only when a relay record exists. Fresh records are emitted with status `DISPLAY_ONLY`, source `TSETMC (نمایشی)`, and Rial units; stale records show no price and status `STALE`. The Android quote card labels `DISPLAY_ONLY` as «نمایشی». When no relay record exists, the pre-existing quote list and counts remain unchanged. The Ayar quote is not counted as a LIVE signal source.
+
+
+## Follow-up live XAUS probe (2026-12-03 15:03 UTC)
+
+The scheduled read-only probe confirmed that the currently published response does not expose Yahoo chart metadata: top-level keys were only `currency`, `data_state`, `interval`, `label`, `points`, `range`, and `symbol`. There was no `meta` object or exchange-timezone field.
+
+At that probe:
+- `15m` and `60m` both reported their latest point at `2026-12-03T14:53:02Z`, while the HTTP request completed around 15:03 UTC. The point timestamp is therefore not a normal interval-open boundary for either declared interval.
+- `1d` reported its latest point at `2026-12-03T05:00:00Z`; the provider's `data_state.as_of` matched that point, but it was already about 10 hours old at request time.
+- The provider reported `data_state.age_seconds=0` even though the independent age computed from `data_state.as_of` was about 608 seconds for intraday and 36,191 seconds for daily. This metadata inconsistency means the provider age field cannot override timestamp-based freshness checks.
+- Intraday responses also contained recurring session gaps, and the daily series contained multi-day gaps. These must be evaluated separately from timestamp phase and must not be filled.
+
+The diagnostic workflow now records optional Yahoo metadata keys, exchange timezone hints, and timestamp-offset distributions for each interval. These are observability fields only: **no offset correction, timezone inference, or signal eligibility is introduced**. XAUS remains rejected for the affected candle intervals until the upstream provider documents and supplies trustworthy candle-boundary semantics and independently consistent freshness metadata.
