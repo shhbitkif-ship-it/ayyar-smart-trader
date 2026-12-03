@@ -277,6 +277,67 @@ jobs:
               "execution_enabled":walk.get("execution_enabled")}, ensure_ascii=False))
           PY
 
+      - name: Probe TSETMC from GitHub Actions egress (read-only)
+        run: |
+          python - <<'PY'
+          import json, time, urllib.request, urllib.error
+          from urllib.parse import quote
+
+          url = "https://cdn.tsetmc.com/api/Instrument/GetInstrumentSearch/" + quote("عیار")
+          headers = {
+              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36",
+              "Accept": "application/json,text/plain,*/*",
+              "Referer": "https://www.tsetmc.com/",
+              "Origin": "https://www.tsetmc.com"
+          }
+          started = time.monotonic()
+          request = urllib.request.Request(url, headers=headers)
+          try:
+              with urllib.request.urlopen(request, timeout=15) as response:
+                  status = response.status
+                  content_type = response.headers.get("Content-Type", "")
+                  raw = response.read(2_000_000).decode("utf-8", errors="replace")
+          except urllib.error.HTTPError as error:
+              status = error.code
+              content_type = error.headers.get("Content-Type", "")
+              raw = error.read(2000).decode("utf-8", errors="replace")
+          except Exception as error:
+              print("TSETMC_GITHUB_EGRESS", json.dumps({
+                  "status": "NETWORK_ERROR",
+                  "error_type": type(error).__name__,
+                  "elapsed_ms": round((time.monotonic()-started)*1000),
+                  "endpoint_host": "cdn.tsetmc.com"
+              }))
+              raise SystemExit(0)
+
+          try:
+              payload = json.loads(raw)
+              rows = payload if isinstance(payload, list) else (
+                  payload.get("instrumentSearch") or payload.get("instrumentsearch") or [])
+              def norm(value):
+                  return str(value or "").replace("ي","ی").replace("ى","ی").replace("ك","ک").replace(" ","").strip()
+              matches = [row for row in rows if norm(row.get("lVal18AFC") or row.get("symbol")) == "عیار"]
+              result = {
+                  "status": "JSON_OK" if isinstance(rows, list) else "SCHEMA_UNKNOWN",
+                  "http_status": status,
+                  "content_type": content_type,
+                  "result_count": len(rows),
+                  "exact_ayar_matches": len(matches),
+                  "elapsed_ms": round((time.monotonic()-started)*1000),
+                  "endpoint_host": "cdn.tsetmc.com"
+              }
+          except Exception:
+              result = {
+                  "status": "NON_JSON_OR_PARSE_ERROR",
+                  "http_status": status,
+                  "content_type": content_type,
+                  "body_prefix": raw[:160].replace("\\n"," "),
+                  "elapsed_ms": round((time.monotonic()-started)*1000),
+                  "endpoint_host": "cdn.tsetmc.com"
+              }
+          print("TSETMC_GITHUB_EGRESS", json.dumps(result, ensure_ascii=False))
+          PY
+
       - name: Probe Naif read-only diagnostics (optional secret)
         env:
           BACKEND_CANDLES_TOKEN: ${{ secrets.BACKEND_CANDLES_TOKEN }}
