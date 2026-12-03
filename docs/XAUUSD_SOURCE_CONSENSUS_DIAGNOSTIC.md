@@ -63,3 +63,8 @@ The post-deployment production smoke test completed successfully at the HTTP/saf
 **Next infrastructure decision:** if repeat diagnostics continue to time out, route TSETMC requests through a controlled Iran-based egress relay (or obtain an approved TSETMC data feed). Do not use a public/open proxy, embed relay credentials in the Android app, or treat a third-party quote page as TSETMC confirmation. Keep all Ayar signal and execution gates closed until instrument identity, quote freshness, order book, NAV, and trade-tape validations pass.
 
 The separate XAUS/BIQUOTE consensus issue also remains open; a working Ayar quote would not resolve XAUUSD candle-source consensus.
+
+
+## TSETMC relay identity validation note (2026-12-03)
+
+The first GitHub Actions relay probe successfully resolved one exact Ayar instrument code, but the `ClosingPrice/GetClosingPriceInfo/{insCode}` response returned `closingPriceInfo.insCode = "0"` while the ETF NAV response echoed the discovered code. This is a known response shape in community-maintained TSETMC examples for the closing-price endpoint; it must not be interpreted as a verified instrument identifier by itself. The relay therefore now calls `Instrument/GetInstrumentIdentity/{insCode}` separately and requires its `instrumentIdentity.insCode` and normalized Persian ticker to match the exact discovery result, while NAV must also echo the same code. A quote-side `insCode="0"` is accepted only when those independent identity and NAV checks both pass. Any other mismatch is rejected. This exception is limited to the read-only display relay and never authorizes signals or execution.
