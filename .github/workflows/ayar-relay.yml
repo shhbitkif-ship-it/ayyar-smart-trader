@@ -99,26 +99,35 @@ jobs:
           paths = {
               "quote": "ClosingPrice/GetClosingPriceInfo/" + ins_code,
               "book": "BestLimits/" + ins_code,
-              "nav": "Fund/GetETFByInsCode/" + ins_code
+              "nav": "Fund/GetETFByInsCode/" + ins_code,
+              "identity": "Instrument/GetInstrumentIdentity/" + ins_code
           }
-          with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
               futures = {name: pool.submit(get_json, BASE + path, 18) for name, path in paths.items()}
               data = {name: future.result() for name, future in futures.items()}
 
           quote = data["quote"].get("closingPriceInfo")
           nav = data["nav"].get("etf")
           book = data["book"].get("bestLimits")
-          if not quote or not nav or not isinstance(book, list):
-              raise SystemExit("TSETMC quote, NAV, or order-book schema incomplete; snapshot not relayed")
+          identity = data["identity"].get("instrumentIdentity")
+          if not quote or not nav or not isinstance(book, list) or not identity:
+              raise SystemExit("TSETMC quote, NAV, order-book, or identity schema incomplete; snapshot not relayed")
           quote_ins_code = str(quote.get("insCode") or "")
           nav_ins_code = str(nav.get("insCode") or "")
-          if quote_ins_code != ins_code or nav_ins_code != ins_code:
+          identity_ins_code = str(identity.get("insCode") or "")
+          identity_symbol = normalize(identity.get("lVal18AFC") or identity.get("lVal18"))
+          identity_valid = identity_ins_code == ins_code and identity_symbol == "عیار"
+          # Some TSETMC ClosingPriceInfo responses use insCode="0" as a sentinel.
+          # Accept that sentinel only when the separate identity endpoint and NAV
+          # both independently confirm the exact discovered instrument.
+          quote_code_valid = quote_ins_code == ins_code or quote_ins_code == "0" and identity_valid
+          if not identity_valid or not quote_code_valid or nav_ins_code != ins_code:
               print("TSETMC_IDENTITY_DIAGNOSTIC", json.dumps({
                   "discovered_ins_code": ins_code,
                   "quote_ins_code": quote_ins_code or None,
                   "nav_ins_code": nav_ins_code or None,
-                  "quote_keys": sorted(quote.keys())[:30],
-                  "nav_keys": sorted(nav.keys())[:30]
+                  "identity_ins_code": identity_ins_code or None,
+                  "identity_symbol": identity_symbol or None
               }, ensure_ascii=False))
               raise SystemExit("TSETMC instrument identity mismatch")
 
