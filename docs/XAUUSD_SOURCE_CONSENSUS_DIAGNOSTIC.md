@@ -84,3 +84,6 @@ A follow-up read-only relay probe observed the same `insCode="0"` sentinel in th
 
 
 The production OIDC authorization probe was also verified from GitHub Actions: the Worker returned the expected HTTP 422 `REJECTED` response to an intentionally empty payload, proving the signed workflow identity was accepted while writing no data. The subsequent full relay attempt passed discovery, NAV, quote, order-book, and ticker-identity checks, then exited successfully without storing a snapshot because quote/NAV ages were approximately 72,926/73,032 seconds. The Worker deployment containing the OIDC verifier and freshness-on-read checks passed Cloudflare Worker tests, production API smoke tests, backend tests, and Android debug APK build; the post-deployment live API diagnostic job also completed successfully.
+
+
+The standard Android `/v1/market/quotes` feed now appends AYAR only when a relay record exists. Fresh records are emitted with status `DISPLAY_ONLY`, source `TSETMC (نمایشی)`, and Rial units; stale records show no price and status `STALE`. The Android quote card labels `DISPLAY_ONLY` as «نمایشی». When no relay record exists, the pre-existing quote list and counts remain unchanged. The Ayar quote is not counted as a LIVE signal source.
