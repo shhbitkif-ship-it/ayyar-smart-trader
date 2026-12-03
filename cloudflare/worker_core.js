@@ -2530,7 +2530,8 @@ async function attachRelayedAyarQuote(env, marketSnapshot) {
     source:"TSETMC",status:"UNAVAILABLE",timestamp:null};
   try {
     const raw=await env?.SIGNAL_HISTORY?.get?.("market:ayar:github-relay:v1");
-    if(raw) {
+    if(!raw) return marketSnapshot;
+    {
       const relay=JSON.parse(raw),now=Date.now();
       const relayAge=(now-Date.parse(relay.retrieved_at))/1000;
       const quoteAge=(now-Date.parse(relay.quote_at))/1000;
@@ -2547,7 +2548,7 @@ async function attachRelayedAyarQuote(env, marketSnapshot) {
           timestamp:typeof relay.quote_at==="string"?relay.quote_at:null};
       }
     }
-  } catch {}
+  } catch { return marketSnapshot; }
   const quotes=[...(Array.isArray(marketSnapshot?.quotes)?marketSnapshot.quotes:[])
     .filter(quote=>quote?.symbol!=="AYAR"),ayar];
   return {...marketSnapshot,quotes,total_quotes:quotes.length,
