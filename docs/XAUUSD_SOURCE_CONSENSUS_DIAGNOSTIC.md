@@ -33,3 +33,16 @@ Provider exception text and candle payloads are intentionally not returned. Prov
 ## Safety
 
 This endpoint is diagnostic only. Every response explicitly sets `signal_eligible: false` and `execution_enabled: false`. It does not generate signals, alter signal history, fabricate candles, or place orders. A diagnostic pass does not prove that the public production API or broker execution path is healthy.
+
+## Observed XAUS timestamp alignment investigation (2026-12-03)
+
+The deployed read-only diagnostic collected the following rejected completed points:
+
+- `60m`: four points were offset by exactly 30 minutes. The samples were `2026-11-27T14:30:00Z` through `2026-11-27T17:30:00Z`.
+- `1d`: 63 points were rejected: 41 at +4 hours, 21 at +5 hours, and one at +14 hours 30 minutes relative to a UTC-midnight boundary.
+- The +4h/+5h daily pattern is consistent with a possible New York midnight/DST convention, and the 60m +30m samples coincide with a possible US regular-session phase. These are hypotheses from timestamps, not provider-confirmed metadata.
+- The single +14h30 daily point does not fit the two dominant daily offsets and remains anomalous.
+
+XAUS's published `/api/v1/chart` contract describes OHLCV points but does not publish an exchange-timezone or candle-boundary convention. Therefore **do not normalize timestamps, accept a fixed phase, or infer a timezone from the observed offsets alone**. Keep the affected provider payload rejected until its upstream timezone/session semantics are independently confirmed and a strict, DST-aware rule is covered by tests. A rejected or removed point must still cause a gap/coverage failure where applicable; never fill or interpolate it.
+
+The latest production smoke run passed its safety assertions, but source consensus remains unconfirmed because XAUS is rejected and BIQUOTE alone is not sufficient. `signal_eligible` and `execution_enabled` remain false.
