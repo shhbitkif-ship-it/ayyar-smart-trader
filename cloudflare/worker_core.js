@@ -2962,8 +2962,8 @@ export default {
       }
     }
     if(url.pathname==="/v1/internal/market/ayar-relay"&&request.method==="POST") {
-      if(!bearerTokenMatches(request,env?.BACKEND_CANDLES_TOKEN))
-        return json({status:"UNAUTHORIZED",error:"Valid backend bearer token required",
+      if(!await verifyAyarRelayGithubOidc(request))
+        return json({status:"UNAUTHORIZED",error:"Valid GitHub Actions OIDC identity required",
           signal_eligible:false,execution_enabled:false},401);
       if(!env?.SIGNAL_HISTORY?.put)
         return json({status:"UNAVAILABLE",error:"Relay storage is not configured",
