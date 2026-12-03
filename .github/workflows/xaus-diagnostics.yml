@@ -37,6 +37,10 @@ jobs:
                   with urllib.request.urlopen(req, timeout=20) as response:
                       payload = json.loads(response.read().decode("utf-8"))
                       http_status = response.status
+                      response_headers = {k.lower():v for k,v in response.headers.items()}
+                      http_date = response_headers.get("date")
+                      cache_status = response_headers.get("cf-cache-status")
+                      age_header = response_headers.get("age")
               except Exception as error:
                   results[interval] = {
                       "http_status":getattr(error,"code",None),
@@ -57,6 +61,13 @@ jobs:
                   provider_age = float(state.get("age_seconds"))
               except (TypeError,ValueError):
                   provider_age = None
+
+              try:
+                  http_date_age = time.time() - datetime.strptime(
+                      http_date, "%a, %d %b %Y %H:%M:%S %Z"
+                  ).replace(tzinfo=timezone.utc).timestamp() if http_date else None
+              except Exception:
+                  http_date_age = None
 
               points = payload.get("points") or []
               timestamps = []
@@ -86,6 +97,14 @@ jobs:
               results[interval] = {
                   "http_status":http_status,
                   "elapsed_ms":round((time.time()-started)*1000),
+                  "http_date":http_date,
+                  "http_date_age_seconds":round(http_date_age,2) if http_date_age is not None else None,
+                  "cache_status":cache_status,
+                  "age_header":age_header,
+                  "payload_top_level_keys":sorted(payload.keys()) if isinstance(payload,dict) else [],
+                  "data_state_keys":sorted(state.keys()) if isinstance(state,dict) else [],
+                  "data_state_age_raw":state.get("age_seconds"),
+                  "data_state_as_of_raw":as_of,
                   "data_state_status":state.get("status"),
                   "as_of":as_of,
                   "provider_age_seconds":provider_age,
