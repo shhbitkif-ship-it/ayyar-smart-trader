@@ -4819,7 +4819,7 @@ test("Ayar relay verifies GitHub Actions OIDC identity before storing a display-
   jwk.kid="test-oidc-key";jwk.alg="RS256";jwk.use="sig";
   const encode=value=>btoa(String.fromCharCode(...new TextEncoder().encode(
     typeof value==="string"?value:JSON.stringify(value))))
-    .replace(/=/g,"").replace(/\\+/g,"-").replace(/\\//g,"_");
+    .replace(/=/g,"").replace(/\+/g,"-").replace(/\//g,"_");
   const header=encode({alg:"RS256",typ:"JWT",kid:jwk.kid});
   const claims=encode({
     iss:"https://token.actions.githubusercontent.com",
@@ -4835,7 +4835,7 @@ test("Ayar relay verifies GitHub Actions OIDC identity before storing a display-
   const signature=await crypto.subtle.sign("RSASSA-PKCS1-v1_5",pair.privateKey,
     new TextEncoder().encode(signingInput));
   const signaturePart=btoa(String.fromCharCode(...new Uint8Array(signature)))
-    .replace(/=/g,"").replace(/\\+/g,"-").replace(/\\//g,"_");
+    .replace(/=/g,"").replace(/\+/g,"-").replace(/\//g,"_");
   const token=signingInput+"."+signaturePart;
   const originalFetch=globalThis.fetch;
   globalThis.fetch=async url=>{
