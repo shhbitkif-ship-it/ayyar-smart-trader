@@ -2156,7 +2156,10 @@ async function discoverAyarInstrument() {
       Array.isArray(payload?.instrumentSearch)?payload.instrumentSearch:
       Array.isArray(payload?.instrumentsearch)?payload.instrumentsearch:null;
     if(!rows) throw new Error("TSETMC instrument search schema is unrecognized");
-    const normalize=value=>String(value??"").normalize("NFKC")\n      .replace(/[يى]/g,"ی").replace(/ك/g,"ک")\n      .replace(/[\\u064B-\\u065F\\u0670ـ]/g,"")\n      .replace(/\u200c/g,"").replace(/\s+/g,"").trim();
+    const normalize=value=>String(value??"").normalize("NFKC")
+      .replace(/[يى]/g,"ی").replace(/ك/g,"ک")
+      .replace(/[\u064B-\u065F\u0670ـ]/g,"")
+      .replace(/\u200c/g,"").replace(/\s+/g,"").trim();
     const matches=rows.filter(row=>{
       const symbol=normalize(row?.lVal18AFC??row?.symbol??row?.insName??row?.instrument?.lVal18AFC);
       return symbol==="عیار";
