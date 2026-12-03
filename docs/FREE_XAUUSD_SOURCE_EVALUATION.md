@@ -41,3 +41,30 @@ This note records two additional public candidates found during the data-quality
 - GoldPrice.dev API reference: https://goldprice.dev/docs/api-reference
 
 Documentation reviewed 2026-11-29. Provider claims are not independent proof of accuracy or uptime; re-check current terms and live behavior before implementation.
+
+
+## Third-source entitlement review (2026-12-03)
+
+The official provider documentation was rechecked before treating either candidate as a consensus source.
+
+### Naif free API
+
+The official plan documentation states: 1,500 requests/day, at most 1 request/second and 30/minute, one-minute refresh, only one-minute candles for the previous 24 hours, no SSE streaming, attribution required, one verified domain plus one IP, and no data redistribution. The current Worker diagnostic correctly checks the account's actual `/usage` entitlements, the source timestamp on XAUUSD rates, and completed one-minute candles. It is intentionally diagnostic-only.
+
+**Decision:** Naif free tier is useful for a private, read-only observation and short-window comparison if its key is configured server-side. It is not approved as a third signal-consensus provider: the free plan has no redistribution permission, its candle history cannot support 15m/60m/1d multi-timeframe validation, and minute-level refresh is not a tick feed. Do not expose its prices through the public app/API or merge its data into XAUS/BIQUOTE consensus under the free entitlement.
+
+### GoldPrice.dev keyless/free API
+
+The official documentation states that keyless and Free spot responses are delayed by 15 minutes. Free history includes only 30 days of daily data; intraday bars are not included in the Free tier. Its keyless XAU spot endpoint can therefore serve only as an independently labelled delayed reference / offline cross-check, not as live confirmation or a scalping signal input.
+
+**Decision:** Do not add GoldPrice.dev keyless/Free to live consensus. It may be used in a separate research-only daily comparison if the source timestamp and `delayed_minutes` are retained and displayed honestly.
+
+### Required next path
+
+A suitable third source for live consensus must provide documented source timestamps and timezone/bar-boundary semantics, matching completed OHLC intervals, sufficient historical depth, measurable freshness/latency, independently operated upstream data lineage, and explicit permission for the intended app display/use. Until one candidate meets all conditions, keep the current two-source gate fail-closed and keep order execution disabled.
+
+Official documentation reviewed:
+- Naif API docs: https://naif.ae/docs
+- Naif pricing/plan limits: https://naif.ae/pricing
+- GoldPrice.dev API reference: https://goldprice.dev/docs/api-reference
+- GoldPrice.dev Free plan limits: https://goldprice.dev/free-plan-limits
