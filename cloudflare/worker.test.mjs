@@ -4825,7 +4825,7 @@ test("Ayar relay verifies GitHub Actions OIDC identity before storing a display-
     iss:"https://token.actions.githubusercontent.com",
     aud:"api://ayyar-smart-trader-ayar-relay",
     exp:nowSec+300,iat:nowSec,nbf:nowSec-5,
-    repository:"shhbitkif-shippit/ayyar-smart-trader",
+    repository:"shhbitkif-ship-it/ayyar-smart-trader",
     ref:"refs/heads/main",
     workflow_ref:"shhbitkif-ship-it/ayyar-smart-trader/.github/workflows/ayar-relay.yml@refs/heads/main",
     job_workflow_ref:"shhbitkif-ship-it/ayyar-smart-trader/.github/workflows/ayar-relay.yml@refs/heads/main",
