@@ -94,6 +94,34 @@ jobs:
               except Exception as probe_error:
                   revalidation["error_type"] = type(probe_error).__name__
 
+              # A unique query key tests whether the upstream edge cache keys on the full URL.
+              # This is a read-only diagnostic; only response metadata is recorded.
+              cache_bypass = {"http_status":None,"http_date":None,"age_header":None,"cache_status":None,
+                              "as_of":None,"age_seconds":None,"error_type":None}
+              try:
+                  separator = "&" if "?" in url else "?"
+                  bypass_url = f"{url}{separator}_diag_nonce={time.time_ns()}"
+                  bypass_req = urllib.request.Request(bypass_url, headers={
+                      "Accept":"application/json",
+                      "User-Agent":os.environ["DIAGNOSTIC_USER_AGENT"],
+                      "Cache-Control":"no-cache, no-store, max-age=0",
+                      "Pragma":"no-cache"
+                  })
+                  with urllib.request.urlopen(bypass_req, timeout=20) as bypass:
+                      bypass_payload = json.loads(bypass.read().decode("utf-8"))
+                      bypass_headers = {k.lower():v for k,v in bypass.headers.items()}
+                      bypass_state = bypass_payload.get("data_state") or {}
+                      cache_bypass.update({
+                          "http_status":bypass.status,
+                          "http_date":bypass_headers.get("date"),
+                          "age_header":bypass_headers.get("age"),
+                          "cache_status":bypass_headers.get("cf-cache-status"),
+                          "as_of":bypass_state.get("as_of"),
+                          "age_seconds":bypass_state.get("age_seconds")
+                      })
+              except Exception as bypass_error:
+                  cache_bypass["error_type"] = type(bypass_error).__name__
+
               points = payload.get("points") or []
               timestamps = []
               malformed = 0
@@ -128,6 +156,8 @@ jobs:
                   "age_header":age_header,
                   "no_cache_revalidation":revalidation,
                   "revalidation_as_of_changed":revalidation.get("as_of") != as_of if revalidation.get("as_of") else None,
+                  "unique_query_cache_bypass":cache_bypass,
+                  "cache_bypass_as_of_changed":cache_bypass.get("as_of") != as_of if cache_bypass.get("as_of") else None,
                   "payload_top_level_keys":sorted(payload.keys()) if isinstance(payload,dict) else [],
                   "data_state_keys":sorted(state.keys()) if isinstance(state,dict) else [],
                   "data_state_age_raw":state.get("age_seconds"),
