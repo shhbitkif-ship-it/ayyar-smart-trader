@@ -28,6 +28,7 @@ jobs:
       - name: Fetch and validate Ayar market snapshot, then relay securely
         run: |
           python - <<'PY'
+          import base64
           import concurrent.futures
           import json
           import os
@@ -98,6 +99,19 @@ jobs:
               oidc_token = json.loads(response.read().decode("utf-8")).get("value", "")
           if not oidc_token:
               raise SystemExit("GitHub Actions did not issue an OIDC identity token")
+          token_parts = oidc_token.split(".")
+          if len(token_parts) != 3:
+              raise SystemExit("GitHub OIDC token format is invalid")
+          claims_segment = token_parts[1] + "=" * ((4 - len(token_parts[1]) % 4) % 4)
+          claims = json.loads(base64.urlsafe_b64decode(claims_segment.encode()).decode())
+          print("AYAR_RELAY_OIDC_CLAIMS", json.dumps({
+              "iss": claims.get("iss"), "aud": claims.get("aud"),
+              "repository": claims.get("repository"), "ref": claims.get("ref"),
+              "workflow_ref": claims.get("workflow_ref"),
+              "job_workflow_ref": claims.get("job_workflow_ref"),
+              "event_name": claims.get("event_name"),
+              "iat": claims.get("iat"), "exp": claims.get("exp")
+          }, ensure_ascii=False))
 
           # An intentionally invalid payload proves that Worker OIDC verification
           # accepted this workflow identity; 422 is expected and stores nothing.
@@ -115,6 +129,10 @@ jobs:
               probe_status = error.code
               probe_body = json.loads(error.read().decode("utf-8"))
           if probe_status != 422 or probe_body.get("status") != "REJECTED":
+              print("AYAR_RELAY_OIDC_AUTH_FAILED", json.dumps({
+                  "http_status":probe_status,"response_status":probe_body.get("status"),
+                  "error":probe_body.get("error")
+              }, ensure_ascii=False))
               raise SystemExit("Cloudflare Worker rejected the GitHub OIDC identity")
           print("AYAR_RELAY_OIDC_AUTH_OK", json.dumps({
               "repository":"shhbitkif-ship-it/ayyar-smart-trader",
