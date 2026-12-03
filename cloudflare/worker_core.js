@@ -2983,6 +2983,18 @@ export default {
     if(url.pathname==="/v1/market/ayar/discovery"&&request.method==="GET")
       return json(await discoverAyarInstrument());
     if(url.pathname==="/v1/market/ayar/snapshot"&&request.method==="GET") {
+      if(env?.SIGNAL_HISTORY?.get) {
+        try {
+          const raw=await env.SIGNAL_HISTORY.get("market:ayar:github-relay:v1");
+          if(raw) {
+            const relayed=JSON.parse(raw);
+            const relayAge=(Date.now()-Date.parse(relayed.retrieved_at))/1000;
+            if(Number.isFinite(relayAge)&&relayAge>=0&&relayAge<=900)
+              return json({...relayed,status:"PARTIAL",market_data_role:"DISPLAY_ONLY",
+                relay_age_seconds:Math.round(relayAge),signal_eligible:false,execution_enabled:false});
+          }
+        } catch {}
+      }
       const identity=await discoverAyarInstrument();
       if(identity.status!=="IDENTIFIED") return json({...identity,market_status:"UNAVAILABLE"});
       return json({...await fetchAyarMarketSnapshot(identity.ins_code),instrument:identity});
