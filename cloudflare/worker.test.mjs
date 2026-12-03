@@ -3792,16 +3792,20 @@ test("Wrangler config preserves signal history and declares SQLite paper account
 
 
 test("Ayar discovery normalizes Arabic Yeh and Kaf variants before exact ticker matching",async()=>{
-  const code="12345678901234567";
+  const isolatedWorker=(await import("./worker_core.js?ayar-discovery-arabic-normalization-test")).default;
+  const originalFetch=globalThis.fetch;
   globalThis.fetch=async url=>{
     assert.match(String(url),/Instrument\\/GetInstrumentSearch/);
-    return new Response(JSON.stringify({instrumentSearch:[{lVal18AFC:"عيار",lVal30:"صندوق عیار",insCode:code}]}),{status:200});
+    return new Response(JSON.stringify({instrumentSearch:[{lVal18AFC:"عيار",lVal30:"صندوق سرمایه‌گذاری طلا",insCode:"12345678901234567"}]}),{status:200,headers:{"content-type":"application/json"}});
   };
-  const response=await worker.fetch(new Request("https://example.test/v1/market/ayar/discovery"),{},{});
-  const payload=await response.json();
-  assert.equal(payload.status,"IDENTIFIED");
-  assert.equal(payload.ins_code,code);
-  assert.equal(payload.execution_enabled,false);
+  try {
+    const response=await isolatedWorker.fetch(new Request("https://unit.test/v1/market/ayar/discovery"));
+    const payload=await response.json();
+    assert.equal(response.status,200);
+    assert.equal(payload.status,"IDENTIFIED");
+    assert.equal(payload.ins_code,"12345678901234567");
+    assert.equal(payload.execution_enabled,false);
+  } finally { globalThis.fetch=originalFetch; }
 });
 
 test("Ayar discovery only accepts one exact TSETMC ticker match and never guesses a code",async()=>{
