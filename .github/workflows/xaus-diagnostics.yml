@@ -1,0 +1,102 @@
+name: XAUS provider diagnostics
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '41 */6 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  xaus-diagnostics:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Inspect XAUS freshness metadata and OHLC coverage
+        env:
+          DIAGNOSTIC_USER_AGENT: AyyarSmartTrader-Diagnostics/1.0
+        run: |
+          python - <<'PY'
+          import json, math, os, time, urllib.request, urllib.error
+          from datetime import datetime, timezone
+
+          base = "https://xaus.com/api/v1/chart?symbol=xau"
+          results = {}
+          for interval, range_value, seconds in (("15m","5d",900),("60m","3mo",3600),("1d","3mo",86400)):
+              url = f"{base}&range={range_value}&interval={interval}"
+              req = urllib.request.Request(url, headers={
+                  "Accept":"application/json",
+                  "User-Agent":os.environ["DIAGNOSTIC_USER_AGENT"]
+              })
+              started = time.time()
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as response:
+                      payload = json.loads(response.read().decode("utf-8"))
+                      http_status = response.status
+              except Exception as error:
+                  results[interval] = {
+                      "http_status":getattr(error,"code",None),
+                      "error_type":type(error).__name__,
+                      "error":str(error)[:160],
+                      "elapsed_ms":round((time.time()-started)*1000)
+                  }
+                  continue
+
+              state = payload.get("data_state") or {}
+              as_of = state.get("as_of")
+              try:
+                  stamp = datetime.fromisoformat(as_of.replace("Z","+00:00")).timestamp()
+                  timestamp_age = time.time()-stamp
+              except Exception:
+                  timestamp_age = None
+              try:
+                  provider_age = float(state.get("age_seconds"))
+              except (TypeError,ValueError):
+                  provider_age = None
+
+              points = payload.get("points") or []
+              timestamps = []
+              malformed = 0
+              for point in points:
+                  try:
+                      raw = float(point.get("t"))
+                      ts = raw/1000 if raw>1e12 else raw
+                      vals = [float(point.get(k)) for k in ("o","h","l","c")]
+                      if not math.isfinite(ts) or not all(math.isfinite(v) and v>0 for v in vals):
+                          malformed += 1
+                          continue
+                      timestamps.append(ts)
+                  except (TypeError,ValueError):
+                      malformed += 1
+              timestamps.sort()
+              gaps = []
+              for left,right in zip(timestamps,timestamps[1:]):
+                  intervals = round((right-left)/seconds)
+                  if intervals>1:
+                      gaps.append({
+                          "from":datetime.fromtimestamp(left,timezone.utc).isoformat(),
+                          "to":datetime.fromtimestamp(right,timezone.utc).isoformat(),
+                          "missing_intervals":intervals-1
+                      })
+              last = timestamps[-1] if timestamps else None
+              results[interval] = {
+                  "http_status":http_status,
+                  "elapsed_ms":round((time.time()-started)*1000),
+                  "data_state_status":state.get("status"),
+                  "as_of":as_of,
+                  "provider_age_seconds":provider_age,
+                  "timestamp_age_seconds":round(timestamp_age,2) if timestamp_age is not None else None,
+                  "age_disagreement_seconds":round(abs(provider_age-timestamp_age),2) if provider_age is not None and timestamp_age is not None else None,
+                  "point_count":len(points),
+                  "valid_timestamp_count":len(timestamps),
+                  "malformed_point_count":malformed,
+                  "first_point_at":datetime.fromtimestamp(timestamps[0],timezone.utc).isoformat() if timestamps else None,
+                  "last_point_at":datetime.fromtimestamp(last,timezone.utc).isoformat() if last else None,
+                  "last_point_age_seconds":round(time.time()-last,2) if last else None,
+                  "gap_count":len(gaps),
+                  "largest_missing_intervals":max((g["missing_intervals"] for g in gaps),default=0),
+                  "gap_examples":gaps[:10]
+              }
+
+          print("XAUS_DIAGNOSTICS",json.dumps(results,ensure_ascii=False,sort_keys=True))
+          PY
