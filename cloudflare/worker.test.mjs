@@ -4803,6 +4803,54 @@ test("Ayar snapshot exposes only validated quote and book as display-only PARTIA
   } finally {globalThis.fetch=originalFetch;}
 });
 
+test("Ayar relay requires backend auth, validates freshness, stores display-only snapshot and serves it",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?ayar-relay-storage-test")).default;
+  const store=new Map();
+  const kv={
+    async put(key,value,options){store.set(key,{value,options});},
+    async get(key){return store.get(key)?.value??null;}
+  };
+  const token="x".repeat(40),now=Date.now();
+  const payload={
+    source:"TSETMC",symbol:"AYAR",ins_code:"1234567890",
+    price:125000,closing_price:124500,redemption_nav:124000,subscription_nav:124200,
+    quote_at:new Date(now-30000).toISOString(),nav_at:new Date(now-35000).toISOString(),
+    retrieved_at:new Date(now).toISOString(),
+    best_bid:{price:124900,volume:5000},best_ask:{price:125100,volume:4500},
+    order_book_levels:5,trade_tape_sample_count:12
+  };
+  try{
+    const url="https://unit.test/v1/internal/market/ayar-relay";
+    const unauthorized=await isolatedWorker.fetch(new Request(url,{method:"POST",
+      headers:{"content-type":"application/json"},body:JSON.stringify(payload)}),{SIGNAL_HISTORY:kv});
+    assert.equal(unauthorized.status,401);
+    const accepted=await isolatedWorker.fetch(new Request(url,{method:"POST",
+      headers:{"content-type":"application/json",authorization:"Bearer "+token},
+      body:JSON.stringify(payload)}),{BACKEND_CANDLES_TOKEN:token,SIGNAL_HISTORY:kv});
+    assert.equal(accepted.status,200);
+    const acceptedBody=await accepted.json();
+    assert.equal(acceptedBody.status,"ACCEPTED");
+    assert.equal(acceptedBody.market_data_role,"DISPLAY_ONLY");
+    assert.equal(acceptedBody.signal_eligible,false);
+    assert.equal(acceptedBody.execution_enabled,false);
+    assert.equal(store.get("market:ayar:github-relay:v1").options.expirationTtl,900);
+    const served=await isolatedWorker.fetch(new Request("https://unit.test/v1/market/ayar/relayed-snapshot"),{SIGNAL_HISTORY:kv});
+    assert.equal(served.status,200);
+    const body=await served.json();
+    assert.equal(body.status,"PARTIAL");
+    assert.equal(body.price,125000);
+    assert.equal(body.market_data_role,"DISPLAY_ONLY");
+    assert.equal(body.signal_eligible,false);
+    assert.equal(body.execution_enabled,false);
+    const stalePayload={...payload,quote_at:new Date(now-1800000).toISOString(),
+      nav_at:new Date(now-1800000).toISOString()};
+    const rejected=await isolatedWorker.fetch(new Request(url,{method:"POST",
+      headers:{"content-type":"application/json",authorization:"Bearer "+token},
+      body:JSON.stringify(stalePayload)}),{BACKEND_CANDLES_TOKEN:token,SIGNAL_HISTORY:kv});
+    assert.equal(rejected.status,422);
+  }finally{}
+});
+
 test("Ayar snapshot keeps a fresh last quote display-only when order book is unavailable",async()=>{
   const isolatedWorker=(await import("./worker_core.js?ayar-quote-only-partial-test")).default;
   const now=Date.now(),local=new Date(now+210*60*1000);
