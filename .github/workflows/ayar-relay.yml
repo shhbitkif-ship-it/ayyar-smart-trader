@@ -85,6 +85,20 @@ jobs:
               return number
 
           started = time.monotonic()
+          oidc_url = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL", "")
+          oidc_request_token = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "")
+          if not oidc_url or not oidc_request_token:
+              raise SystemExit("GitHub Actions OIDC token request is unavailable")
+          separator = "&" if "?" in oidc_url else "?"
+          token_request = urllib.request.Request(
+              oidc_url + separator + urllib.parse.urlencode({"audience":"api://ayyar-smart-trader-ayar-relay"}),
+              headers={"Authorization":"Bearer " + oidc_request_token,
+                       "Accept":"application/json"})
+          with urllib.request.urlopen(token_request, timeout=15) as response:
+              oidc_token = json.loads(response.read().decode("utf-8")).get("value", "")
+          if not oidc_token:
+              raise SystemExit("GitHub Actions did not issue an OIDC identity token")
+
           # An intentionally invalid payload proves that Worker OIDC verification
           # accepted this workflow identity; 422 is expected and stores nothing.
           auth_probe = urllib.request.Request(
