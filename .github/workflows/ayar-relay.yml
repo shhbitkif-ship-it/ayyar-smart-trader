@@ -51,7 +51,7 @@ jobs:
                       with urllib.request.urlopen(req, timeout=timeout) as response:
                           if response.status != 200:
                               raise RuntimeError("HTTP " + str(response.status))
-                          raw = response.read(2_000_000)
+                          raw = response.read(12_000_000)
                           return json.loads(raw.decode("utf-8"))
                   except urllib.error.HTTPError as error:
                       last = RuntimeError("HTTP " + str(error.code))
