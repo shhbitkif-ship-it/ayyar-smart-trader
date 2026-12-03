@@ -3791,6 +3791,19 @@ test("Wrangler config preserves signal history and declares SQLite paper account
 });
 
 
+test("Ayar discovery normalizes Arabic Yeh and Kaf variants before exact ticker matching",async()=>{
+  const code="12345678901234567";
+  globalThis.fetch=async url=>{
+    assert.match(String(url),/Instrument\\/GetInstrumentSearch/);
+    return new Response(JSON.stringify({instrumentSearch:[{lVal18AFC:"عيار",lVal30:"صندوق عیار",insCode:code}]}),{status:200});
+  };
+  const response=await worker.fetch(new Request("https://example.test/v1/market/ayar/discovery"),{},{});
+  const payload=await response.json();
+  assert.equal(payload.status,"IDENTIFIED");
+  assert.equal(payload.ins_code,code);
+  assert.equal(payload.execution_enabled,false);
+});
+
 test("Ayar discovery only accepts one exact TSETMC ticker match and never guesses a code",async()=>{
   const isolatedWorker=(await import("./worker_core.js?ayar-discovery-exact-match-test")).default;
   const originalFetch=globalThis.fetch;
