@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/live-smoke.yml"
+      - ".github/workflows/xaus-diagnostics.yml"
       - "cloudflare/**"
   workflow_dispatch:
   schedule:
