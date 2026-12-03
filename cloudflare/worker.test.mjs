@@ -4829,7 +4829,7 @@ test("Ayar relay verifies GitHub Actions OIDC identity before storing a display-
     ref:"refs/heads/main",
     workflow_ref:"shhbitkif-ship-it/ayyar-smart-trader/.github/workflows/ayar-relay.yml@refs/heads/main",
     job_workflow_ref:"shhbitkif-ship-it/ayyar-smart-trader/.github/workflows/ayar-relay.yml@refs/heads/main",
-    event_name:"schedule"
+    event_name:"push"
   });
   const signingInput=header+"."+claims;
   const signature=await crypto.subtle.sign("RSASSA-PKCS1-v1_5",pair.privateKey,
