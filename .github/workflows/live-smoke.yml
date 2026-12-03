@@ -41,6 +41,40 @@ jobs:
           print("WORKER_HEALTH", status, json.dumps(health, ensure_ascii=False))
           assert status == 200 and health.get("status") == "ok", "Worker health failed"
 
+          # TSETMC Ayar ETF diagnostics: identity, quote/NAV, order book and quality.
+          # These are read-only endpoints and must never enable trading.
+          status, identity = request("/v1/market/ayar/discovery")
+          assert status == 200 and identity.get("execution_enabled") is False, identity
+          assert identity.get("status") in {"IDENTIFIED", "UNAVAILABLE"}, identity
+          if identity.get("status") == "IDENTIFIED":
+              assert identity.get("symbol") == "AYAR" and identity.get("source") == "TSETMC", identity
+              assert str(identity.get("ins_code", "")).isdigit(), identity
+          print("AYAR_DISCOVERY", status, json.dumps(identity, ensure_ascii=False))
+
+          status, ayar = request("/v1/market/ayar/snapshot")
+          assert status == 200 and ayar.get("execution_enabled") is False, ayar
+          assert ayar.get("status") in {"LIVE", "UNAVAILABLE"}, ayar
+          if ayar.get("status") == "LIVE":
+              assert ayar.get("source") == "TSETMC" and ayar.get("symbol") == "AYAR", ayar
+              assert ayar.get("currency_unit") == "RIAL", ayar
+              for key in ("price", "closing_price", "redemption_nav", "subscription_nav",
+                          "quote_age_seconds", "nav_age_seconds", "order_book_spread_bps"):
+                  assert isinstance(ayar.get(key), (int, float)) and ayar[key] > 0, (key, ayar)
+              assert ayar.get("quote_at") and ayar.get("nav_at"), ayar
+              assert ayar.get("best_bid", {}).get("price", 0) > 0, ayar
+              assert ayar.get("best_ask", {}).get("price", 0) > 0, ayar
+              assert ayar["best_ask"]["price"] >= ayar["best_bid"]["price"], ayar
+              assert ayar.get("trade_tape_sample_count", -1) >= 0, ayar
+          print("AYAR_MARKET_SNAPSHOT", status, json.dumps(ayar, ensure_ascii=False))
+
+          status, ayar_quality = request("/v1/market/ayar/quality")
+          assert status == 200 and ayar_quality.get("execution_enabled") is False, ayar_quality
+          assert ayar_quality.get("trade_readiness") in {
+              "BLOCKED", "LIQUIDITY_CHECKS_PASSED_NOT_A_SIGNAL"
+          }, ayar_quality
+          assert ayar_quality.get("status") in {"UNAVAILABLE", "DIAGNOSTIC_ONLY", "EVALUATED"}, ayar_quality
+          print("AYAR_MARKET_QUALITY", status, json.dumps(ayar_quality, ensure_ascii=False))
+
           status, payload = request("/v1/market/quotes")
           assert status == 200 and isinstance(payload.get("quotes"), list), "Quotes schema failed"
           live = 0
