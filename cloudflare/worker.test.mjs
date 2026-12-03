@@ -4851,6 +4851,32 @@ test("Ayar relay requires backend auth, validates freshness, stores display-only
   }finally{}
 });
 
+test("standard Ayar snapshot endpoint prefers a fresh GitHub relay and stays display-only",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?ayar-snapshot-relay-preference-test")).default;
+  const now=Date.now(),store=new Map();
+  store.set("market:ayar:github-relay:v1",JSON.stringify({
+    status:"LIVE",symbol:"AYAR",source:"TSETMC_GITHUB_ACTIONS_RELAY",ins_code:"1234567890",
+    price:125000,closing_price:124500,redemption_nav:124000,subscription_nav:124200,
+    quote_at:new Date(now-30000).toISOString(),nav_at:new Date(now-35000).toISOString(),
+    retrieved_at:new Date(now-10000).toISOString(),best_bid:{price:124900,volume:5000},
+    best_ask:{price:125100,volume:4500},order_book_levels:5,trade_tape_sample_count:12
+  }));
+  const env={SIGNAL_HISTORY:{async get(key){return store.get(key)??null;}}};
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async()=>{throw new Error("Direct TSETMC access must not be used when relay is fresh");};
+  try{
+    const response=await isolatedWorker.fetch(new Request("https://unit.test/v1/market/ayar/snapshot"),env);
+    assert.equal(response.status,200);
+    const body=await response.json();
+    assert.equal(body.status,"PARTIAL");
+    assert.equal(body.price,125000);
+    assert.equal(body.source,"TSETMC_GITHUB_ACTIONS_RELAY");
+    assert.equal(body.market_data_role,"DISPLAY_ONLY");
+    assert.equal(body.signal_eligible,false);
+    assert.equal(body.execution_enabled,false);
+  }finally{globalThis.fetch=originalFetch;}
+});
+
 test("Ayar snapshot keeps a fresh last quote display-only when order book is unavailable",async()=>{
   const isolatedWorker=(await import("./worker_core.js?ayar-quote-only-partial-test")).default;
   const now=Date.now(),local=new Date(now+210*60*1000);
