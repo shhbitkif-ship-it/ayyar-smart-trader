@@ -7,7 +7,10 @@ on:
       - ".github/workflows/ayar-relay.yml"
   workflow_dispatch:
   schedule:
-    - cron: "*/5 * * * *"
+    # Tehran equity session: 09:00–12:30 IRST (05:30–09:00 UTC), Saturday–Wednesday.
+    - cron: "30-59/5 5 * * 0-3,6"
+    - cron: "*/5 6-8 * * 0-3,6"
+    - cron: "0 9 * * 0-3,6"
 
 permissions:
   contents: read
