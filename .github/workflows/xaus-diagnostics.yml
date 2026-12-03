@@ -1,6 +1,10 @@
 name: XAUS provider diagnostics
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/xaus-diagnostics.yml"
   workflow_dispatch:
   schedule:
     - cron: '41 */6 * * *'
