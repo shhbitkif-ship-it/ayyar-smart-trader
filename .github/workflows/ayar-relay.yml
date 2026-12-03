@@ -136,8 +136,15 @@ jobs:
           nav_at = tsetmc_utc(nav.get("deven"), nav.get("hEven"))
           quote_age = now - quote_at
           nav_age = now - nav_at
-          if not (-30 <= quote_age <= 1200 and -30 <= nav_age <= 1200):
-              raise SystemExit("Quote or NAV is stale/out of permitted freshness window")
+          if quote_age > 1200 or nav_age > 1200:
+              print("AYAR_RELAY_SKIPPED_STALE_QUOTE", json.dumps({
+                  "quote_age_seconds": round(quote_age),
+                  "nav_age_seconds": round(nav_age),
+                  "reason": "TSETMC market is closed or latest quote/NAV is older than the 20-minute display limit"
+              }, ensure_ascii=False))
+              raise SystemExit(0)
+          if quote_age < -30 or nav_age < -30:
+              raise SystemExit("TSETMC quote or NAV timestamp is unexpectedly in the future")
           if abs(quote_at - nav_at) > 300:
               raise SystemExit("Quote and NAV timestamps are not aligned within five minutes")
           state = quote.get("instrumentState") or {}
