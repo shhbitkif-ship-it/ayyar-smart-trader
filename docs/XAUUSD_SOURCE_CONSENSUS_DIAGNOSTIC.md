@@ -71,3 +71,13 @@ The first GitHub Actions relay probe successfully resolved one exact Ayar instru
 
 
 A follow-up read-only relay probe observed the same `insCode="0"` sentinel in the `Instrument/GetInstrumentIdentity/{insCode}` response, while its `lVal18AFC` correctly returned `عیار` and the ETF NAV endpoint echoed the discovered 17-digit code. The relay therefore treats zero as a provider sentinel only when (1) exact search discovery returns one code, (2) NAV echoes that exact code, and (3) the identity endpoint queried with that code returns the exact Persian ticker. Any nonzero code mismatch or ticker mismatch remains rejected. This is a bounded compatibility rule for the observed TSETMC ETF response, not a general relaxation of identity checks.
+
+
+## GitHub Actions Ayar relay status (2026-12-03)
+
+- GitHub Actions egress reached `cdn.tsetmc.com` with HTTP 200; the search returned seven rows and exactly one normalized Ayar ticker match.
+- The relay independently checks the discovered instrument code against ETF NAV and the instrument-identity endpoint. It also checks the exact Persian ticker before accepting a quote whose own `insCode` field is the provider's observed zero sentinel.
+- The first complete relay attempt passed the identity checks but was correctly skipped because quote/NAV timestamps were about 20 hours old. This was an out-of-session observation, not a live quote. No stale price was stored or shown as current.
+- A GitHub Actions OIDC identity, scoped to this repository, main branch, and this workflow, authenticates the relay POST. No shared API token is placed in the repository or workflow file.
+- The schedule is limited to the Tehran equity session (09:00–12:30 IRST, Saturday–Wednesday), every five minutes. Outside-session pushes/manual runs skip stale quote/NAV data.
+- Cloudflare stores the latest accepted snapshot for 15 minutes; the public Ayar snapshot endpoint rechecks quote and NAV age at read time. It is explicitly `DISPLAY_ONLY`, `signal_eligible=false`, and `execution_enabled=false`. Trade-tape data is intentionally omitted from this lightweight relay; this does not meet full trading-readiness criteria.
