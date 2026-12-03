@@ -2068,7 +2068,7 @@ async function verifyAyarRelayGithubOidc(request) {
     if(claims.repository!=="shhbitkif-ship-it/ayyar-smart-trader"||
        claims.ref!=="refs/heads/main"||
        claims.workflow_ref!=="shhbitkif-ship-it/ayyar-smart-trader/.github/workflows/ayar-relay.yml@refs/heads/main"||
-       !["schedule","workflow_dispatch"].includes(claims.event_name)) return false;
+       !["schedule","workflow_dispatch","push"].includes(claims.event_name)) return false;
     if(claims.job_workflow_ref&&claims.job_workflow_ref!==
        "shhbitkif-ship-it/ayyar-smart-trader/.github/workflows/ayar-relay.yml@refs/heads/main") return false;
     if(!githubActionsJwksCache||Date.now()-githubActionsJwksFetchedAt>3600000) {
