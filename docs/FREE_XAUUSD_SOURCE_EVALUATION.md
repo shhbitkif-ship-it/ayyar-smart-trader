@@ -68,3 +68,10 @@ Official documentation reviewed:
 - Naif pricing/plan limits: https://naif.ae/pricing
 - GoldPrice.dev API reference: https://goldprice.dev/docs/api-reference
 - GoldPrice.dev Free plan limits: https://goldprice.dev/free-plan-limits
+
+
+## Automated historical-only probe (2026-12-03)
+
+Added `.github/workflows/algospecial-historical-diagnostics.yml`. It can be run manually or weekly and requests a fixed historical XAUUSD M15 sample from 2026-10-01 through 2026-10-03. It records only response/schema and data-quality metadata (row count, malformed rows, OHLC violations, duplicate timestamps, and raw timestamp range); it does not print price values.
+
+The probe deliberately preserves the provider's naive broker-server timestamps without converting them to UTC. The fixed broker timezone and daylight-saving convention have not been independently established. The workflow labels the feed `HISTORICAL_ONLY_NOT_LIVE`, `signal_eligible=false`, and `execution_enabled=false`. A successful historical-quality probe is not evidence of live freshness, provider independence, or permission to redistribute the data.
