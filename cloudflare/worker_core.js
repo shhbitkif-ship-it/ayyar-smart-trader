@@ -2525,10 +2525,40 @@ function evaluateAyarMarketQuality(market,env={}) {
   };
 }
 
-async function snapshot() {
+async function attachRelayedAyarQuote(env, marketSnapshot) {
+  let ayar={symbol:"AYAR",name:"صندوق طلای عیار",price:null,unit:"ریال",
+    source:"TSETMC",status:"UNAVAILABLE",timestamp:null};
+  try {
+    const raw=await env?.SIGNAL_HISTORY?.get?.("market:ayar:github-relay:v1");
+    if(raw) {
+      const relay=JSON.parse(raw),now=Date.now();
+      const relayAge=(now-Date.parse(relay.retrieved_at))/1000;
+      const quoteAge=(now-Date.parse(relay.quote_at))/1000;
+      const navAge=(now-Date.parse(relay.nav_at))/1000;
+      if(Number.isFinite(relayAge)&&relayAge>=0&&relayAge<=900&&
+         Number.isFinite(quoteAge)&&quoteAge>=-30&&quoteAge<=1200&&
+         Number.isFinite(navAge)&&navAge>=-30&&navAge<=1200&&
+         Number.isFinite(Number(relay.price))&&Number(relay.price)>0) {
+        ayar={symbol:"AYAR",name:"صندوق طلای عیار",price:Number(relay.price),
+          unit:"ریال",source:"TSETMC (نمایشی)",status:"DISPLAY_ONLY",
+          timestamp:new Date(Date.parse(relay.quote_at)).toISOString()};
+      } else {
+        ayar={...ayar,status:"STALE",source:"TSETMC",
+          timestamp:typeof relay.quote_at==="string"?relay.quote_at:null};
+      }
+    }
+  } catch {}
+  const quotes=[...(Array.isArray(marketSnapshot?.quotes)?marketSnapshot.quotes:[])
+    .filter(quote=>quote?.symbol!=="AYAR"),ayar];
+  return {...marketSnapshot,quotes,total_quotes:quotes.length,
+    ayar_relay:{status:ayar.status,market_data_role:"DISPLAY_ONLY",
+      signal_eligible:false,execution_enabled:false}};
+}
+
+async function snapshot(env) {
   if(cached && cached.status!=="UNAVAILABLE" && Date.now()-cachedAt<60000) {
     cached=refreshCachedSnapshotFreshness(cached);
-    return cached;
+    return await attachRelayedAyarQuote(env,cached);
   }
   try {
     const response=await fetch(SOURCE,{headers:{accept:"application/json"},
@@ -2567,7 +2597,7 @@ async function snapshot() {
       error:String(e?.name||"ProviderError"),attribution:liveQuotes?"اونس جهانی از XAUS — https://xaus.com؛ قیمت‌های مرجع ایران ناموجود":"NerkhAra — https://nerkhara.com"};
   }
   cachedAt=Date.now();
-  return cached;
+  return await attachRelayedAyarQuote(env,cached);
 }
 
 async function savePaperMonitorStatus(env, status) {
