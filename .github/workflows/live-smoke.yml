@@ -252,3 +252,56 @@ jobs:
               "oos_trades":walk.get("total_out_of_sample_trades"),
               "execution_enabled":walk.get("execution_enabled")}, ensure_ascii=False))
           PY
+
+      - name: Probe Naif read-only diagnostics (optional secret)
+        env:
+          BACKEND_CANDLES_TOKEN: ${{ secrets.BACKEND_CANDLES_TOKEN }}
+        run: |
+          python - <<'PY'
+          import json, os, urllib.request, urllib.error
+
+          token = os.environ.get("BACKEND_CANDLES_TOKEN", "").strip()
+          if not token:
+              print("NAIF_DIAGNOSTIC_SKIPPED: BACKEND_CANDLES_TOKEN secret is not configured")
+              raise SystemExit(0)
+
+          url = "https://ayyar-smart-trader-api.ayyar-smart-trader.workers.dev/v1/internal/market/naif-diagnostic"
+          req = urllib.request.Request(url, headers={
+              "Accept": "application/json",
+              "Authorization": "Bearer " + token,
+              "User-Agent": "AyyarSmartTrader-Diagnostics/1.1"
+          })
+          try:
+              with urllib.request.urlopen(req, timeout=20) as response:
+                  status = response.status
+                  payload = json.loads(response.read().decode("utf-8"))
+          except urllib.error.HTTPError as error:
+              status = error.code
+              payload = json.loads(error.read().decode("utf-8"))
+
+          assert status in {200, 502}, "Unexpected Naif diagnostic HTTP status"
+          assert payload.get("provider") == "NAIF", "Unexpected diagnostic provider"
+          assert payload.get("symbol") == "XAUUSD", "Unexpected diagnostic instrument"
+          assert payload.get("signal_eligible") is False
+          assert payload.get("execution_enabled") is False
+          assert payload.get("status") in {
+              "PROBE_PASSED", "DIAGNOSTIC_ONLY", "UNCONFIRMED", "UNAVAILABLE"
+          }, "Unexpected Naif diagnostic status"
+          # Do not print prices, credentials, or provider error details in CI logs.
+          rate = payload.get("rate") or {}
+          candles = payload.get("candle_diagnostics") or {}
+          print("NAIF_READ_ONLY_DIAGNOSTIC", json.dumps({
+              "http_status": status,
+              "status": payload.get("status"),
+              "reason": payload.get("reason"),
+              "plan": payload.get("plan"),
+              "refresh": payload.get("refresh"),
+              "daily_requests_remaining": payload.get("daily_requests_remaining"),
+              "history_resolutions": payload.get("history_resolutions"),
+              "rate_age_seconds": rate.get("age_seconds"),
+              "rate_valid": rate.get("valid"),
+              "candle_diagnostics": candles,
+              "signal_eligible": payload.get("signal_eligible"),
+              "execution_enabled": payload.get("execution_enabled")
+          }, ensure_ascii=False))
+          PY
