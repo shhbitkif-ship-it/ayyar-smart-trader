@@ -2167,11 +2167,27 @@ function refreshCachedSnapshotFreshness(snapshot,now=Date.now()) {
 async function discoverAyarInstrument() {
   const endpoint="https://cdn.tsetmc.com/api/Instrument/GetInstrumentSearch/"+encodeURIComponent("عیار");
   try {
-    const response=await fetch(endpoint,{
-      headers:{accept:"application/json","user-agent":"Mozilla/5.0 AyyarSmartTrader/1.0"},
-      signal:AbortSignal.timeout(8000)
-    });
-    if(!response.ok) throw new Error("TSETMC instrument search HTTP "+response.status);
+    let response=null,lastError=null,attempts=0;
+    for(let attempt=1;attempt<=2;attempt++) {
+      attempts=attempt;
+      try {
+        response=await fetch(endpoint,{
+          headers:{accept:"application/json","user-agent":"Mozilla/5.0 AyyarSmartTrader/1.0"},
+          signal:AbortSignal.timeout(10000)
+        });
+        if(response.ok) break;
+        if(![429,500,502,503,504].includes(response.status)||attempt===2)
+          throw new Error("TSETMC instrument search HTTP "+response.status);
+        lastError=new Error("TSETMC instrument search HTTP "+response.status);
+      } catch(error) {
+        lastError=error;
+        const transient=error?.name==="AbortError"||error?.name==="TimeoutError"||
+          error instanceof TypeError||/network|fetch failed|timeout/i.test(String(error?.message||""));
+        if(!transient||attempt===2) throw error;
+      }
+      await new Promise(resolve=>setTimeout(resolve,300));
+    }
+    if(!response?.ok) throw lastError||new Error("TSETMC instrument search unavailable");
     const payload=await response.json();
     const rows=Array.isArray(payload)?payload:
       Array.isArray(payload?.instrumentSearch)?payload.instrumentSearch:
@@ -2235,16 +2251,33 @@ async function fetchAyarMarketSnapshot(insCode,now=Date.now()) {
   const headers={accept:"application/json","user-agent":"Mozilla/5.0 AyyarSmartTrader/1.0"};
   const request=async path=>{
     const endpoint=path.split("/")[0],started=Date.now();
-    try {
-      const response=await fetch(base+path,{headers,signal:AbortSignal.timeout(8000)});
-      if(!response.ok) return {ok:false,endpoint,http_status:response.status,elapsed_ms:Date.now()-started,error:"HTTP_ERROR"};
-      const data=await response.json();
-      return {ok:true,endpoint,http_status:response.status,elapsed_ms:Date.now()-started,data,
-        response_keys:Object.keys(data??{}).slice(0,12)};
-    } catch(error) {
-      return {ok:false,endpoint,http_status:null,elapsed_ms:Date.now()-started,
-        error:String(error?.name==="AbortError"||error?.name==="TimeoutError"?"TIMEOUT":error?.message||"FETCH_ERROR").slice(0,120)};
+    let lastError=null,lastStatus=null;
+    for(let attempt=1;attempt<=2;attempt++) {
+      try {
+        const response=await fetch(base+path,{headers,signal:AbortSignal.timeout(10000)});
+        lastStatus=response.status;
+        if(response.ok) {
+          const data=await response.json();
+          return {ok:true,endpoint,http_status:response.status,attempts:attempt,
+            elapsed_ms:Date.now()-started,data,response_keys:Object.keys(data??{}).slice(0,12)};
+        }
+        lastError="HTTP_ERROR";
+        if(![429,500,502,503,504].includes(response.status)||attempt===2)
+          return {ok:false,endpoint,http_status:response.status,attempts:attempt,
+            elapsed_ms:Date.now()-started,error:lastError};
+      } catch(error) {
+        lastError=String(error?.name==="AbortError"||error?.name==="TimeoutError"
+          ?"TIMEOUT":error?.message||"FETCH_ERROR").slice(0,120);
+        const transient=error?.name==="AbortError"||error?.name==="TimeoutError"||
+          error instanceof TypeError||/network|fetch failed|timeout/i.test(String(error?.message||""));
+        if(!transient||attempt===2)
+          return {ok:false,endpoint,http_status:lastStatus,attempts:attempt,
+            elapsed_ms:Date.now()-started,error:lastError};
+      }
+      await new Promise(resolve=>setTimeout(resolve,300));
     }
+    return {ok:false,endpoint,http_status:lastStatus,attempts:2,
+      elapsed_ms:Date.now()-started,error:lastError||"FETCH_ERROR"};
   };
   try {
     const results=await Promise.all([
