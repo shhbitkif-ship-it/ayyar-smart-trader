@@ -1773,7 +1773,7 @@ test("misaligned XAUS diagnostics include optional Yahoo timezone metadata witho
     assert.equal(body.status,"UNAVAILABLE");
     assert.deepEqual(body.candles,[]);
     assert.match(body.error,/exchange_timezone_name/);
-    assert.match(body.error,/America\\/New_York/);
+    assert.ok(body.error.includes("\"exchange_timezone_name\":\"America/New_York\""));
     assert.match(body.error,/gmtoffset/);
   } finally { globalThis.fetch=originalFetch; }
 });
