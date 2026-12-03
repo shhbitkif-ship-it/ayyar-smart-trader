@@ -2991,7 +2991,7 @@ export default {
         bid&&ask&&finitePositive(bid.price)&&finitePositive(bid.volume)&&
         finitePositive(ask.price)&&finitePositive(ask.volume)&&
         Number(ask.price)>=Number(bid.price)&&
-        Number.isInteger(payload?.trade_tape_sample_count)&&payload.trade_tape_sample_count>0&&
+        Number.isInteger(payload?.trade_tape_sample_count)&&payload.trade_tape_sample_count>=0&&
         Number.isInteger(payload?.order_book_levels)&&payload.order_book_levels>0;
       if(!valid) return json({status:"REJECTED",error:"Relay payload failed identity, freshness, price, NAV, or liquidity validation",
         signal_eligible:false,execution_enabled:false},422);
