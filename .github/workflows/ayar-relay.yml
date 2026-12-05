@@ -38,6 +38,7 @@ jobs:
           import urllib.parse
           import urllib.request
           from datetime import datetime, timezone
+          from zoneinfo import ZoneInfo
 
           BASE = "https://cdn.tsetmc.com/api/"
           HEADERS = {
@@ -86,6 +87,19 @@ jobs:
               return number
 
           started = time.monotonic()
+          # GitHub scheduled workflows can start late. Do not query or relay
+          # TSETMC order-book data after the Tehran equity session has ended.
+          tehran_now = datetime.now(ZoneInfo("Asia/Tehran"))
+          is_trading_day = tehran_now.weekday() in {5, 6, 0, 1, 2}
+          local_minute = tehran_now.hour * 60 + tehran_now.minute
+          in_market_session = 9 * 60 <= local_minute < 12 * 60 + 30
+          if not is_trading_day or not in_market_session:
+              print("AYAR_RELAY_SKIPPED_OUTSIDE_MARKET_SESSION", json.dumps({
+                  "tehran_time": tehran_now.isoformat(),
+                  "weekday": tehran_now.strftime("%A"),
+                  "reason": "TSETMC relay is limited to Saturday-Wednesday, 09:00-12:30 Asia/Tehran"
+              }, ensure_ascii=False))
+              raise SystemExit(0)
           oidc_url = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL", "")
           oidc_request_token = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "")
           if not oidc_url or not oidc_request_token:
