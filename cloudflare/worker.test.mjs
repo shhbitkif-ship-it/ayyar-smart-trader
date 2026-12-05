@@ -3728,7 +3728,7 @@ test("scheduled monitor checks every registered paper account using fresh comple
   const originalFetch=globalThis.fetch;
   globalThis.fetch=async()=>new Response(JSON.stringify(xausChartFixture(candles)),{status:200});
   try{
-    const result=await worker.scheduled({cron:"*/5 * * * *",scheduledTime:scheduledAt},env);
+    const result=await worker.scheduled({cron:"*/5 * * * *",scheduledTime:Date.now()},env);
     assert.equal(result.status,"OK");
     assert.equal(result.accounts_checked,1);
     assert.equal(result.closed_trades,1,JSON.stringify(result));
