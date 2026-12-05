@@ -1,0 +1,100 @@
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Literal
+
+from pydantic import ValidationError
+
+from .historical_quality import inspect_candle_series
+from .schemas import Candle
+
+INTERVAL_MS = {"m15": 900_000, "h1": 3_600_000}
+
+
+class HistoricalImportError(ValueError):
+    pass
+
+
+def import_dukascopy_csv(
+    raw_csv: bytes, *, timeframe: Literal["m15", "h1"],
+    price_side: Literal["bid", "ask"], source_url: str,
+    retrieved_at: datetime | None = None,
+) -> tuple[list[Candle], dict]:
+    """Parse Dukascopy-node CSV without sorting, filling, or shifting timestamps.
+
+    Source timestamps are Unix epoch milliseconds in UTC at candle open.
+    The returned manifest is research-only and never grants live eligibility.
+    """
+    if timeframe not in INTERVAL_MS:
+        raise HistoricalImportError("Only m15 and h1 pilot intervals are supported.")
+    if not source_url.startswith("https://") or not source_url.strip():
+        raise HistoricalImportError("A provenance HTTPS source URL is required.")
+    try:
+        decoded = raw_csv.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise HistoricalImportError("CSV must be UTF-8.") from exc
+    reader = csv.DictReader(io.StringIO(decoded, newline=""))
+    required = {"timestamp", "open", "high", "low", "close"}
+    if reader.fieldnames is None or not required.issubset(set(reader.fieldnames)):
+        raise HistoricalImportError("CSV requires timestamp,open,high,low,close columns.")
+    candles: list[Candle] = []
+    row_errors: list[dict] = []
+    interval_ms = INTERVAL_MS[timeframe]
+    for row_number, row in enumerate(reader, start=2):
+        try:
+            stamp = int(row["timestamp"])
+            if stamp <= 0 or stamp % interval_ms != 0:
+                raise ValueError("timestamp is not aligned to the UTC interval-open boundary")
+            candle_data = {
+                "timestamp": datetime.fromtimestamp(stamp / 1000, tz=timezone.utc),
+                "open": float(row["open"]), "high": float(row["high"]),
+                "low": float(row["low"]), "close": float(row["close"]),
+            }
+            if row.get("volume") not in (None, ""):
+                candle_data["volume"] = float(row["volume"])
+            candles.append(Candle.model_validate(candle_data))
+        except (ValueError, TypeError, OverflowError, ValidationError) as exc:
+            row_errors.append({"row": row_number, "error": str(exc)[:240]})
+    if not candles and not row_errors:
+        raise HistoricalImportError("CSV contains no candle rows.")
+    audit = inspect_candle_series(candles, "15m" if timeframe == "m15" else "1h") if candles else {"status": "INVALID"}
+    status = "INVALID" if row_errors or audit["status"] == "INVALID" else audit["status"]
+    retrieved = retrieved_at or datetime.now(timezone.utc)
+    if retrieved.tzinfo is None or retrieved.utcoffset() is None:
+        raise HistoricalImportError("retrieved_at must be timezone-aware.")
+    manifest = {
+        "dataset_class": "HISTORICAL_RESEARCH", "provider": "DUKASCOPY_VIA_DUKASCOPY_NODE",
+        "instrument": "XAUUSD", "quote_currency": "USD", "price_side": price_side.upper(),
+        "timeframe": timeframe, "timestamp_unit": "unix_epoch_milliseconds",
+        "timestamp_timezone": "UTC", "timestamp_semantics": "candle_open",
+        "source_url": source_url, "retrieved_at_utc": retrieved.astimezone(timezone.utc).isoformat(),
+        "source_file_bytes": len(raw_csv), "sha256": hashlib.sha256(raw_csv).hexdigest(),
+        "row_count": len(candles) + len(row_errors), "valid_candle_count": len(candles),
+        "first_timestamp_utc": audit.get("first_timestamp_utc"),
+        "last_timestamp_utc": audit.get("last_timestamp_utc"),
+        "gap_count": audit.get("gap_count", 0), "missing_intervals": audit.get("missing_intervals", 0),
+        "duplicate_count": audit.get("duplicate_count", 0),
+        "out_of_order_count": audit.get("out_of_order_count", 0),
+        "misaligned_count": audit.get("misaligned_count", 0) + len(row_errors),
+        "row_errors": row_errors[:100], "row_errors_truncated": len(row_errors) > 100,
+        "quality_status": status, "live_eligible": False,
+        "backtest_eligible": status == "CLEAN" and len(candles) >= 60,
+        "interpolation_applied": False,
+        "note": "Research-only broker/OTC spot history. Gaps are not treated as session closures and are never filled.",
+    }
+    return candles, manifest
+
+
+def write_import_artifacts(raw_path: str, timeframe: str, price_side: str, source_url: str) -> dict:
+    path = Path(raw_path)
+    candles, manifest = import_dukascopy_csv(
+        path.read_bytes(), timeframe=timeframe, price_side=price_side, source_url=source_url
+    )
+    output = path.with_suffix(path.suffix + ".manifest.json")
+    output.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return {"manifest_path": str(output), "manifest": manifest, "candles": len(candles)}
