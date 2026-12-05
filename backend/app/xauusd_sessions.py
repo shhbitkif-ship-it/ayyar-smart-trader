@@ -8,7 +8,7 @@ complete or backtest-eligible.
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 NEW_YORK = ZoneInfo("America/New_York")
@@ -41,6 +41,27 @@ def is_regular_session_open(timestamp: datetime) -> bool:
     if weekday == 4:  # Friday
         return minute_of_day < 17 * 60
     return minute_of_day < 17 * 60 or minute_of_day >= 18 * 60
+
+
+def classify_gap_window(previous: datetime, current: datetime, interval_minutes: int) -> str:
+    """Classify missing candle opens against the base weekly session, never admission."""
+    if interval_minutes <= 0:
+        raise ValueError("interval_minutes must be positive")
+    if previous.tzinfo is None or previous.utcoffset() is None:
+        raise ValueError("previous must be timezone-aware")
+    if current.tzinfo is None or current.utcoffset() is None:
+        raise ValueError("current must be timezone-aware")
+    previous_utc = previous.astimezone(timezone.utc)
+    current_utc = current.astimezone(timezone.utc)
+    step = timedelta(minutes=interval_minutes)
+    if current_utc <= previous_utc or (current_utc - previous_utc).total_seconds() % step.total_seconds():
+        raise ValueError("gap endpoints must be increasing and interval-aligned")
+    cursor = previous_utc + step
+    while cursor < current_utc:
+        if is_regular_session_open(cursor):
+            return "overlaps_regular_session"
+        cursor += step
+    return "outside_regular_session"
 
 
 def session_calendar_metadata() -> dict:
