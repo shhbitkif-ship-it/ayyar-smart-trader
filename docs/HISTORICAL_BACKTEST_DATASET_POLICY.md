@@ -41,3 +41,14 @@ Start with closed calendar years **2024 and 2025**, XAU/USD, **M15 and H1**, BID
 ## Current decision
 
 The sources are selected for a pilot, **not yet approved as clean backtest input**. The first engineering task is to import a small 2024/2025 sample, produce an auditable manifest, and inspect the gaps before considering a session calendar. Do not relax live candle continuity checks to make historical data pass.
+## Import command
+
+After downloading a closed-period CSV with `dukascopy-node` (instrument `xauusd`, UTC offset `0`, `m15` or `h1`, and explicit `bid`/`ask` side), validate it from the backend directory:
+
+```bash
+PYTHONPATH=. python -m app.historical_import ./path/to/xauusd.csv \
+  --timeframe m15 --price-side bid \
+  --source-url https://www.dukascopy-node.app/quick-start
+```
+
+The command writes a sibling `.manifest.json` file. It does not change the CSV, infer missing candles, or make the data live. The current importer accepts only M15/H1 pilot intervals and only marks a dataset backtest-eligible when it is CLEAN and has at least 60 valid candles. A production-scale 2024–2025 dataset still needs downloading and separate audit before use.
