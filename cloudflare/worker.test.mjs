@@ -1691,9 +1691,14 @@ test("OHLC endpoint reports missing intervals without fabricating candles", asyn
   const intervalMs=3600000,lastClosed=Math.floor(Date.now()/intervalMs)*intervalMs-intervalMs;
   const candles=Array.from({length:80},(_,i)=>{const close=2600+i*.1;return {timestamp:new Date(lastClosed-(79-i)*intervalMs).toISOString(),open:close,high:close+1,low:close-1,close};});
   const sessionTime=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
-  const gapIndex=candles.findIndex(candle=>{
+  const gapIndex=candles.findIndex((candle,index)=>{
     const parts=Object.fromEntries(sessionTime.formatToParts(new Date(candle.timestamp)).map(part=>[part.type,part.value]));
-    return ["Mon","Tue","Wed","Thu","Fri"].includes(parts.weekday)&&Number(parts.hour)>=10&&Number(parts.hour)<16;
+    // Pick a midday weekday candle strictly inside the fixture. The first
+    // qualifying candle can be index 0 on some weekdays, which only removes
+    // the leading sample and does not create an internal gap.
+    return index>0&&index<candles.length-1&&
+      ["Mon","Tue","Wed","Thu","Fri"].includes(parts.weekday)&&
+      Number(parts.hour)>=11&&Number(parts.hour)<15;
   });
   assert.notEqual(gapIndex,-1,"fixture must remove a candle during an open XAU session");
   candles.splice(gapIndex,1);
@@ -4331,6 +4336,8 @@ test("scheduled paper monitor refuses BIQUOTE candles with gaps and leaves open 
     body:JSON.stringify({symbol:"XAUUSD",side:"BUY",quantity:0.1,entry_price:2000,stop_loss:1990,take_profit:2020})
   }),env);
   assert.equal(opened.status,201);
+  const originalNow=Date.now;
+  Date.now=()=>Date.parse("2026-11-27T21:00:00Z");
   const intervalMs=900000,currentBucket=Math.floor(Date.now()/intervalMs)*intervalMs;
   const bars=[{openTime:new Date(currentBucket).toISOString(),open:2000,high:2001,low:1999,
     close:2000,volume:0,tickVolume:10,isOpen:true}];
@@ -4365,7 +4372,7 @@ test("scheduled paper monitor refuses BIQUOTE candles with gaps and leaves open 
     assert.equal(statusStore.get("paper-monitor:latest").data_quality_diagnostics.unexpected_gap_count,1);
     assert.equal(statusStore.get("paper-monitor:latest").data_quality_diagnostics.unexpected_missing_intervals,1);
     assert.equal(statusStore.get("paper-monitor:latest").execution_enabled,false);
-  }finally{globalThis.fetch=originalFetch;}
+  }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
 });
 
 

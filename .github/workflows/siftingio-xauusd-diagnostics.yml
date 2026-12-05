@@ -1,0 +1,75 @@
+name: SiftingIO XAUUSD diagnostics
+
+on:
+  push:
+    branches: [main, fix/live-consensus-gate-market-sources]
+    paths:
+      - ".github/workflows/siftingio-xauusd-diagnostics.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/siftingio-xauusd-diagnostics.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  read-only-xauusd-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read Cloudflare's scheduled SiftingIO diagnostic
+        run: |
+          python - <<'PY'
+          import json, urllib.request
+          from datetime import datetime, timezone
+
+          url = "https://ayyar-smart-trader-api.ayyar-smart-trader.workers.dev/v1/market/diagnostics/siftingio"
+          req = urllib.request.Request(url, headers={
+              "Accept": "application/json",
+              "User-Agent": "AyyarSmartTrader-SiftingDiagnostics/1.1"
+          })
+          with urllib.request.urlopen(req, timeout=20) as response:
+              if response.status != 200:
+                  raise SystemExit("Cloudflare diagnostic endpoint returned HTTP " + str(response.status))
+              data = json.loads(response.read().decode("utf-8"))
+
+          if data.get("provider") != "SIFTINGIO" or data.get("symbol") != "XAUUSD":
+              raise SystemExit("Unexpected Cloudflare diagnostic identity")
+          if data.get("signal_eligible") is not False or data.get("execution_enabled") is not False:
+              raise SystemExit("Safety invariant violated: signal or execution flag enabled")
+
+          age = data.get("age_seconds")
+          if not isinstance(age, (int, float)) or age < 0 or age > 7200 or data.get("stale") is True:
+              raise SystemExit("No recent Cloudflare SiftingIO diagnostic snapshot")
+
+          sifting = data.get("siftingio") or {}
+          quote = sifting.get("quote") or {}
+          bars = sifting.get("bars") or {}
+          report = {
+              "provider": "SiftingIO",
+              "source": "Cloudflare Worker scheduled diagnostic",
+              "snapshot_status": data.get("status"),
+              "snapshot_age_seconds": age,
+              "scheduled_at": data.get("scheduled_at"),
+              "completed_at": data.get("completed_at"),
+              "quote_status": quote.get("status"),
+              "quote_age_seconds": quote.get("age_seconds"),
+              "bars_status": bars.get("status"),
+              "bars_interval": bars.get("interval"),
+              "bars_count": bars.get("candle_count"),
+              "bars_age_seconds": bars.get("age_seconds"),
+              "bars_data_quality": bars.get("data_quality"),
+              "bars_gap_count": bars.get("gap_count"),
+              "unexpected_gap_count": bars.get("unexpected_gap_count"),
+              "provider_independence_status": data.get("provider_independence_status"),
+              "signal_eligible": False,
+              "execution_enabled": False
+          }
+          print("SIFTINGIO_XAUUSD_DIAGNOSTICS", json.dumps(report, sort_keys=True))
+          if data.get("status") == "PROBE_PASSED":
+              print("classification=CONDITIONAL_CANDIDATE_REQUIRES_MULTI_SESSION_LINEAGE_REVIEW")
+          else:
+              print("classification=CONDITIONAL_CANDIDATE_NOT_YET_VALIDATED")
+          PY

@@ -1,0 +1,103 @@
+name: AlgoSpecial historical XAUUSD diagnostics
+
+on:
+  push:
+    branches: [main, fix/live-consensus-gate-market-sources]
+    paths:
+      - ".github/workflows/algospecial-historical-diagnostics.yml"
+  workflow_dispatch:
+  schedule:
+    - cron: '17 6 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  historical-data-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate public historical M15 sample without promoting it to live data
+        env:
+          DIAGNOSTIC_USER_AGENT: AyyarSmartTrader-HistoricalDiagnostics/1.0
+        run: |
+          python - <<'PY'
+          import json, math, os, time, urllib.parse, urllib.request
+          from collections import Counter
+          from datetime import datetime, timezone
+
+          base = "https://www.algospecial.com"
+          params = {
+              "symbol": "XAUUSD",
+              "tf": "M15",
+              "from": "2026-10-01",
+              "to": "2026-10-03",
+              "format": "json",
+          }
+          url = base + "/api/ohlc.php?" + urllib.parse.urlencode(params)
+          req = urllib.request.Request(url, headers={
+              "Accept": "application/json",
+              "User-Agent": os.environ["DIAGNOSTIC_USER_AGENT"],
+          })
+          started = time.time()
+          with urllib.request.urlopen(req, timeout=30) as response:
+              payload = json.loads(response.read().decode("utf-8"))
+              http_status = response.status
+              headers = {k.lower(): v for k, v in response.headers.items()}
+
+          rows = payload.get("data") if isinstance(payload, dict) else None
+          if not isinstance(rows, list):
+              raise SystemExit("Unexpected AlgoSpecial response schema: data[] missing")
+
+          valid = 0
+          malformed = 0
+          timestamps = []
+          violations = 0
+          for row in rows:
+              try:
+                  stamp = datetime.strptime(row["Timestamp"], "%Y.%m.%d %H:%M:%S")
+                  values = [float(row[k]) for k in ("Open", "High", "Low", "Close")]
+                  if not all(math.isfinite(v) and v > 0 for v in values):
+                      raise ValueError("non-positive/non-finite OHLC")
+                  o, h, l, c = values
+                  if h < max(o, l, c) or l > min(o, h, c):
+                      violations += 1
+                  timestamps.append(stamp)
+                  valid += 1
+              except Exception:
+                  malformed += 1
+
+          ordered = sorted(timestamps)
+          duplicates = len(ordered) - len(set(ordered))
+          deltas = Counter(
+              int((right-left).total_seconds())
+              for left, right in zip(ordered, ordered[1:])
+          )
+          # The timestamps are intentionally kept naive: the provider documents
+          # broker-server time but does not identify a fixed UTC offset/DST rule.
+          report = {
+              "provider": "AlgoSpecial",
+              "classification": "HISTORICAL_ONLY_NOT_LIVE",
+              "http_status": http_status,
+              "elapsed_ms": round((time.time()-started)*1000),
+              "content_type": headers.get("content-type"),
+              "requested_symbol": "XAUUSD",
+              "requested_interval": "M15",
+              "requested_range": ["2026-10-01", "2026-10-03"],
+              "returned_rows": len(rows),
+              "valid_rows": valid,
+              "malformed_rows": malformed,
+              "ohlc_violations": violations,
+              "duplicate_timestamps": duplicates,
+              "timestamp_semantics": "NAIVE_BROKER_SERVER_TIME_UNRESOLVED",
+              "most_common_timestamp_deltas_seconds": deltas.most_common(5),
+              "first_timestamp_raw": ordered[0].strftime("%Y-%m-%d %H:%M:%S") if ordered else None,
+              "last_timestamp_raw": ordered[-1].strftime("%Y-%m-%d %H:%M:%S") if ordered else None,
+              "price_values_logged": False,
+              "signal_eligible": False,
+              "execution_enabled": False,
+          }
+          print("ALGOSPECIAL_HISTORICAL_DIAGNOSTICS", json.dumps(report, sort_keys=True))
+          if not rows or valid == 0 or malformed or violations or duplicates:
+              raise SystemExit("Historical data validation failed; see diagnostics")
+          PY

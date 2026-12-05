@@ -147,6 +147,20 @@ jobs:
                           "missing_intervals":intervals-1
                       })
               last = timestamps[-1] if timestamps else None
+              # Report timestamp phase against the declared interval; never shift or normalize provider data.
+              offsets = {}
+              for ts in timestamps:
+                  offset = round(ts % seconds, 3)
+                  offsets[offset] = offsets.get(offset, 0) + 1
+              offset_distribution = [
+                  {"offset_seconds":offset,"count":count}
+                  for offset,count in sorted(offsets.items(), key=lambda item:item[1], reverse=True)[:12]
+              ]
+              chart_meta = payload.get("meta") if isinstance(payload.get("meta"),dict) else {}
+              if not chart_meta:
+                  chart = payload.get("chart") if isinstance(payload.get("chart"),dict) else {}
+                  chart_results = chart.get("result") if isinstance(chart.get("result"),list) else []
+                  chart_meta = chart_results[0].get("meta",{}) if chart_results and isinstance(chart_results[0],dict) else {}
               results[interval] = {
                   "http_status":http_status,
                   "elapsed_ms":round((time.time()-started)*1000),
@@ -159,6 +173,12 @@ jobs:
                   "unique_query_cache_bypass":cache_bypass,
                   "cache_bypass_as_of_changed":cache_bypass.get("as_of") != as_of if cache_bypass.get("as_of") else None,
                   "payload_top_level_keys":sorted(payload.keys()) if isinstance(payload,dict) else [],
+                  "chart_metadata_keys":sorted(chart_meta.keys()) if isinstance(chart_meta,dict) else [],
+                  "chart_symbol":chart_meta.get("symbol"),
+                  "exchange_timezone_name":chart_meta.get("exchangeTimezoneName"),
+                  "timezone":chart_meta.get("timezone"),
+                  "gmtoffset":chart_meta.get("gmtoffset"),
+                  "data_granularity":chart_meta.get("dataGranularity"),
                   "data_state_keys":sorted(state.keys()) if isinstance(state,dict) else [],
                   "data_state_age_raw":state.get("age_seconds"),
                   "data_state_as_of_raw":as_of,
@@ -173,6 +193,10 @@ jobs:
                   "first_point_at":datetime.fromtimestamp(timestamps[0],timezone.utc).isoformat() if timestamps else None,
                   "last_point_at":datetime.fromtimestamp(last,timezone.utc).isoformat() if last else None,
                   "last_point_age_seconds":round(time.time()-last,2) if last else None,
+                  "last_point_interval_offset_seconds":round(last % seconds,3) if last else None,
+                  "aligned_point_count":sum(count for offset,count in offsets.items() if offset==0),
+                  "distinct_interval_offset_count":len(offsets),
+                  "interval_offset_distribution":offset_distribution,
                   "gap_count":len(gaps),
                   "largest_missing_intervals":max((g["missing_intervals"] for g in gaps),default=0),
                   "gap_examples":gaps[:10]
