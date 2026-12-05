@@ -93,7 +93,6 @@ jobs:
 
   production-smoke:
     name: Production API smoke tests
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - name: Check deployed Worker health and safety endpoints
