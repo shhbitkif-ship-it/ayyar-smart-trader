@@ -3728,7 +3728,7 @@ test("scheduled monitor checks every registered paper account using fresh comple
   const originalFetch=globalThis.fetch;
   globalThis.fetch=async()=>new Response(JSON.stringify(xausChartFixture(candles)),{status:200});
   try{
-    const result=await worker.scheduled({cron:"*/5 * * * *",scheduledTime:Date.parse("2026-11-27T21:00:00Z")},env);
+    const result=await worker.scheduled({cron:"*/5 * * * *",scheduledTime:scheduledAt},env);
     assert.equal(result.status,"OK");
     assert.equal(result.accounts_checked,1);
     assert.equal(result.closed_trades,1,JSON.stringify(result));
@@ -4331,7 +4331,10 @@ test("scheduled paper monitor refuses BIQUOTE candles with gaps and leaves open 
     body:JSON.stringify({symbol:"XAUUSD",side:"BUY",quantity:0.1,entry_price:2000,stop_loss:1990,take_profit:2020})
   }),env);
   assert.equal(opened.status,201);
-  const intervalMs=900000,currentBucket=Math.floor(Date.now()/intervalMs)*intervalMs;
+  const scheduledAt=Date.parse("2026-11-27T21:00:00Z");
+  const originalNow=Date.now;
+  Date.now=()=>scheduledAt;
+  const intervalMs=900000,currentBucket=Math.floor(scheduledAt/intervalMs)*intervalMs;
   const bars=[{openTime:new Date(currentBucket).toISOString(),open:2000,high:2001,low:1999,
     close:2000,volume:0,tickVolume:10,isOpen:true}];
   for(let i=0;i<70;i++){
@@ -4365,7 +4368,7 @@ test("scheduled paper monitor refuses BIQUOTE candles with gaps and leaves open 
     assert.equal(statusStore.get("paper-monitor:latest").data_quality_diagnostics.unexpected_gap_count,1);
     assert.equal(statusStore.get("paper-monitor:latest").data_quality_diagnostics.unexpected_missing_intervals,1);
     assert.equal(statusStore.get("paper-monitor:latest").execution_enabled,false);
-  }finally{globalThis.fetch=originalFetch;}
+  }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
 });
 
 
