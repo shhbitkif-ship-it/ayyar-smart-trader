@@ -12,6 +12,7 @@ from pydantic import ValidationError
 
 from .historical_quality import inspect_candle_series
 from .schemas import Candle
+from .xauusd_sessions import classify_gap_window, session_calendar_metadata
 
 INTERVAL_MS = {"m15": 900_000, "h1": 3_600_000}
 
@@ -64,6 +65,19 @@ def import_dukascopy_csv(
         raise HistoricalImportError("CSV contains no candle rows.")
     audit = inspect_candle_series(candles, "15m" if timeframe == "m15" else "1h") if candles else {"status": "INVALID"}
     status = "INVALID" if row_errors or audit["status"] == "INVALID" else audit["status"]
+    interval_minutes = 15 if timeframe == "m15" else 60
+    annotated_gap_windows = []
+    for gap in audit.get("gap_windows", []):
+        annotated = dict(gap)
+        if gap.get("from_utc") and gap.get("to_utc"):
+            annotated["base_session_classification"] = classify_gap_window(
+                datetime.fromisoformat(gap["from_utc"]),
+                datetime.fromisoformat(gap["to_utc"]),
+                interval_minutes,
+            )
+        else:
+            annotated["base_session_classification"] = "unknown"
+        annotated_gap_windows.append(annotated)
     retrieved = retrieved_at or datetime.now(timezone.utc)
     if retrieved.tzinfo is None or retrieved.utcoffset() is None:
         raise HistoricalImportError("retrieved_at must be timezone-aware.")
@@ -79,7 +93,8 @@ def import_dukascopy_csv(
         "first_timestamp_utc": audit.get("first_timestamp_utc"),
         "last_timestamp_utc": audit.get("last_timestamp_utc"),
         "gap_count": audit.get("gap_count", 0), "missing_intervals": audit.get("missing_intervals", 0),
-        "gap_windows": audit.get("gap_windows", []),
+        "gap_windows": annotated_gap_windows,
+        "session_calendar": session_calendar_metadata(),
         "gap_windows_truncated": audit.get("gap_windows_truncated", False),
         "duplicate_count": audit.get("duplicate_count", 0),
         "out_of_order_count": audit.get("out_of_order_count", 0),
