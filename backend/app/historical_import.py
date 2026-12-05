@@ -98,3 +98,19 @@ def write_import_artifacts(raw_path: str, timeframe: str, price_side: str, sourc
     output = path.with_suffix(path.suffix + ".manifest.json")
     output.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return {"manifest_path": str(output), "manifest": manifest, "candles": len(candles)}
+
+def main() -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Validate Dukascopy XAU/USD historical CSV (research only).")
+    parser.add_argument("csv_path")
+    parser.add_argument("--timeframe", choices=("m15", "h1"), required=True)
+    parser.add_argument("--price-side", choices=("bid", "ask"), required=True)
+    parser.add_argument("--source-url", required=True)
+    args = parser.parse_args()
+    result = write_import_artifacts(args.csv_path, args.timeframe, args.price_side, args.source_url)
+    print(json.dumps({"manifest_path": result["manifest_path"], "manifest": result["manifest"]}, indent=2, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()
