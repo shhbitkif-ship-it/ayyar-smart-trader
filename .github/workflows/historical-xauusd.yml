@@ -1,0 +1,121 @@
+name: Historical XAUUSD download and audit
+
+on:
+  workflow_dispatch:
+    inputs:
+      from_date:
+        description: Start date inclusive (UTC)
+        required: true
+        default: '2024-01-02'
+        type: string
+      to_date:
+        description: End date exclusive (UTC)
+        required: true
+        default: '2024-01-09'
+        type: string
+      timeframe:
+        description: Candle interval
+        required: true
+        default: m15
+        type: choice
+        options:
+          - m15
+          - h1
+      price_side:
+        description: Dukascopy quote side
+        required: true
+        default: bid
+        type: choice
+        options:
+          - bid
+          - ask
+
+permissions:
+  contents: read
+
+jobs:
+  download-and-audit:
+    name: Download and audit historical XAUUSD
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install audit dependencies
+        working-directory: backend
+        run: pip install -r requirements.txt
+
+      - name: Validate date range
+        env:
+          FROM_DATE: ${{ inputs.from_date }}
+          TO_DATE: ${{ inputs.to_date }}
+        run: |
+          python - <<'PY'
+          import os
+          from datetime import date
+          start = date.fromisoformat(os.environ['FROM_DATE'])
+          end = date.fromisoformat(os.environ['TO_DATE'])
+          if end <= start:
+              raise SystemExit('to_date must be later than from_date')
+          if (end - start).days > 740:
+              raise SystemExit('A single run is limited to 740 days; split larger ranges.')
+          PY
+
+      - name: Download closed-period Dukascopy candles
+        env:
+          FROM_DATE: ${{ inputs.from_date }}
+          TO_DATE: ${{ inputs.to_date }}
+          TIMEFRAME: ${{ inputs.timeframe }}
+          PRICE_SIDE: ${{ inputs.price_side }}
+        run: |
+          mkdir -p historical-download
+          npx --yes dukascopy-node@1.52.0 \
+            -i xauusd \
+            -from "$FROM_DATE" -to "$TO_DATE" \
+            -t "$TIMEFRAME" -p "$PRICE_SIDE" -utc 0 \
+            -f csv -dir ./historical-download \
+            -fn "xauusd-${TIMEFRAME}-${PRICE_SIDE}-${FROM_DATE}-${TO_DATE}" \
+            --batch-size 4 --batch-pause 2000 --retries 3 --cache \
+            --cache-path ./.dukascopy-cache
+
+      - name: Validate CSV and generate provenance manifest
+        env:
+          FROM_DATE: ${{ inputs.from_date }}
+          TO_DATE: ${{ inputs.to_date }}
+          TIMEFRAME: ${{ inputs.timeframe }}
+          PRICE_SIDE: ${{ inputs.price_side }}
+        run: |
+          shopt -s nullglob
+          files=(historical-download/*.csv)
+          if [ ${#files[@]} -ne 1 ]; then
+            echo "Expected exactly one CSV, found ${#files[@]}"
+            ls -lah historical-download
+            exit 1
+          fi
+          cd backend
+          PYTHONPATH=. python -m app.historical_import "../${files[0]}" \
+            --timeframe "$TIMEFRAME" --price-side "$PRICE_SIDE" \
+            --source-url https://www.dukascopy-node.app/quick-start
+          cd ..
+          test -s "${files[0]}.manifest.json"
+
+      - name: Upload raw CSV and audit manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: xauusd-${{ inputs.timeframe }}-${{ inputs.price_side }}-${{ inputs.from_date }}-${{ inputs.to_date }}
+          path: historical-download/
+          if-no-files-found: error
+          retention-days: 30
