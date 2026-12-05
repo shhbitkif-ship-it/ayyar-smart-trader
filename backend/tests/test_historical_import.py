@@ -43,15 +43,23 @@ def test_import_rejects_wrong_interval_alignment_without_timestamp_phase_guessin
     assert manifest["misaligned_count"] == 1
 
 
-def test_import_rejects_invalid_ohlc_and_duplicate_rows():
+def test_import_rejects_invalid_ohlc_rows():
+    raw = csv_bytes(["1735689600000,2600,2590,2598,2601,10"])
+    candles, manifest = import_dukascopy_csv(raw, timeframe="m15", price_side="bid", source_url=SOURCE)
+    assert candles == []
+    assert manifest["quality_status"] == "INVALID"
+    assert manifest["row_errors"]
+
+
+def test_import_rejects_duplicate_valid_timestamps():
     raw = csv_bytes([
-        "1735689600000,2600,2590,2598,2601,10",
         "1735689600000,2600,2602,2598,2601,10",
+        "1735689600000,2601,2603,2599,2602,11",
     ])
     candles, manifest = import_dukascopy_csv(raw, timeframe="m15", price_side="bid", source_url=SOURCE)
+    assert len(candles) == 2
     assert manifest["quality_status"] == "INVALID"
-    assert manifest["duplicate_count"] == 0
-    assert manifest["row_errors"]
+    assert manifest["duplicate_count"] == 1
 
 
 def test_import_requires_provenance_and_timezone_aware_retrieval_time():
