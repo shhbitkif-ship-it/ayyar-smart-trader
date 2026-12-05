@@ -15,124 +15,57 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Probe quote and recent completed OHLC bars
-        env:
-          SIFTING_API_KEY: ${{ secrets.SIFTING_API_KEY }}
+      - name: Read Cloudflare's scheduled SiftingIO diagnostic
         run: |
           python - <<'PY'
-          import gzip, json, math, os, time, urllib.parse, urllib.request
+          import json, urllib.request
           from datetime import datetime, timezone
 
-          key = os.environ.get("SIFTING_API_KEY", "").strip()
-          if not key:
-              print(json.dumps({
-                  "provider": "SiftingIO",
-                  "classification": "CONDITIONAL_CANDIDATE_NOT_YET_VALIDATED",
-                  "probe_status": "SKIPPED_NO_API_KEY",
-                  "required_secret": "SIFTING_API_KEY",
-                  "signal_eligible": False,
-                  "execution_enabled": False
-              }, sort_keys=True))
-              raise SystemExit(0)
-
-          base = "https://api.sifting.io"
-          headers = {
-              "X-API-Key": key,
+          url = "https://ayyar-smart-trader-api.ayyar-smart-trader.workers.dev/v1/market/diagnostics/siftingio"
+          req = urllib.request.Request(url, headers={
               "Accept": "application/json",
-              "User-Agent": "AyyarSmartTrader-SiftingDiagnostics/1.0"
-          }
-
-          def get_json(path, compressed=False):
-              request_headers = dict(headers)
-              if compressed:
-                  request_headers["Accept-Encoding"] = "gzip"
-              req = urllib.request.Request(base + path, headers=request_headers)
-              started = time.time()
-              with urllib.request.urlopen(req, timeout=25) as response:
-                  raw = response.read()
-                  encoding = response.headers.get("Content-Encoding", "").lower()
-                  if encoding == "gzip":
-                      raw = gzip.decompress(raw)
-                  payload = json.loads(raw.decode("utf-8"))
-                  return payload, response.status, round((time.time()-started)*1000), {
-                      k.lower(): v for k, v in response.headers.items()
-                  }
-
-          now_ms = int(time.time() * 1000)
-          quote, quote_status, quote_elapsed, quote_headers = get_json(
-              "/v1/last/quote/commodities/XAUUSD"
-          )
-          if not isinstance(quote, dict) or quote.get("s") != "XAUUSD":
-              raise SystemExit("Unexpected quote schema or symbol mismatch")
-          bid, ask, quote_ts = float(quote["b"]), float(quote["a"]), int(quote["t"])
-          if not all(math.isfinite(x) and x > 0 for x in (bid, ask)) or ask < bid:
-              raise SystemExit("Invalid or crossed bid/ask")
-          quote_age_ms = now_ms - quote_ts
-          if quote_age_ms < -30000:
-              raise SystemExit("Quote timestamp is unexpectedly in the future")
-
-          start = datetime.fromtimestamp(now_ms/1000, timezone.utc).date().isoformat()
-          query = urllib.parse.urlencode({
-              "start": start, "interval": "15m", "order": "desc", "limit": 200
+              "User-Agent": "AyyarSmartTrader-SiftingDiagnostics/1.1"
           })
-          bars_payload, bars_status, bars_elapsed, bars_headers = get_json(
-              "/v1/hist/commodities/XAUUSD/bars?" + query, compressed=True
-          )
-          rows = bars_payload.get("data") if isinstance(bars_payload, dict) else None
-          if not isinstance(rows, list):
-              raise SystemExit("Unexpected bars response schema: data[] missing")
+          with urllib.request.urlopen(req, timeout=20) as response:
+              if response.status != 200:
+                  raise SystemExit("Cloudflare diagnostic endpoint returned HTTP " + str(response.status))
+              data = json.loads(response.read().decode("utf-8"))
 
-          valid = malformed = violations = duplicate_timestamps = completed = 0
-          timestamps, seen = [], set()
-          for row in rows:
-              try:
-                  ts = int(row["t"])
-                  o, h, low, c = [float(row[k]) for k in ("o", "h", "l", "c")]
-                  if not all(math.isfinite(x) and x > 0 for x in (o, h, low, c)):
-                      raise ValueError("invalid OHLC")
-                  if h < max(o, low, c) or low > min(o, h, c):
-                      violations += 1
-                  if ts in seen:
-                      duplicate_timestamps += 1
-                  seen.add(ts)
-                  timestamps.append(ts)
-                  valid += 1
-                  if ts + 15*60*1000 <= now_ms:
-                      completed += 1
-              except Exception:
-                  malformed += 1
+          if data.get("provider") != "SIFTINGIO" or data.get("symbol") != "XAUUSD":
+              raise SystemExit("Unexpected Cloudflare diagnostic identity")
+          if data.get("signal_eligible") is not False or data.get("execution_enabled") is not False:
+              raise SystemExit("Safety invariant violated: signal or execution flag enabled")
 
-          ordered = sorted(set(timestamps))
-          deltas = [(right-left)//60000 for left, right in zip(ordered, ordered[1:])]
+          age = data.get("age_seconds")
+          if not isinstance(age, (int, float)) or age < 0 or age > 7200 or data.get("stale") is True:
+              raise SystemExit("No recent Cloudflare SiftingIO diagnostic snapshot")
+
+          sifting = data.get("siftingio") or {}
+          quote = sifting.get("quote") or {}
+          bars = sifting.get("bars") or {}
           report = {
               "provider": "SiftingIO",
-              "classification": "CONDITIONAL_CANDIDATE_NOT_YET_VALIDATED",
-              "probe_status": "COMPLETED_READ_ONLY",
-              "quote_http_status": quote_status,
-              "quote_elapsed_ms": quote_elapsed,
-              "quote_age_ms": quote_age_ms,
-              "quote_timestamp_semantics": "SIFTINGIO_ENGINE_PUBLISH_TIME_UNIX_MS",
-              "bid_ask_valid": True,
-              "quote_rate_limit_remaining": quote_headers.get("x-ratelimit-remaining"),
-              "bars_http_status": bars_status,
-              "bars_elapsed_ms": bars_elapsed,
-              "bars_interval": "15m",
-              "bars_returned": len(rows),
-              "bars_valid": valid,
-              "bars_malformed": malformed,
-              "bars_ohlc_violations": violations,
-              "bars_duplicate_timestamps": duplicate_timestamps,
-              "bars_completed_count": completed,
-              "bars_timestamp_semantics": "UTC_UNIX_MS_BUCKET_OPEN",
-              "bars_first_open_utc": datetime.fromtimestamp(ordered[0]/1000, timezone.utc).isoformat() if ordered else None,
-              "bars_last_open_utc": datetime.fromtimestamp(ordered[-1]/1000, timezone.utc).isoformat() if ordered else None,
-              "common_delta_minutes": sorted(set(deltas))[:12],
-              "bars_rate_limit_remaining": bars_headers.get("x-ratelimit-remaining"),
-              "prices_logged": False,
+              "source": "Cloudflare Worker scheduled diagnostic",
+              "snapshot_status": data.get("status"),
+              "snapshot_age_seconds": age,
+              "scheduled_at": data.get("scheduled_at"),
+              "completed_at": data.get("completed_at"),
+              "quote_status": quote.get("status"),
+              "quote_age_seconds": quote.get("age_seconds"),
+              "bars_status": bars.get("status"),
+              "bars_interval": bars.get("interval"),
+              "bars_count": bars.get("candle_count"),
+              "bars_age_seconds": bars.get("age_seconds"),
+              "bars_data_quality": bars.get("data_quality"),
+              "bars_gap_count": bars.get("gap_count"),
+              "unexpected_gap_count": bars.get("unexpected_gap_count"),
+              "provider_independence_status": data.get("provider_independence_status"),
               "signal_eligible": False,
               "execution_enabled": False
           }
           print("SIFTINGIO_XAUUSD_DIAGNOSTICS", json.dumps(report, sort_keys=True))
-          if quote_age_ms > 120000 or not rows or valid == 0 or malformed or violations or duplicate_timestamps:
-              raise SystemExit("SiftingIO read-only validation failed; not eligible for signals")
+          if data.get("status") == "PROBE_PASSED":
+              print("classification=CONDITIONAL_CANDIDATE_REQUIRES_MULTI_SESSION_LINEAGE_REVIEW")
+          else:
+              print("classification=CONDITIONAL_CANDIDATE_NOT_YET_VALIDATED")
           PY
