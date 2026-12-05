@@ -52,3 +52,8 @@ PYTHONPATH=. python -m app.historical_import ./path/to/xauusd.csv \
 ```
 
 The command writes a sibling `.manifest.json` file. It does not change the CSV, infer missing candles, or make the data live. The current importer accepts only M15/H1 pilot intervals and only marks a dataset backtest-eligible when it is CLEAN and has at least 60 valid candles. A production-scale 2024–2025 dataset still needs downloading and separate audit before use.
+## Automated download workflow
+
+GitHub Actions now includes a manual workflow at `.github/workflows/historical-xauusd.yml`. It downloads one selected interval and one quote side per run, using `dukascopy-node@1.52.0`, UTC offset `0`, conservative request pacing, retries, and cache. The default run is a small one-week M15/BID pilot (`2024-01-02` through exclusive `2024-01-09`). After the pilot is inspected, run separate jobs for the full 2024–2025 range, H1, and ASK-side cross-checks. Each run uploads the unchanged CSV and its generated manifest as a 30-day artifact.
+
+To start it: GitHub repository → Actions → **Historical XAUUSD download and audit** → Run workflow. No API key is required. Do not publish the downloaded data as live prices or enable live signals from this artifact.
