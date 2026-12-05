@@ -3483,9 +3483,6 @@ test("paper monitor uses fresh XAUS 15m candles and applies stop-first execution
     symbol:"XAUUSD",side:"BUY",quantity:0.1,entry_price:2000,stop_loss:1990,take_profit:2020
   })}),env);
   assert.equal(opened.status,201);
-  const scheduledAt=Date.parse("2026-12-02T15:00:00Z");
-  const originalNow=Date.now;
-  Date.now=()=>scheduledAt;
   const intervalMs=900000,lastClosed=Math.floor(Date.now()/intervalMs)*intervalMs-intervalMs;
   const candles=Array.from({length:70},(_,i)=>{
     const close=2000+i*0.01;
@@ -3721,6 +3718,9 @@ test("scheduled monitor checks every registered paper account using fresh comple
     body:JSON.stringify({symbol:"XAUUSD",side:"BUY",quantity:0.1,entry_price:2000,stop_loss:1990,take_profit:2020})
   }),env);
   assert.equal(opened.status,201);
+  const scheduledAt=Date.parse("2026-12-02T15:00:00Z");
+  const originalNow=Date.now;
+  Date.now=()=>scheduledAt;
   const intervalMs=900000,lastClosed=Math.floor(Date.now()/intervalMs)*intervalMs-intervalMs;
   const candles=Array.from({length:70},(_,i)=>{
     const close=2000+i*.01;
