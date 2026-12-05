@@ -1,0 +1,43 @@
+# Historical XAU/USD dataset admission policy
+
+**Purpose:** controlled research/backtesting only. Historical imports never become live quotes and never authorize orders or live signals.
+
+## Selected sources
+
+1. **Primary candidate — Dukascopy historical XAU/USD through dukascopy-node.** The public catalogue documents XAU/USD history, UTC timestamps, and OHLC intervals from M1 through monthly. The tool exposes bid/ask selection and CSV/JSON output. Treat this as one broker/OTC spot feed, not a consolidated exchange tape.
+2. **Secondary format/coverage cross-check — EV Trading Labs.** Its public catalogue says its XAU/USD files are aggregated from Dukascopy ticks, with closed-year M5/M15/H1/H4/D1 files available without sign-up. Timestamps are Unix seconds in UTC and bars are stamped at interval open. Because it also derives from Dukascopy, it is a transformation/implementation cross-check, **not an independent market-data source**.
+3. **Do not use** a community-uploaded GitHub dataset as the authoritative source of record unless the exact upstream, license, completeness, and file hashes are independently verified.
+
+Public references:
+- https://www.dukascopy-node.app/instrument/xauusd
+- https://www.dukascopy-node.app/quick-start
+- https://evtradelabs.com/data
+
+## Pilot scope
+
+Start with closed calendar years **2024 and 2025**, XAU/USD, **M15 and H1**, BID candles, and a separately downloaded ASK sample for spread/cost validation. Add M5 only after the M15/H1 pipeline passes. Do not start with M1 because of its larger volume and higher sensitivity to missing minutes and feed-specific microstructure.
+
+## Admission checks (all required)
+
+- Record provider, exact instrument, bid/ask side, quote convention, interval, source URL, retrieval time, source file name, byte size, and SHA-256.
+- Preserve raw files unchanged. Parsing/normalization produces a separate derived dataset; never overwrite source data.
+- Parse source timestamps as UTC only according to the provider's documented format. Dukascopy-node returns UTC epoch milliseconds; EV Trading Labs uses UTC epoch seconds. Never infer a timezone from observed offsets.
+- Confirm bars are stamped at interval open and preserve that convention in metadata. Convert to the app's canonical candle timestamp only in a named, tested transformation; do not silently shift timestamps.
+- Reject duplicate, descending, non-finite, non-positive, malformed OHLC rows and impossible high/low bounds.
+- Report every gap and its exact UTC window. Do not fill, interpolate, forward-fill, or silently skip gaps.
+- Do not mark weekend/session gaps as valid closures unless a separately versioned, DST-aware official session calendar confirms the exact interval. Until that calendar exists, the historical series remains GAPPED and cannot enter the current CLEAN-only backtest path.
+- Keep BID and ASK series separate. Never invent spread from an unrelated provider. Tick volume is not exchange-traded volume.
+- Store a manifest with row count, first/last UTC timestamps, interval, gap/duplicate counts, SHA-256, and validation status.
+
+## Backtest controls
+
+- The imported data is labelled HISTORICAL_RESEARCH, never LIVE.
+- Only a fully admitted, continuity-clean dataset can be passed to an OOS/walk-forward research run.
+- Strategy parameters are frozen before the holdout period. Report transaction costs, spread, slippage, sample size, trade count, drawdown, and benchmark.
+- A result with zero trades or insufficient observations is INCONCLUSIVE, not a strategy pass.
+- No imported dataset may satisfy the live XAUS/BIQUOTE consensus gate.
+- execution_enabled remains false; all real orders remain manual and outside this system.
+
+## Current decision
+
+The sources are selected for a pilot, **not yet approved as clean backtest input**. The first engineering task is to import a small 2024/2025 sample, produce an auditable manifest, and inspect the gaps before considering a session calendar. Do not relax live candle continuity checks to make historical data pass.
