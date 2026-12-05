@@ -34,6 +34,8 @@ def test_import_reports_gap_and_never_fills_it():
     assert len(manifest["gap_windows"]) == 1
     assert manifest["gap_windows"][0]["from_utc"] is not None
     assert manifest["gap_windows"][0]["to_utc"] is not None
+    assert manifest["gap_windows"][0]["base_session_classification"] == "overlaps_regular_session"
+    assert manifest["session_calendar"]["dataset_admission_enabled"] is False
     assert manifest["interpolation_applied"] is False
     assert manifest["backtest_eligible"] is False
 
