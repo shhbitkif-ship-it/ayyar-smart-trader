@@ -1691,9 +1691,14 @@ test("OHLC endpoint reports missing intervals without fabricating candles", asyn
   const intervalMs=3600000,lastClosed=Math.floor(Date.now()/intervalMs)*intervalMs-intervalMs;
   const candles=Array.from({length:80},(_,i)=>{const close=2600+i*.1;return {timestamp:new Date(lastClosed-(79-i)*intervalMs).toISOString(),open:close,high:close+1,low:close-1,close};});
   const sessionTime=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
-  const gapIndex=candles.findIndex(candle=>{
+  const gapIndex=candles.findIndex((candle,index)=>{
     const parts=Object.fromEntries(sessionTime.formatToParts(new Date(candle.timestamp)).map(part=>[part.type,part.value]));
-    return ["Mon","Tue","Wed","Thu","Fri"].includes(parts.weekday)&&Number(parts.hour)>=10&&Number(parts.hour)<16;
+    // Pick a midday weekday candle strictly inside the fixture. The first
+    // qualifying candle can be index 0 on some weekdays, which only removes
+    // the leading sample and does not create an internal gap.
+    return index>0&&index<candles.length-1&&
+      ["Mon","Tue","Wed","Thu","Fri"].includes(parts.weekday)&&
+      Number(parts.hour)>=11&&Number(parts.hour)<15;
   });
   assert.notEqual(gapIndex,-1,"fixture must remove a candle during an open XAU session");
   candles.splice(gapIndex,1);
