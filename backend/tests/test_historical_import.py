@@ -31,6 +31,9 @@ def test_import_reports_gap_and_never_fills_it():
     assert len(candles) == 2
     assert manifest["quality_status"] == "GAPPED"
     assert manifest["missing_intervals"] == 1
+    assert len(manifest["gap_windows"]) == 1
+    assert manifest["gap_windows"][0]["from_utc"] is not None
+    assert manifest["gap_windows"][0]["to_utc"] is not None
     assert manifest["interpolation_applied"] is False
     assert manifest["backtest_eligible"] is False
 
