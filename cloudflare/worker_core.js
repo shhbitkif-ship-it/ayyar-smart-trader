@@ -38,20 +38,33 @@ function inspectCandleContinuity(candles, requestedTimeframeMinutes) {
   const timeframeMinutes=inferred?Math.min(...deltas)/60000:Number(requestedTimeframeMinutes);
   if(!Number.isFinite(timeframeMinutes)||timeframeMinutes<=0||timeframeMinutes>10080)
     throw new Error("timeframe_minutes must be positive and no greater than 10080");
-  const intervalMs=timeframeMinutes*60000;
-  let gaps=0,misaligned=0,largestGapIntervals=0;
-  for(const delta of deltas){
-    const count=Math.round(delta/intervalMs);
+  const intervalMs=timeframeMinutes*60000,gaps=[];
+  let misaligned=0,largestGapIntervals=0;
+  for(let i=0;i<deltas.length;i++){
+    const delta=deltas[i],count=Math.round(delta/intervalMs);
     if(count<1||Math.abs(delta-count*intervalMs)>Math.max(1000,intervalMs*0.01)){
-      misaligned++;
-      continue;
+      misaligned++;continue;
     }
-    if(count!==1){gaps++;largestGapIntervals=Math.max(largestGapIntervals,count-1);}
+    if(count>1){
+      largestGapIntervals=Math.max(largestGapIntervals,count-1);
+      gaps.push({from:new Date(timestampMs(candles[i].timestamp)).toISOString(),
+        to:new Date(timestampMs(candles[i+1].timestamp)).toISOString(),missing_intervals:count-1});
+    }
   }
-  return {status:misaligned?"MISALIGNED":gaps?"GAPPED":"CLEAN",
-    timeframe_minutes:timeframeMinutes,timeframe_inferred:inferred,
-    gap_count:gaps,misaligned_interval_count:misaligned,
-    largest_gap_intervals:largestGapIntervals};
+  if(misaligned) return {status:"MISALIGNED",timeframe_minutes:timeframeMinutes,
+    timeframe_inferred:inferred,gap_count:gaps.length,misaligned_interval_count:misaligned,
+    largest_gap_intervals:largestGapIntervals,expected_closure_gap_count:0,unexpected_gap_count:0};
+  // Reuse the DST-aware XAUUSD session classifier used by live signal validation.
+  // Any gap during an open session, including holidays/provider outages, remains blocking.
+  const diagnostics=diagnoseCandleGaps(gaps,timeframeMinutes*60);
+  const unexpected=diagnostics.unexpected_gap_count;
+  return {status:unexpected?"GAPPED":"CLEAN",timeframe_minutes:timeframeMinutes,
+    timeframe_inferred:inferred,gap_count:gaps.length,misaligned_interval_count:0,
+    largest_gap_intervals:largestGapIntervals,
+    expected_closure_gap_count:diagnostics.expected_closure_gap_count,
+    unexpected_gap_count:unexpected,
+    expected_closure_missing_intervals:diagnostics.expected_closure_missing_intervals,
+    unexpected_missing_intervals:diagnostics.unexpected_missing_intervals};
 }
 
 function runBacktest(payload) {
