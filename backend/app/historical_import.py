@@ -79,6 +79,8 @@ def import_dukascopy_csv(
         "first_timestamp_utc": audit.get("first_timestamp_utc"),
         "last_timestamp_utc": audit.get("last_timestamp_utc"),
         "gap_count": audit.get("gap_count", 0), "missing_intervals": audit.get("missing_intervals", 0),
+        "gap_windows": audit.get("gap_windows", []),
+        "gap_windows_truncated": audit.get("gap_windows_truncated", False),
         "duplicate_count": audit.get("duplicate_count", 0),
         "out_of_order_count": audit.get("out_of_order_count", 0),
         "misaligned_count": audit.get("misaligned_count", 0) + len(row_errors),
