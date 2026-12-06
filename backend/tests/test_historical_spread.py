@@ -2,8 +2,8 @@ from app.historical_spread import compare_bid_ask
 
 
 def csv(rows):
-    return ("timestamp,open,high,low,close\\n" + "".join(
-        f"{ts},{o},{h},{l},{c}\\n" for ts, o, h, l, c in rows
+    return ("timestamp,open,high,low,close\n" + "".join(
+        f"{ts},{o},{h},{l},{c}\n" for ts, o, h, l, c in rows
     )).encode()
 
 
