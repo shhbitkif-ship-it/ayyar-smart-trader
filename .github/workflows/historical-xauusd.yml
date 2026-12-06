@@ -33,6 +33,7 @@ on:
         options:
           - bid
           - ask
+          - both
 
 permissions:
   contents: read
@@ -80,41 +81,56 @@ jobs:
 
       - name: Download closed-period Dukascopy candles
         env:
-          FROM_DATE: ${{ inputs.from_date || '2024-01-02' }}
-          TO_DATE: ${{ inputs.to_date || '2024-01-09' }}
-          TIMEFRAME: ${{ inputs.timeframe || 'm15' }}
-          PRICE_SIDE: ${{ inputs.price_side || 'bid' }}
+          FROM_DATE: \${{ inputs.from_date || '2024-01-02' }}
+          TO_DATE: \${{ inputs.to_date || '2024-01-09' }}
+          TIMEFRAME: \${{ inputs.timeframe || 'm15' }}
+          PRICE_SIDE: \${{ inputs.price_side || 'bid' }}
         run: |
           mkdir -p historical-download
-          npx --yes dukascopy-node@1.52.0 \
-            -i xauusd \
-            -from "$FROM_DATE" -to "$TO_DATE" \
-            -t "$TIMEFRAME" -p "$PRICE_SIDE" -utc 0 \
-            -f csv -dir ./historical-download \
-            -fn "xauusd-${TIMEFRAME}-${PRICE_SIDE}-${FROM_DATE}-${TO_DATE}" \
-            --batch-size 4 --batch-pause 2000 --retries 3 --cache \
-            --cache-path ./.dukascopy-cache
+          if [ "$PRICE_SIDE" = "both" ]; then sides=(bid ask); else sides=("$PRICE_SIDE"); fi
+          for side in "\${sides[@]}"; do
+            npx --yes dukascopy-node@1.52.0 \
+              -i xauusd \
+              -from "$FROM_DATE" -to "$TO_DATE" \
+              -t "$TIMEFRAME" -p "$side" -utc 0 \
+              -f csv -dir ./historical-download \
+              -fn "xauusd-\${TIMEFRAME}-\${side}-\${FROM_DATE}-\${TO_DATE}" \
+              --batch-size 4 --batch-pause 2000 --retries 3 --cache \
+              --cache-path ./.dukascopy-cache
+          done
 
       - name: Validate CSV and generate provenance manifest
         env:
-          FROM_DATE: ${{ inputs.from_date || '2024-01-02' }}
-          TO_DATE: ${{ inputs.to_date || '2024-01-09' }}
-          TIMEFRAME: ${{ inputs.timeframe || 'm15' }}
-          PRICE_SIDE: ${{ inputs.price_side || 'bid' }}
+          FROM_DATE: \${{ inputs.from_date || '2024-01-02' }}
+          TO_DATE: \${{ inputs.to_date || '2024-01-09' }}
+          TIMEFRAME: \${{ inputs.timeframe || 'm15' }}
+          PRICE_SIDE: \${{ inputs.price_side || 'bid' }}
         run: |
           shopt -s nullglob
           files=(historical-download/*.csv)
-          if [ ${#files[@]} -ne 1 ]; then
-            echo "Expected exactly one CSV, found ${#files[@]}"
+          expected=1
+          if [ "$PRICE_SIDE" = "both" ]; then expected=2; fi
+          if [ \${#files[@]} -ne "$expected" ]; then
+            echo "Expected $expected CSV files, found \${#files[@]}"
             ls -lah historical-download
             exit 1
           fi
           cd backend
-          PYTHONPATH=. python -m app.historical_import "../${files[0]}" \
-            --timeframe "$TIMEFRAME" --price-side "$PRICE_SIDE" \
-            --source-url https://www.dukascopy-node.app/quick-start
-          cd ..
-          test -s "${files[0]}.manifest.json"
+          for file in ../historical-download/*.csv; do
+            side="$(basename "$file" | sed -E 's/^xauusd-[^-]+-([^-]+)-.*/\1/')"
+            PYTHONPATH=. python -m app.historical_import "$file" \
+              --timeframe "$TIMEFRAME" --price-side "$side" \
+              --source-url https://www.dukascopy-node.app/quick-start
+            test -s "\${file}.manifest.json"
+          done
+          if [ "$PRICE_SIDE" = "both" ]; then
+            PYTHONPATH=. python -m app.historical_spread \
+              --bid "../historical-download/xauusd-\${TIMEFRAME}-bid-\${FROM_DATE}-\${TO_DATE}.csv" \
+              --ask "../historical-download/xauusd-\${TIMEFRAME}-ask-\${FROM_DATE}-\${TO_DATE}.csv" \
+              --timeframe "$TIMEFRAME" \
+              --source-url https://www.dukascopy-node.app/quick-start \
+              --output "../historical-download/xauusd-\${TIMEFRAME}-spread-\${FROM_DATE}-\${TO_DATE}.json"
+          fi
 
       - name: Upload raw CSV and audit manifest
         uses: actions/upload-artifact@v4
