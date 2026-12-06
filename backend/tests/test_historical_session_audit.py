@@ -17,7 +17,10 @@ def test_audit_counts_flat_runs_without_removing_candles():
     candles = [
         candle(start),
         candle(start + timedelta(hours=1)),
-        candle(start + timedelta(hours=2), 3001),
+        Candle(
+            timestamp=start + timedelta(hours=2),
+            open=3001, high=3003, low=2999, close=3002,
+        ),
         candle(start + timedelta(hours=3)),
     ]
     result = audit_session_candles(candles, "h1")
