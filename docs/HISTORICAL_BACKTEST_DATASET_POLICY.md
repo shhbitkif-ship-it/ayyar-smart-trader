@@ -38,6 +38,14 @@ Start with closed calendar years **2024 and 2025**, XAU/USD, **M15 and H1**, BID
 - No imported dataset may satisfy the live XAUS/BIQUOTE consensus gate.
 - execution_enabled remains false; all real orders remain manual and outside this system.
 
+## Pilot results and updated decision (2026-12-06)
+
+- **M15 BID/ASK pilot (2024-01-02 through 2024-01-09): REJECTED for backtesting.** Both sides have 568 rows and the same 104-interval weekend gap; the raw series remain `GAPPED`. A session-calendar annotation is explanatory only and does not waive the gap gate.
+- **H1 BID/ASK pilot (same dates): structurally CLEAN.** Each side has 168 candles, exact matched timestamps, no duplicate/out-of-order/misaligned/invalid rows, and no observed gaps. Each individual manifest is marked `backtest_eligible=true` and `live_eligible=false`.
+- The H1 sample is only a one-week pipeline pilot. It is not a meaningful strategy-performance sample and must not be used to claim an edge or profitability. The paired close-spread report is explicitly non-backtest-eligible and is not executable tick spread.
+- No holiday/exceptional-closure calendar has been approved; the base weekly session calendar is not an admission override. Keep all raw continuity and provenance checks strict.
+- **Next approved data task:** expand H1 BID/ASK to a full closed calendar year (2024), audit the artifact and manifests, then decide whether the larger dataset is suitable for a separate historical backtest harness. M15 remains blocked pending independent resolution of its gap coverage.
+
 ## Current decision
 
 The sources are selected for a pilot, **not yet approved as clean backtest input**. The first engineering task is to import a small 2024/2025 sample, produce an auditable manifest, and inspect the gaps before considering a session calendar. Do not relax live candle continuity checks to make historical data pass.
