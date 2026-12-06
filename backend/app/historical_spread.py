@@ -3,7 +3,6 @@ from __future__ import annotations
 import argparse
 import json
 import statistics
-from datetime import datetime, timezone
 from pathlib import Path
 
 from app.historical_import import import_dukascopy_csv
@@ -59,7 +58,7 @@ def main() -> None:
         Path(args.bid).read_bytes(), Path(args.ask).read_bytes(),
         timeframe=args.timeframe, source_url=args.source_url,
     )
-    Path(args.output).write_text(json.dumps(result, indent=2) + "\\n", encoding="utf-8")
+    Path(args.output).write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result, indent=2))
 
 
