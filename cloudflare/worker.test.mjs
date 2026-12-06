@@ -1697,8 +1697,8 @@ test("OHLC endpoint reports missing intervals without fabricating candles", asyn
   const candles=Array.from({length:80},(_,i)=>{const close=2600+i*.1;return {timestamp:new Date(lastClosed-(79-i)*intervalMs).toISOString(),open:close,high:close+1,low:close-1,close};});
   const gapIndex=40;
   const missingAt=Date.parse(candles[gapIndex].timestamp);
-  assert.equal(new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(missingAt)).startsWith("Tue"),true,
-    "fixture must remove a Tuesday candle during an open XAU session");
+  assert.equal(new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(missingAt)).startsWith("Mon"),true,
+    "fixture must remove a Monday candle during an open XAU session");
   candles.splice(gapIndex,1);
   globalThis.fetch=async()=>new Response(JSON.stringify(xausChartFixture(candles)),{status:200});
   try {
