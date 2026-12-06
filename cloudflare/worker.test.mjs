@@ -1688,21 +1688,24 @@ test("OHLC feed rejects duplicate completed candle timestamps", async () => {
 });
 
 test("OHLC endpoint reports missing intervals without fabricating candles", async () => {
-  const intervalMs=3600000,lastClosed=Math.floor(Date.now()/intervalMs)*intervalMs-intervalMs;
+  const originalNow=Date.now;
+  const intervalMs=3600000;
+  // Pin the fixture to Wednesday 13:00 New York (18:00 UTC in standard time)
+  // so its missing bar is deterministic and inside the published spot-gold session.
+  Date.now=()=>Date.parse("2026-11-25T18:00:00Z");
+  const lastClosed=Date.parse("2026-11-25T17:00:00Z");
   const candles=Array.from({length:80},(_,i)=>{const close=2600+i*.1;return {timestamp:new Date(lastClosed-(79-i)*intervalMs).toISOString(),open:close,high:close+1,low:close-1,close};});
-  const sessionTime=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
-  const gapIndex=candles.findIndex(candle=>{
-    const parts=Object.fromEntries(sessionTime.formatToParts(new Date(candle.timestamp)).map(part=>[part.type,part.value]));
-    return ["Mon","Tue","Wed","Thu","Fri"].includes(parts.weekday)&&Number(parts.hour)>=10&&Number(parts.hour)<16;
-  });
-  assert.notEqual(gapIndex,-1,"fixture must remove a candle during an open XAU session");
+  const gapIndex=40;
+  const missingAt=Date.parse(candles[gapIndex].timestamp);
+  assert.equal(new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(missingAt)).startsWith("Tue"),true,
+    "fixture must remove a Tuesday candle during an open XAU session");
   candles.splice(gapIndex,1);
   globalThis.fetch=async()=>new Response(JSON.stringify(xausChartFixture(candles)),{status:200});
   try {
     const response=await worker.fetch(new Request("https://unit.test/v1/market/candles?symbol=xau&interval=60m"));
-    const body=await response.json();assert.equal(response.status,200);assert.equal(body.data_quality.status,"GAPS_DETECTED");
+    const body=await response.json();assert.equal(response.status,200,JSON.stringify(body));assert.equal(body.data_quality.status,"GAPS_DETECTED");
     assert.equal(body.data_quality.missing_intervals,1);assert.equal(body.candles.length,79);assert.equal(body.analysis_ready,false,"unexpected gaps must block analysis readiness");
-  } finally {globalThis.fetch=originalFetch;}
+  } finally {globalThis.fetch=originalFetch;Date.now=originalNow;}
 });
 
 test("global gold candle endpoint returns only completed validated OHLC candles", async () => {
