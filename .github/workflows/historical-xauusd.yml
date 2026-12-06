@@ -20,7 +20,7 @@ on:
       timeframe:
         description: Candle interval
         required: true
-        default: h1'
+        default: h1
         type: choice
         options:
           - m15
