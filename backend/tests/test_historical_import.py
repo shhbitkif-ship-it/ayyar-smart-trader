@@ -78,3 +78,23 @@ def test_import_requires_provenance_and_timezone_aware_retrieval_time():
 def test_import_rejects_unsupported_timeframe():
     with pytest.raises(HistoricalImportError):
         import_dukascopy_csv(b"timestamp,open,high,low,close\n", timeframe="m5", price_side="bid", source_url=SOURCE)
+
+def test_structurally_clean_dataset_still_requires_manual_session_admission():
+    start = 1735689600000
+    rows = []
+    for index in range(60):
+        stamp = start + index * 900_000
+        price = 2600 + index
+        rows.append(f"{stamp},{price},{price + 2},{price - 2},{price + 1},10")
+    raw = csv_bytes(rows)
+    candles, manifest = import_dukascopy_csv(
+        raw, timeframe="m15", price_side="bid", source_url=SOURCE,
+        retrieved_at=datetime(2026, 12, 5, tzinfo=timezone.utc),
+    )
+    assert len(candles) == 60
+    assert manifest["quality_status"] == "CLEAN"
+    assert manifest["session_audit"]["candle_count"] == 60
+    assert manifest["session_audit"]["flat_candle_count"] == 0
+    assert manifest["automatic_backtest_admission"] is False
+    assert manifest["backtest_eligible"] is False
+    assert manifest["live_eligible"] is False
