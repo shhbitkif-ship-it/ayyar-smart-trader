@@ -9,6 +9,7 @@ from .config import DEFAULT_RISK_PER_TRADE, MAX_DAILY_LOSS, MAX_DRAWDOWN
 from .risk import PositionSizeRequest, calculate_position_size, TradePlanRequest, validate_trade_plan, AtrTradePlanRequest, build_atr_trade_plan
 from .backtest import BacktestRequest, WalkForwardRequest, backtest, run_walk_forward_backtest
 from .historical_quality import CandleQualityRequest, inspect_candle_series
+from .historical_session_audit import audit_session_candles
 
 app = FastAPI(
     title="Ayyar Smart Trader API",
@@ -210,19 +211,34 @@ def historical_data_quality(payload: CandleQualityRequest):
     return inspect_candle_series(payload.candles, payload.timeframe)
 
 
+def _historical_backtest_admission(candles, timeframe):
+    quality = inspect_candle_series(candles, timeframe)
+    session_timeframe = {"15m": "m15", "1h": "h1"}.get(timeframe)
+    session_audit = audit_session_candles(candles, session_timeframe) if session_timeframe else None
+    if quality["status"] != "CLEAN":
+        return quality, session_audit, "Historical candle series is not continuous and valid for the selected timeframe."
+    if session_audit is not None and session_audit["outside_base_session_count"] > 0:
+        return quality, session_audit, "Historical candles include timestamps outside the approved base trading session."
+    if session_audit is not None and session_audit["flat_candle_count"] > 0:
+        return quality, session_audit, "Historical candles include zero-range candles; inspect source quality before backtesting."
+    return quality, session_audit, None
+
+
 @app.post("/v1/backtest/ema-crossover")
 def ema_crossover_backtest(payload: BacktestRequest):
-    quality = inspect_candle_series(payload.candles, payload.timeframe)
-    if quality["status"] != "CLEAN":
+    quality, session_audit, admission_error = _historical_backtest_admission(payload.candles, payload.timeframe)
+    if admission_error:
         raise HTTPException(
             status_code=422,
             detail={
-                "message": "Backtest blocked: historical candle series is not continuous and valid for the selected timeframe.",
+                "message": "Backtest blocked: " + admission_error,
                 "data_quality": quality,
+                "session_audit": session_audit,
                 "interpolation_applied": False,
             },
         )
     result = backtest(payload)
+    result["session_audit"] = session_audit
     result["data_quality"] = {
         "status": quality["status"],
         "timeframe": quality["timeframe"],
@@ -235,13 +251,14 @@ def ema_crossover_backtest(payload: BacktestRequest):
 
 @app.post("/v1/backtest/walk-forward")
 def walk_forward_backtest(payload: WalkForwardRequest):
-    quality = inspect_candle_series(payload.candles, payload.timeframe)
-    if quality["status"] != "CLEAN":
+    quality, session_audit, admission_error = _historical_backtest_admission(payload.candles, payload.timeframe)
+    if admission_error:
         raise HTTPException(
             status_code=422,
             detail={
-                "message": "Walk-forward backtest blocked: historical candle series is not continuous and valid for the selected timeframe.",
+                "message": "Walk-forward backtest blocked: " + admission_error,
                 "data_quality": quality,
+                "session_audit": session_audit,
                 "interpolation_applied": False,
             },
         )
@@ -254,6 +271,7 @@ def walk_forward_backtest(payload: WalkForwardRequest):
         slippage_bps=payload.slippage_bps,
         spread_bps=payload.spread_bps,
     )
+    result["session_audit"] = session_audit
     result["data_quality"] = {
         "status": quality["status"],
         "timeframe": quality["timeframe"],
