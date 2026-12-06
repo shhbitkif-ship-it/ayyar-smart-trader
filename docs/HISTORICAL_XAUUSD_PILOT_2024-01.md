@@ -66,7 +66,7 @@ This is a matched M15 close-to-close historical spread proxy, not tick-level spr
 
 The paired retrieval and integrity checks succeeded, but both sides remain `GAPPED`. The sample is **not eligible for the current CLEAN-only backtest path**. Do not use it to calculate strategy profitability, tune parameters, or create a live signal. The session annotation does not waive continuity checks. No live-feed policy or signal gate was changed.
 
-Next research step: retrieve an H1 BID/ASK pilot over the same dates, compare its timestamp coverage and candle integrity, and keep it research-only until the full admission policy is independently reviewed.
+Next research step: expand H1 historical research in controlled windows and validate longer coverage before any strategy evaluation.
 
 ## Source notes
 
@@ -74,3 +74,32 @@ Next research step: retrieve an H1 BID/ASK pilot over the same dates, compare it
 - CLI options and UTC offset semantics: https://www.dukascopy-node.app/config/cli
 - Dukascopy published trading sessions: https://wiki.dukascopy.com/en/manuals/jforex4-desktop/trading-sessions
 - The downloader is a third-party open-source tool and is not affiliated with or endorsed by Dukascopy Bank SA. Treat the result as a broker/OTC spot feed, not consolidated exchange data.
+
+
+## H1 paired pilot — 2024-01-02 to 2024-01-09
+
+**Workflow run:** [47672197358](https://github.com/shhbitkif-ship-it/ayyar-smart-trader/actions/runs/47672197358) — completed successfully.  
+**Artifact:** `15997500552` (`xauusd-h1-both-2024-01-02-2024-01-09`).
+
+| Side | Bytes | Valid candles | SHA-256 |
+|---|---:|---:|---|
+| BID | 8,430 | 168 | `e732ab281bed2e45fc60e2ead2da51a9ff21425a4b499722daa76e61684394c1` |
+| ASK | 8,430 | 168 | `210b97dee52cb962efd26349c8615cbd30982d2731ddb1b658acab31a7493f1a` |
+
+Both sides cover `2024-01-02T00:00:00Z` through `2024-01-08T23:00:00Z`. The two sides have 168 matched candle timestamps, zero BID-only or ASK-only timestamps, and zero negative close-spread observations. Each manifest reports zero duplicates, out-of-order rows, misaligned timestamps, invalid OHLC rows, and gaps. Both are marked `CLEAN`, `backtest_eligible=true`, and `live_eligible=false`.
+
+### H1 BID/ASK close-spread proxy
+
+- Minimum: approximately 0.230
+- Median: approximately 0.340
+- Maximum: approximately 0.780
+
+This is only the ASK-close minus BID-close proxy on matched H1 candles; it is not tick-level executable spread or a guarantee of transaction costs. The paired spread report itself explicitly sets both `backtest_eligible=false` and `live_eligible=false`.
+
+### H1 decision and limitations
+
+The H1 sample passes the importer’s structural continuity checks and is eligible for the repository’s historical-research/backtest input gate at the individual-manifest level. This is a **one-week pilot only** (168 candles per side), not enough to validate a strategy or claim profitability. The spread report remains non-eligible by design, and the dataset is never live eligible. The base session calendar still excludes holiday and exceptional closure calendars and is not an admission override. Keep the M15 dataset rejected as GAPPED; do not transfer the H1 CLEAN result to M15.
+
+## Next step
+
+Expand historical research in controlled, separately audited date windows and intervals (H1 first), verify provenance and coverage over a longer sample, then build a reproducible backtest harness with conservative transaction-cost assumptions and out-of-sample separation. No live-feed policy, signal threshold, or execution gate is changed by these historical pilots.
