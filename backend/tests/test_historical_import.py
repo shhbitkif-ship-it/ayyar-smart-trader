@@ -56,7 +56,7 @@ def test_import_rejects_invalid_ohlc_rows():
     assert manifest["row_errors"]
 
 
-def test_import_rejects_duplicate_valid_timestamps():
+def test_import_rejects_duplicate_valid_timestamps_without_session_audit_crash():
     raw = csv_bytes([
         "1735689600000,2600,2602,2598,2601,10",
         "1735689600000,2601,2603,2599,2602,11",
@@ -65,6 +65,22 @@ def test_import_rejects_duplicate_valid_timestamps():
     assert len(candles) == 2
     assert manifest["quality_status"] == "INVALID"
     assert manifest["duplicate_count"] == 1
+    assert manifest["session_audit"]["status"] == "SKIPPED_INVALID_INPUT"
+    assert manifest["session_audit"]["candle_count"] == 2
+    assert manifest["backtest_eligible"] is False
+
+
+def test_import_rejects_out_of_order_timestamps_without_reordering_rows():
+    raw = csv_bytes([
+        "1735690500000,2601,2603,2599,2602,10",
+        "1735689600000,2600,2602,2598,2601,11",
+    ])
+    candles, manifest = import_dukascopy_csv(raw, timeframe="m15", price_side="bid", source_url=SOURCE)
+    assert len(candles) == 2
+    assert candles[0].timestamp > candles[1].timestamp
+    assert manifest["quality_status"] == "INVALID"
+    assert manifest["out_of_order_count"] == 1
+    assert manifest["session_audit"]["status"] == "SKIPPED_INVALID_INPUT"
 
 
 def test_import_requires_provenance_and_timezone_aware_retrieval_time():
@@ -78,6 +94,7 @@ def test_import_requires_provenance_and_timezone_aware_retrieval_time():
 def test_import_rejects_unsupported_timeframe():
     with pytest.raises(HistoricalImportError):
         import_dukascopy_csv(b"timestamp,open,high,low,close\n", timeframe="m5", price_side="bid", source_url=SOURCE)
+
 
 def test_structurally_clean_dataset_still_requires_manual_session_admission():
     start = 1735689600000
