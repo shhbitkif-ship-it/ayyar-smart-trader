@@ -394,3 +394,26 @@ def test_server_verified_candle_client_rejects_unconfirmed_or_malformed_worker_p
     assert result["candles"] == []
     assert result["reason"] == "SERVER_OHLC_PROVENANCE_OR_QUALITY_FAILED"
 
+
+
+def test_backtest_endpoint_blocks_candles_outside_base_session_even_when_continuous():
+    from datetime import datetime, timedelta, timezone
+    start = datetime(2025, 1, 6, 0, 0, tzinfo=timezone.utc)
+    candles = []
+    for index in range(80):
+        price = 3000 + (index % 13)
+        candles.append({
+            "timestamp": (start + timedelta(hours=index)).isoformat(),
+            "open": price, "high": price + 2, "low": price - 2,
+            "close": price + 1,
+        })
+    response = client.post(
+        "/v1/backtest/ema-crossover",
+        json={"candles": candles, "timeframe": "1h"},
+    )
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert "outside the approved base trading session" in detail["message"]
+    assert detail["data_quality"]["status"] == "CLEAN"
+    assert detail["session_audit"]["outside_base_session_count"] > 0
+    assert detail["interpolation_applied"] is False
