@@ -98,8 +98,13 @@ This is only the ASK-close minus BID-close proxy on matched H1 candles; it is no
 
 ### H1 decision and limitations
 
-The H1 sample passes the importer’s structural continuity checks and is eligible for the repository’s historical-research/backtest input gate at the individual-manifest level. This is a **one-week pilot only** (168 candles per side), not enough to validate a strategy or claim profitability. The spread report remains non-eligible by design, and the dataset is never live eligible. The base session calendar still excludes holiday and exceptional closure calendars and is not an admission override. Keep the M15 dataset rejected as GAPPED; do not transfer the H1 CLEAN result to M15.
+The H1 sample passes only the original importer’s structural continuity checks. It is **not admitted** by the current policy: current imports always remain `backtest_eligible=false` until manual session, holiday, stale-quote, and execution-cost review is completed. This is a **one-week pilot only** (168 candles per side), not enough to validate a strategy or claim profitability. The spread report remains non-eligible by design, and the dataset is never live eligible. The base session calendar still excludes holiday and exceptional closure calendars and is not an admission override. Keep the M15 dataset rejected as GAPPED; do not transfer the H1 CLEAN result to M15.
 
 ## Next step
 
 Expand historical research in controlled, separately audited date windows and intervals (H1 first), verify provenance and coverage over a longer sample, then build a reproducible backtest harness with conservative transaction-cost assumptions and out-of-sample separation. No live-feed policy, signal threshold, or execution gate is changed by these historical pilots.
+
+
+## Policy supersession — 2026-12-06
+
+The historical manifest statements above that say `backtest_eligible=true` describe the original pilot run only. The importer now explicitly sets both `backtest_eligible=false` and `automatic_backtest_admission=false`. The EMA and walk-forward API endpoints additionally block M15/H1 series with any candles outside the base weekly session or any zero-range candles. Re-run the historical audit workflow before using any old artifact; do not rely on its former eligibility flag.
