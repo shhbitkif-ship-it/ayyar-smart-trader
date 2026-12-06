@@ -11,6 +11,7 @@ from typing import Literal
 from pydantic import ValidationError
 
 from .historical_quality import inspect_candle_series
+from .historical_session_audit import audit_session_candles
 from .schemas import Candle
 from .xauusd_sessions import classify_gap_window, session_calendar_metadata
 
@@ -65,6 +66,7 @@ def import_dukascopy_csv(
         raise HistoricalImportError("CSV contains no candle rows.")
     audit = inspect_candle_series(candles, "15m" if timeframe == "m15" else "1h") if candles else {"status": "INVALID"}
     status = "INVALID" if row_errors or audit["status"] == "INVALID" else audit["status"]
+    session_audit = audit_session_candles(candles, timeframe) if candles else audit_session_candles([], timeframe)
     interval_minutes = 15 if timeframe == "m15" else 60
     annotated_gap_windows = []
     for gap in audit.get("gap_windows", []):
@@ -95,13 +97,16 @@ def import_dukascopy_csv(
         "gap_count": audit.get("gap_count", 0), "missing_intervals": audit.get("missing_intervals", 0),
         "gap_windows": annotated_gap_windows,
         "session_calendar": session_calendar_metadata(),
+        "session_audit": session_audit,
         "gap_windows_truncated": audit.get("gap_windows_truncated", False),
         "duplicate_count": audit.get("duplicate_count", 0),
         "out_of_order_count": audit.get("out_of_order_count", 0),
         "misaligned_count": audit.get("misaligned_count", 0) + len(row_errors),
         "row_errors": row_errors[:100], "row_errors_truncated": len(row_errors) > 100,
         "quality_status": status, "live_eligible": False,
-        "backtest_eligible": status == "CLEAN" and len(candles) >= 60,
+        "backtest_eligible": False,
+        "automatic_backtest_admission": False,
+        "admission_note": "Manual session, holiday, stale-quote, and execution-cost review is required; structural CLEAN status alone is insufficient.",
         "interpolation_applied": False,
         "note": "Research-only broker/OTC spot history. Gaps are not treated as session closures and are never filled.",
     }
