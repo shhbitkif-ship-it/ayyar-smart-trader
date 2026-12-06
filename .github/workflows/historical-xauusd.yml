@@ -10,17 +10,17 @@ on:
       from_date:
         description: Start date inclusive (UTC)
         required: true
-        default: '2024-01-02'
+        default: '2024-01-01'
         type: string
       to_date:
         description: End date exclusive (UTC)
         required: true
-        default: '2024-01-09'
+        default: '2025-01-01'
         type: string
       timeframe:
         description: Candle interval
         required: true
-        default: m15
+        default: h1'
         type: choice
         options:
           - m15
@@ -28,7 +28,7 @@ on:
       price_side:
         description: Dukascopy quote side
         required: true
-        default: bid
+        default: both
         type: choice
         options:
           - bid
