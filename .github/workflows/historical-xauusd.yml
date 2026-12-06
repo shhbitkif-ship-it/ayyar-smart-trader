@@ -65,8 +65,8 @@ jobs:
 
       - name: Validate date range
         env:
-          FROM_DATE: ${{ inputs.from_date || '2024-01-02' }}
-          TO_DATE: ${{ inputs.to_date || '2024-01-09' }}
+          FROM_DATE: ${{ inputs.from_date || '2024-01-01' }}
+          TO_DATE: ${{ inputs.to_date || '2025-01-01' }}
         run: |
           python - <<'PY'
           import os
@@ -81,10 +81,10 @@ jobs:
 
       - name: Download closed-period Dukascopy candles
         env:
-          FROM_DATE: ${{ inputs.from_date || '2024-01-02' }}
-          TO_DATE: ${{ inputs.to_date || '2024-01-09' }}
-          TIMEFRAME: ${{ inputs.timeframe || 'm15' }}
-          PRICE_SIDE: ${{ inputs.price_side || 'bid' }}
+          FROM_DATE: ${{ inputs.from_date || '2024-01-01' }}
+          TO_DATE: ${{ inputs.to_date || '2025-01-01' }}
+          TIMEFRAME: ${{ inputs.timeframe || 'h1' }}
+          PRICE_SIDE: ${{ inputs.price_side || 'both' }}
         run: |
           mkdir -p historical-download
           if [ "$PRICE_SIDE" = "both" ]; then sides=(bid ask); else sides=("$PRICE_SIDE"); fi
@@ -101,10 +101,10 @@ jobs:
 
       - name: Validate CSV and generate provenance manifest
         env:
-          FROM_DATE: ${{ inputs.from_date || '2024-01-02' }}
-          TO_DATE: ${{ inputs.to_date || '2024-01-09' }}
-          TIMEFRAME: ${{ inputs.timeframe || 'm15' }}
-          PRICE_SIDE: ${{ inputs.price_side || 'bid' }}
+          FROM_DATE: ${{ inputs.from_date || '2024-01-01' }}
+          TO_DATE: ${{ inputs.to_date || '2025-01-01' }}
+          TIMEFRAME: ${{ inputs.timeframe || 'h1' }}
+          PRICE_SIDE: ${{ inputs.price_side || 'both' }}
         run: |
           shopt -s nullglob
           files=(historical-download/*.csv)
@@ -135,7 +135,7 @@ jobs:
       - name: Upload raw CSV and audit manifest
         uses: actions/upload-artifact@v4
         with:
-          name: xauusd-${{ inputs.timeframe || 'm15' }}-${{ inputs.price_side || 'bid' }}-${{ inputs.from_date || '2024-01-02' }}-${{ inputs.to_date || '2024-01-09' }}
+          name: xauusd-${{ inputs.timeframe || 'h1' }}-${{ inputs.price_side || 'both' }}-${{ inputs.from_date || '2024-01-01' }}-${{ inputs.to_date || '2025-01-01' }}
           path: historical-download/
           if-no-files-found: error
           retention-days: 30
