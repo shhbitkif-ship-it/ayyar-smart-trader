@@ -97,3 +97,26 @@ Implement a separately tested, DST-aware session/holiday and flat-run audit that
 6. admits a dataset only when all in-session coverage and data-quality checks pass.
 
 Only after that gate passes should a distinct historical backtest harness be run with conservative spread/slippage assumptions and out-of-sample separation.
+
+## Re-run with current importer — 2026-12-06
+
+**Workflow run:** [47685197433](https://github.com/shhbitkif-ship-it/ayyar-smart-trader/actions/runs/47685197433) — completed successfully.  
+**Artifact:** `16002680939` (`xauusd-h1-both-2024-01-01-2025-01-01`; retained until 2027-01-05).  
+**Raw files:** the BID and ASK CSV byte sizes and SHA-256 values match the original full-year retrieval listed above. This confirms the rerun produced byte-identical source CSVs for both sides.
+
+The current importer and session audit now explicitly record:
+- BID and ASK each contain 8,724 valid H1 candles; 8,724 timestamps match exactly.
+- Both manifests remain `GAPPED`, with 3 internal gap windows and 58 missing internal H1 intervals.
+- Both manifests set `backtest_eligible=false`, `automatic_backtest_admission=false`, and `live_eligible=false`.
+- 6,023 candles are inside the configured base weekly session and 2,701 are outside it.
+- 2,786 candles (31.93%) are zero-range across the entire raw series. All 2,701 outside-base-session candles are zero-range. There are also 85 zero-range candles inside the base session (1.41% of in-session rows); these are retained and flagged, not silently deleted.
+- The session audit identifies 272 flat runs overall, with a maximum run length of 50 H1 candles.
+- Rechecking the timestamps against the base weekly calendar identifies two missing expected in-session H1 opens in the 2024-11-29 to 2024-12-01 gap (2024-11-29 20:00 and 21:00 UTC). The current calendar does not include US holidays or exceptional early closes, so these must remain unresolved rather than be waived.
+- The supplied series ends at 2024-12-31 21:00 UTC; the 2024-12-31 23:00 UTC hourly open is absent and falls inside the base session. Terminal coverage is therefore incomplete.
+- The paired H1 close-spread proxy remains: minimum 0.185, median 0.410, maximum 3.225; zero negative observations and 8,724 matched timestamps. It is not tick-level executable spread.
+
+### Updated admission decision
+
+The rerun confirms the original rejection and adds explicit session/flat-run evidence. **Do not run the EMA or walk-forward backtest on this 2024 series.** Do not remove the 85 in-session flat bars or waive the two missing in-session bars without a separately reviewed provider/holiday policy. A filtered subset would require a session-aware, segmented backtest implementation; it must not be forced through the ordinary continuous-candle endpoint.
+
+The artifact is a reproducible research input, not a validated trading dataset. The next admissible research step is to obtain a reviewed holiday/early-close calendar, reconcile the in-session anomalies, and implement a session-segmented backtest that models daily breaks without filling gaps. No live signal or execution gate is enabled.
