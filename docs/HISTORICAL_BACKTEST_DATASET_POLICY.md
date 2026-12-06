@@ -59,9 +59,23 @@ PYTHONPATH=. python -m app.historical_import ./path/to/xauusd.csv \
   --source-url https://www.dukascopy-node.app/quick-start
 ```
 
-The command writes a sibling `.manifest.json` file. It does not change the CSV, infer missing candles, or make the data live. The current importer accepts only M15/H1 pilot intervals and only marks a dataset backtest-eligible when it is CLEAN and has at least 60 valid candles. A production-scale 2024–2025 dataset still needs downloading and separate audit before use.
+The command writes a sibling `.manifest.json` file. It does not change the CSV, infer missing candles, or make the data live. The current importer accepts only M15/H1 pilot intervals. It always sets backtest_eligible=false and automatic_backtest_admission=false; structural cleanliness and candle count alone are not sufficient. A production-scale 2024–2025 dataset still needs downloading and separate audit before use.
 ## Automated download workflow
 
 GitHub Actions now includes a manual workflow at `.github/workflows/historical-xauusd.yml`. It downloads one selected interval and one quote side per run, using `dukascopy-node@1.52.0`, UTC offset `0`, conservative request pacing, retries, and cache. The default run is a small one-week M15/BID pilot (`2024-01-02` through exclusive `2024-01-09`). After the pilot is inspected, run separate jobs for the full 2024–2025 range, H1, and ASK-side cross-checks. Each run uploads the unchanged CSV and its generated manifest as a 30-day artifact.
 
 To start it: GitHub repository → Actions → **Historical XAUUSD download and audit** → Run workflow. No API key is required. Do not publish the downloaded data as live prices or enable live signals from this artifact.
+
+## Additional admission gate (2026-12-06)
+
+The EMA crossover and walk-forward API endpoints now apply a second session-aware gate for M15 and H1 input:
+- The ordinary continuity/OHLC audit must be CLEAN.
+- No candle timestamp may fall outside the versioned New York base weekly session.
+- No zero-range (O=H=L=C) candles are admitted; these require source-level investigation.
+- The response includes the session audit when admitted or blocked.
+- The session calendar remains a base weekly schedule only; it does not certify US holidays, exceptional closures, provider outages, or executable market availability.
+- Daily and other timeframes without an approved session mapping do not receive this additional session gate; they still require the existing structural quality checks.
+
+This gate is intentionally conservative and may reject a dataset that includes legitimate provider maintenance bars or session-boundary candles. Do not remove or shift those rows to force admission. First inspect the provider's timestamp convention and obtain a reviewed, versioned policy for any exception.
+
+A CLEAN result from the structural continuity audit is not proof of trading-session validity. Imported manifests remain research-only and cannot enable live signals or orders.
