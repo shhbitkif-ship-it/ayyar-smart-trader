@@ -30,4 +30,5 @@ def test_friday_close_boundary_tracks_new_york_dst_transition():
 def test_daily_break_remains_closed_on_both_sides_of_dst():
     # 17:00-18:00 local New York is the daily break.
     assert not is_regular_session_open(utc(2024, 3, 8, 22, 30))
-    assert not is_regular_session_open(utc(2024, 3, 15, 20, 30))
+    # After DST, 17:30 New York is 21:30 UTC.
+    assert not is_regular_session_open(utc(2024, 3, 15, 21, 30))
