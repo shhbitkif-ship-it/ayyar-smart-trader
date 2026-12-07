@@ -121,3 +121,27 @@ A provider is only useful as an independent cross-check if its underlying quote 
 5. Keep the original data's eligibility flags unchanged until provenance, alignment and discrepancies have been reviewed.
 
 **Current outcome:** no independent 2024 H1 dataset has yet been downloaded or compared. EV Trading Labs is explicitly Dukascopy-derived, and the other two candidates have access/provenance limitations. The existing dataset remains research-only: `live_eligible=false`, `backtest_eligible=false`, `automatic_backtest_admission=false`.
+
+
+## Follow-up: AlgoSpecial API access and provenance gate (2026-12-07)
+
+A fresh review of the provider's current public API documentation corrects an important assumption in the earlier shortlist:
+
+- The anonymous API is a **preview**, not a free full-history export: maximum 2,000 rows and a maximum 31-day date range per request. Full CSV/ZIP/Parquet history is paid.
+- The XAUUSD endpoint documents H1 support and a maximum 366-day date range at the API/product level, but that does not override the free preview's 31-day and 2,000-row limits.
+- Timestamps are broker-server time, not UTC. The public documentation reviewed does not identify the upstream broker/feed or document the server's historical UTC/DST offset schedule.
+- The provider's published H1 quality report (57,080 rows, 2017-01-19 to 2026-10-30) is a provider-generated summary, not independent evidence of feed provenance or of the specific 2024 rows.
+
+Accordingly, the free API may permit **small monthly preview samples** (subject to the 2,000-row cap), but it does not provide a confirmed free full-year 2024 H1 comparison. A 30-day H1 preview is roughly 720 rows and should fit the documented row cap; a full-year request must not be assumed available on the free tier.
+
+**Execution status:** no AlgoSpecial OHLC payload was successfully retrieved and no row-level comparison was performed in this step. Do not treat the provider's quality grade as validation of the Dukascopy file.
+
+### Revised next step
+
+If proceeding without paying, request a single 30-day H1 preview around the 29 November 2024 gap, first capture the raw response and metadata, then obtain written/source documentation for the underlying broker and historical server-time offset. If those provenance details remain undisclosed, label the sample *unknown-origin / non-independent* and use it only as a rough discrepancy signal, not as an independent validation dataset.
+
+Provider documentation reviewed:
+- [Free OHLC Preview & Data Quality API](https://www.algospecial.com/data-api/): anonymous preview limits, 2,000 rows, 31-day maximum, broker-server timestamps.
+- [XAUUSD Historical Data API](https://www.algospecial.com/data-api/xauusd/): H1 support and XAUUSD schema; timestamps are broker-server time.
+- [XAUUSD H1 Data Quality Report](https://www.algospecial.com/historical-data/data-quality/xauusd-h1/): provider-reported dataset coverage and structural quality metrics.
+- [Custom Data Builder](https://www.algospecial.com/historical-data/custom-data-builder.php): full CSV/JSON/Parquet downloads are paid.
