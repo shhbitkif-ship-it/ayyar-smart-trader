@@ -145,3 +145,17 @@ Provider documentation reviewed:
 - [XAUUSD Historical Data API](https://www.algospecial.com/data-api/xauusd/): H1 support and XAUUSD schema; timestamps are broker-server time.
 - [XAUUSD H1 Data Quality Report](https://www.algospecial.com/historical-data/data-quality/xauusd-h1/): provider-reported dataset coverage and structural quality metrics.
 - [Custom Data Builder](https://www.algospecial.com/historical-data/custom-data-builder.php): full CSV/JSON/Parquet downloads are paid.
+
+
+## Follow-up: reproducible historical preview probe added (2026-12-07)
+
+A manual GitHub Actions workflow was added at `.github/workflows/algospecial-historical-probe.yml`. Its default request targets XAUUSD H1 from 2024-11-01 through 2024-11-30, within the 31-calendar-day / 2,000-row free-preview limits stated on the provider's main API page. It preserves the raw OHLC response, raw quality response, response hashes, row counts, timestamp samples, duplicate/invalid/flat-candle counts and rate-limit headers as a downloadable Actions artifact. It deliberately does **not** convert broker-server timestamps to UTC or assert that the provider is independent.
+
+**Important documentation inconsistency:** the main Free Preview page states 2,000 rows and 31 days, while a separate Rate Limits page states 50,000 rows and 366 days. The probe intentionally follows the more restrictive limits until a live response or provider clarification establishes otherwise.
+
+The workflow is committed on this research branch but has not been run: the PR remains open and Draft, and GitHub's manual workflow dispatch requires the workflow to be present on the default branch. No merge or promotion was performed. The runtime network in this review environment could not resolve the provider host, so no direct API response was captured here.
+
+Sources:
+- [Free OHLC Preview & Data Quality API](https://www.algospecial.com/data-api/) (2,000 rows / 31 days).
+- [OHLC API Rate Limits & Error Codes](https://www.algospecial.com/data-api/rate-limits/) (50,000 rows / 366 days; conflicting published limit).
+- [XAUUSD Historical Data API](https://www.algospecial.com/data-api/xauusd/) (H1 support; broker-server timestamps).
