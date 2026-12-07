@@ -85,3 +85,18 @@ These are historical candle-close differences, not executable tick spreads and n
 
 ---
 Generated from the archived BID/ASK CSV artifacts in workflow run 47685197433. Research annotation only; not a trading recommendation.
+
+
+## Follow-up: exact Thanksgiving schedule verification (2026-12-07)
+
+The official Dukascopy notice dated 27 November 2024 explicitly says that Thanksgiving was on Thursday 28 November and directs clients to the Trading Breaks Calendar for special market closures on Thursday and Friday. This independently confirms that a special-hours schedule applied to the period containing Friday 29 November.
+
+The linked official Trading Breaks Calendar states that it presents special trading hours in GMT and warns that holiday hours are not guaranteed and may change. However, the publicly retrievable page content available for this review exposes the calendar description but not the historical date-specific rows or the XAUUSD/Bullion instrument schedule for 29 November 2024. Consequently, the two missing expected hourly opens (20:00 and 21:00 UTC) cannot be matched to an exact published closure interval from the evidence currently accessible.
+
+**Disposition unchanged:** classify the 29 November gap as *holiday-consistent but unverified*. Do not mark the two missing bars as expected closures, do not synthesize them, and do not promote the dataset to backtest/live eligibility. Exact confirmation would require an archived date-specific calendar export or written confirmation from Dukascopy support identifying the 29 November 2024 Bullion/XAUUSD trading hours in GMT.
+
+The same limitation applies to other holiday-aligned flat runs: general holiday notices establish that special schedules existed, but are not enough to prove the exact hourly XAUUSD closure intervals.
+
+Additional evidence:
+- Dukascopy, [Thanksgiving Day in the US](https://www.dukascopy.com/europe/english/about/ournews/thanksgiving-day-in-the-us-dbl202994/), published 27 November 2024; directs clients to the Trading Breaks Calendar for Thursday and Friday special closures.
+- Dukascopy, [Trading Breaks Calendar](https://www.dukascopy.com/swiss/english/marketwatch/trading-breaks-calendar/); describes its schedule as special trading hours in GMT and cautions that holiday hours may change.
