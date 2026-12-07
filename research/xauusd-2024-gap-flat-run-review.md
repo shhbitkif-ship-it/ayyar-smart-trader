@@ -100,3 +100,24 @@ The same limitation applies to other holiday-aligned flat runs: general holiday 
 Additional evidence:
 - Dukascopy, [Thanksgiving Day in the US](https://www.dukascopy.com/europe/english/about/ournews/thanksgiving-day-in-the-us-dbl202994/), published 27 November 2024; directs clients to the Trading Breaks Calendar for Thursday and Friday special closures.
 - Dukascopy, [Trading Breaks Calendar](https://www.dukascopy.com/swiss/english/marketwatch/trading-breaks-calendar/); describes its schedule as special trading hours in GMT and cautions that holiday hours may change.
+
+
+## Follow-up: independent-provider shortlist (2026-12-07)
+
+A provider is only useful as an independent cross-check if its underlying quote feed is not simply a repackaging of Dukascopy. A different website or file format alone is not independence.
+
+| Candidate | What the public documentation establishes | Decision for this audit |
+|---|---|---|
+| EV Trading Labs | Its historical OHLC catalogue explicitly says the candles are aggregated from Dukascopy ticks, including bid/ask. | **Reject as independent.** It may be useful for checking aggregation/export reproducibility, but not for independent market-feed validation. |
+| AlgoSpecial XAUUSD API | Advertises free XAUUSD OHLC access, H1 and other timeframes, a 366-day maximum request window, up to 50,000 rows, and broker-server timestamps. The public guide does not identify the underlying broker/feed in the material reviewed. | **Best next candidate to test, not yet accepted.** Need retrieve the 2024 H1 file and establish the source broker and timezone/DST convention before comparing. |
+| MetalCharts XAU/USD | Describes its own spot series and says hourly data exists from 2020, but its public downloadable hourly CSV covers only the latest 30 days; the API documentation says historical intraday access requires a paid plan. The reviewed public page does not identify the underlying quote contributor. | **Not usable for a free full-year 2024 H1 cross-check at this stage.** Could be revisited if a free historical export or documented source becomes available. |
+
+### Next validation protocol
+
+1. Obtain the AlgoSpecial XAUUSD H1 2024 dataset (one request is within its stated 366-day limit) without changing the existing Dukascopy files.
+2. Record the provider's source broker, timestamp timezone and DST rule. If provenance cannot be established, label the feed *unknown-origin* and do not call it independent.
+3. Convert timestamps to UTC only after confirming the server-time offset history; never assume a fixed offset.
+4. Compare overlapping bars by timestamp and OHLC with explicit tolerances. Report matched rows, unmatched timestamps, price deltas, gaps, flat bars and holiday clusters separately.
+5. Keep the original data's eligibility flags unchanged until provenance, alignment and discrepancies have been reviewed.
+
+**Current outcome:** no independent 2024 H1 dataset has yet been downloaded or compared. EV Trading Labs is explicitly Dukascopy-derived, and the other two candidates have access/provenance limitations. The existing dataset remains research-only: `live_eligible=false`, `backtest_eligible=false`, `automatic_backtest_admission=false`.
