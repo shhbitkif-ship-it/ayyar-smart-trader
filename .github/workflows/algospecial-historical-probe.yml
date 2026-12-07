@@ -1,0 +1,182 @@
+name: AlgoSpecial historical XAUUSD preview probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      from_date:
+        description: Start date inclusive (maximum 31 calendar days)
+        required: true
+        default: '2024-11-01'
+        type: string
+      to_date:
+        description: End date inclusive (maximum 31 calendar days)
+        required: true
+        default: '2024-11-30'
+        type: string
+      timeframe:
+        description: Candle timeframe
+        required: true
+        default: 'H1'
+        type: choice
+        options:
+          - H1
+          - M15
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fetch raw preview and record provenance metadata
+        env:
+          FROM_DATE: ${{ inputs.from_date }}
+          TO_DATE: ${{ inputs.to_date }}
+          TIMEFRAME: ${{ inputs.timeframe }}
+        run: |
+          mkdir -p algospecial-preview
+          python - <<'PY'
+          import csv, hashlib, io, json, os, re, urllib.error, urllib.parse, urllib.request
+          from datetime import date, datetime
+          from pathlib import Path
+
+          out = Path("algospecial-preview")
+          start = date.fromisoformat(os.environ["FROM_DATE"])
+          end = date.fromisoformat(os.environ["TO_DATE"])
+          tf = os.environ["TIMEFRAME"]
+          if end < start or (end - start).days > 30:
+              raise SystemExit("Date range must be inclusive and no longer than 31 calendar days.")
+          if tf not in {"H1", "M15"}:
+              raise SystemExit("Unsupported timeframe.")
+
+          headers = {"Accept": "application/json", "User-Agent": "AyyarSmartTrader-HistoricalProbe/1.0"}
+          summary = {
+              "provider": "AlgoSpecial",
+              "symbol": "XAUUSD",
+              "timeframe": tf,
+              "requested_from_inclusive": start.isoformat(),
+              "requested_to_inclusive": end.isoformat(),
+              "timestamp_timezone": "broker_server_time_per_provider_documentation",
+              "upstream_feed_identity": "undisclosed_in_public_documentation_reviewed",
+              "independent_of_Dukascopy": "not_established",
+              "eligibility": {"live": False, "backtest": False, "automatic_admission": False},
+          }
+
+          def fetch(name, params, raw_name):
+              url = "https://www.algospecial.com/api/" + name + "?" + urllib.parse.urlencode(params)
+              req = urllib.request.Request(url, headers=headers)
+              try:
+                  with urllib.request.urlopen(req, timeout=25) as response:
+                      body = response.read(8_000_000)
+                      status = response.status
+                      response_headers = dict(response.headers.items())
+              except urllib.error.HTTPError as error:
+                  body = error.read(1_000_000)
+                  status = error.code
+                  response_headers = dict(error.headers.items())
+              (out / raw_name).write_bytes(body)
+              return status, response_headers, body
+
+          status, response_headers, body = fetch(
+              "ohlc.php",
+              {"symbol": "XAUUSD", "tf": tf, "from": start.isoformat(), "to": end.isoformat(), "format": "json"},
+              "ohlc-response.json",
+          )
+          summary["ohlc_http_status"] = status
+          summary["ohlc_response_sha256"] = hashlib.sha256(body).hexdigest()
+          summary["ohlc_response_bytes"] = len(body)
+          summary["ohlc_rate_limit_headers"] = {
+              key: value for key, value in response_headers.items()
+              if key.lower().startswith("x-ratelimit") or key.lower() == "retry-after"
+          }
+          try:
+              payload = json.loads(body)
+          except Exception as exc:
+              summary["ohlc_json_error"] = str(exc)
+              payload = None
+
+          rows = payload.get("data", []) if isinstance(payload, dict) else []
+          if not isinstance(rows, list):
+              rows = []
+          summary["provider_reported_rows"] = payload.get("rows") if isinstance(payload, dict) else None
+          summary["received_rows"] = len(rows)
+          stamps = []
+          invalid = 0
+          duplicates = 0
+          seen = set()
+          flat = 0
+          for row in rows:
+              if not isinstance(row, dict):
+                  invalid += 1
+                  continue
+              stamp = row.get("Timestamp")
+              parsed = None
+              if isinstance(stamp, str):
+                  try:
+                      parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+                  except ValueError:
+                      try:
+                          parsed = datetime.strptime(stamp, "%Y.%m.%d %H:%M:%S")
+                      except ValueError:
+                          pass
+              if parsed is None:
+                  invalid += 1
+              else:
+                  stamps.append(parsed)
+              if stamp in seen:
+                  duplicates += 1
+              seen.add(stamp)
+              try:
+                  op, hi, lo, cl = (float(row[k]) for k in ("Open", "High", "Low", "Close"))
+                  if not all(map(lambda x: x > 0 and x < float("inf"), (op, hi, lo, cl))) or hi < max(op, cl, lo) or lo > min(op, cl, hi):
+                      invalid += 1
+                  if op == hi == lo == cl:
+                      flat += 1
+              except Exception:
+                  invalid += 1
+          summary.update({
+              "first_timestamp_server_time": rows[0].get("Timestamp") if rows and isinstance(rows[0], dict) else None,
+              "last_timestamp_server_time": rows[-1].get("Timestamp") if rows and isinstance(rows[-1], dict) else None,
+              "duplicate_timestamp_count": duplicates,
+              "invalid_timestamp_or_ohlc_count": invalid,
+              "timestamps_nondecreasing": all(a <= b for a, b in zip(stamps, stamps[1:])),
+              "flat_candle_count": flat,
+              "timezone_conversion_performed": False,
+              "feed_provenance_verified": False,
+          })
+
+          qstatus, qheaders, qbody = fetch(
+              "data-quality.php", {"symbol": "XAUUSD", "tf": tf}, "quality-response.json"
+          )
+          summary["quality_http_status"] = qstatus
+          summary["quality_response_sha256"] = hashlib.sha256(qbody).hexdigest()
+          try:
+              quality = json.loads(qbody)
+              summary["provider_quality_summary"] = {
+                  key: quality.get(key) for key in
+                  ("score", "grade", "rows", "start", "end", "critical_count", "warning_count", "issues")
+                  if key in quality
+              }
+          except Exception as exc:
+              summary["quality_json_error"] = str(exc)
+
+          (out / "probe-summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
+          print(json.dumps(summary, indent=2, ensure_ascii=False))
+          if status != 200:
+              raise SystemExit(f"OHLC API returned HTTP {status}; raw response preserved as artifact.")
+          if len(rows) == 0:
+              raise SystemExit("No OHLC rows returned; raw response preserved as artifact.")
+          if len(rows) > 2000:
+              raise SystemExit("Received more than the documented free-preview row cap; inspect response.")
+          PY
+
+      - name: Upload raw provider responses and probe summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: algospecial-xauusd-${{ inputs.timeframe }}-${{ inputs.from_date }}-${{ inputs.to_date }}
+          path: algospecial-preview/
+          if-no-files-found: warn
+          retention-days: 30
