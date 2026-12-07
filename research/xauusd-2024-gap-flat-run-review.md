@@ -15,7 +15,7 @@
 | 2024-08-30 20:00 | 2024-09-01 00:00 | 27 | 0 |
 | 2024-11-29 19:00 | 2024-12-01 00:00 | 28 | 2 |
 
-The first two gaps fall entirely outside the published weekly XAUUSD base session. The final gap contains two hourly opens that the base weekly calendar considers open: 2024-11-29 20:00 and 21:00 UTC. These two rows remain unresolved against the weekly schedule. The other 56 missing hourly opens coincide with the weekly closed period.
+The first two gaps fall entirely outside the published weekly XAUUSD base session. The final gap contains two hourly opens that the base weekly calendar considers open: 2024-11-29 20:00 and 21:00 UTC. Both fall on Friday 29 November, which overlaps Dukascopy's 27 November 2024 Thanksgiving notice warning of special market closures on Thursday and Friday. This makes the gap holiday-consistent, but the notice does not provide the exact hourly XAUUSD schedule, so the two rows are not automatically cleared. The other 56 missing hourly opens coincide with the weekly closed period.
 
 ## Flat-candle review
 
@@ -70,7 +70,7 @@ These are historical candle-close differences, not executable tick spreads and n
 - `backtest_eligible = false`
 - `automatic_backtest_admission = false`
 - Do not delete, interpolate, or silently relabel any flat or missing rows.
-- The two missing in-session hourly opens on 29 November 2024 remain unresolved.
+- The two missing hourly opens on 29 November 2024 overlap Dukascopy's Thanksgiving-period special-closures notice, but still require exact XAUUSD schedule confirmation.
 - The 85 in-session flat candles align with holiday dates and published special-hours notices, but still need exact schedule confirmation before being excluded from quality concerns.
 - A complete date-specific XAUUSD holiday/early-close schedule and source-level confirmation are required before historical admission.
 
