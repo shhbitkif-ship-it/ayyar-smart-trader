@@ -120,6 +120,10 @@ def run_live_policy_walk_forward(
             "win_rate_pct": result["win_rate_pct"],
             "profit_factor": result["profit_factor"],
             "max_drawdown_pct": result["max_drawdown_pct"],
+            "long_trades": sum(trade["direction"] == "LONG" for trade in result["trades"]),
+            "short_trades": sum(trade["direction"] == "SHORT" for trade in result["trades"]),
+            "entry_cost": result["cost_model"]["total_entry_cost"],
+            "exit_cost": result["cost_model"]["total_exit_cost"],
             "trades": result["trades"],
         })
         fold_start = fold_end
@@ -130,6 +134,19 @@ def run_live_policy_walk_forward(
     gross_profit = sum(trade["net_pnl"] for trade in wins)
     gross_loss = abs(sum(trade["net_pnl"] for trade in losses))
     profit_factor = gross_profit / gross_loss if gross_loss else (None if not gross_profit else "infinity")
+    fold_returns = [fold["net_return_pct"] for fold in folds]
+    sorted_returns = sorted(fold_returns)
+    if sorted_returns:
+        middle = len(sorted_returns) // 2
+        median_fold_return = (
+            sorted_returns[middle]
+            if len(sorted_returns) % 2
+            else (sorted_returns[middle - 1] + sorted_returns[middle]) / 2.0
+        )
+        mean_fold_return = sum(fold_returns) / len(fold_returns)
+        worst_fold_return = min(fold_returns)
+    else:
+        median_fold_return = mean_fold_return = worst_fold_return = None
     return {
         "strategy": "Fixed live multi-timeframe policy — expanding walk-forward",
         "policy_version": POLICY_VERSION,
@@ -146,6 +163,15 @@ def run_live_policy_walk_forward(
         "win_rate_pct": round(len(wins) / len(all_trades) * 100.0, 2) if all_trades else 0.0,
         "profit_factor": round(profit_factor, 4) if isinstance(profit_factor, float) else profit_factor,
         "max_fold_drawdown_pct": round(max_drawdown, 4),
+        "mean_fold_return_pct": round(mean_fold_return, 4) if mean_fold_return is not None else None,
+        "median_fold_return_pct": round(median_fold_return, 4) if median_fold_return is not None else None,
+        "worst_fold_return_pct": round(worst_fold_return, 4) if worst_fold_return is not None else None,
+        "long_trades": sum(trade["direction"] == "LONG" for trade in all_trades),
+        "short_trades": sum(trade["direction"] == "SHORT" for trade in all_trades),
+        "total_entry_cost": round(sum(fold.get("entry_cost", 0.0) for fold in folds), 4),
+        "total_exit_cost": round(sum(fold.get("exit_cost", 0.0) for fold in folds), 4),
+        "out_of_sample_candles": sum(fold["test_candles"] for fold in folds),
+        "unused_tail_candles": len(base) - (initial_train_size + len(folds) * test_size),
         "folds": folds,
         "trades": all_trades,
         "execution_enabled": False,
