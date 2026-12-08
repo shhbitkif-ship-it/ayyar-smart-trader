@@ -3,6 +3,7 @@ from hashlib import sha256
 import math
 from .indicators import ema,rsi,macd,bollinger,atr,vwap,support_resistance,fibonacci_levels
 from .schemas import EvaluateRequest,SignalResponse
+from .market_analysis import analyze_market_history
 
 TIMEFRAME_AGE={"1m":3,"5m":10,"15m":30,"30m":60,"1h":120,"4h":480,"1d":2880}
 TIMEFRAME_MINUTES={"1m":1,"5m":5,"15m":15,"30m":30,"1h":60,"4h":240,"1d":1440}
@@ -85,7 +86,11 @@ def evaluate(request: EvaluateRequest, now: datetime | None = None) -> SignalRes
     e20,e50,e100,e200=[ema(closes,p) for p in (20,50,100,200)]; momentum=rsi(closes,14)
     if not all((e20,e50,e100,e200,momentum)): return SignalResponse(**base,action="NO_TRADE",status="INSUFFICIENT_DATA",reason="Indicator history is incomplete.")
     atr_values=atr(highs,lows,closes)
-    regime=_classify_market_regime(e20,e50,e100,e200,closes,momentum,atr_values)
+    shared_snapshot = analyze_market_history(candles)[-1]
+    regime = {key: shared_snapshot[key] for key in (
+        "trend", "trend_strength", "momentum_state", "volatility_pct",
+        "volatility_regime", "trend_spread_pct", "trend_slope_pct", "signal_quality",
+    )}
     analysis={"ema20":e20[-1],"ema50":e50[-1],"ema100":e100[-1],"ema200":e200[-1],"rsi14":momentum[-1],
               "macd":macd(closes),"bollinger20":bollinger(closes),"atr14":atr_values,
               "vwap":vwap(highs,lows,closes,volumes),"support_resistance":support_resistance(highs,lows),
