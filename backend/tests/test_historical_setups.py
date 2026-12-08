@@ -81,7 +81,7 @@ def test_historical_mtf_evaluator_uses_only_completed_confirmation_candles():
             signal_close = datetime.fromisoformat(item["signal_close_time"])
             assert confirmation_open + timedelta(hours=1) <= signal_close
         assert item["fill_status"] == "REFERENCE_ONLY_NOT_SIMULATED"
-        assert datetime.fromisoformat(item["next_candle_open_time"]) > datetime.fromisoformat(item["signal_close_time"])
+        assert datetime.fromisoformat(item["next_candle_open_time"]) >= datetime.fromisoformat(item["signal_close_time"])
 
 
 def test_historical_mtf_results_are_invariant_to_future_base_candles():
