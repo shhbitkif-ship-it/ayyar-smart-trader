@@ -1,62 +1,18 @@
 from datetime import datetime,timedelta,timezone
 from hashlib import sha256
-import math
 from .indicators import ema,rsi,macd,bollinger,atr,vwap,support_resistance,fibonacci_levels
 from .schemas import EvaluateRequest,SignalResponse
+from .market_analysis import analyze_market_history, classify_market_regime
+
+
+def _classify_market_regime(e20, e50, e100, e200, closes, momentum, atr_values):
+    """Backward-compatible wrapper around the shared market regime classifier."""
+    atr_current = atr_values[-1] if isinstance(atr_values, (list, tuple)) else atr_values
+    return classify_market_regime(e20, e50, e100, e200, closes, momentum, atr_current)
 
 TIMEFRAME_AGE={"1m":3,"5m":10,"15m":30,"30m":60,"1h":120,"4h":480,"1d":2880}
 TIMEFRAME_MINUTES={"1m":1,"5m":5,"15m":15,"30m":30,"1h":60,"4h":240,"1d":1440}
 
-
-def _classify_market_regime(e20, e50, e100, e200, closes, momentum, atr_values):
-    """Classify trend from aligned EMA structure, short EMA slope and volatility."""
-    if any(len(series) < 6 for series in (e20, e50, e100, e200, closes, momentum)):
-        return {"trend": "UNKNOWN", "trend_strength": "UNKNOWN",
-                "momentum_state": "UNKNOWN", "volatility_pct": None, "volatility_regime": "UNKNOWN",
-                "trend_spread_pct": None, "trend_slope_pct": None,
-                "signal_quality": "INSUFFICIENT"}
-    price = closes[-1]
-    # indicators.atr returns one current ATR value, not a historical list.
-    atr_current = atr_values[-1] if isinstance(atr_values, (list, tuple)) else atr_values
-    if price <= 0 or atr_current is None or not math.isfinite(float(atr_current)) or atr_current < 0:
-        return {"trend": "UNKNOWN", "trend_strength": "UNKNOWN",
-                "momentum_state": "UNKNOWN", "volatility_pct": None, "volatility_regime": "UNKNOWN",
-                "trend_spread_pct": None, "trend_slope_pct": None,
-                "signal_quality": "INSUFFICIENT"}
-    spread_pct = abs(e20[-1] - e200[-1]) / price * 100
-    slope_pct = (e20[-1] - e20[-6]) / price * 100
-    volatility_pct = atr_current / price * 100
-    volatility_regime = ("HIGH" if volatility_pct > 2.0 else
-                         "LOW" if volatility_pct < 0.015 else "NORMAL")
-    bullish_stack = e20[-1] > e50[-1] > e100[-1] > e200[-1]
-    bearish_stack = e20[-1] < e50[-1] < e100[-1] < e200[-1]
-    # EMA ordering alone can label a narrow oscillating range as a trend.
-    # Require a minimum separation from EMA200 before assigning direction.
-    directional_spread_floor_pct = 0.05
-    if bullish_stack and slope_pct > 0.01 and spread_pct >= directional_spread_floor_pct:
-        trend = "BULLISH"
-    elif bearish_stack and slope_pct < -0.01 and spread_pct >= directional_spread_floor_pct:
-        trend = "BEARISH"
-    else:
-        trend = "SIDEWAYS"
-    strength = ("STRONG" if spread_pct >= 0.50 else
-                "MODERATE" if spread_pct >= 0.15 else "WEAK")
-    momentum_state = ("OVERBOUGHT" if momentum[-1] >= 70 else
-                      "OVERSOLD" if momentum[-1] <= 30 else
-                      "BULLISH" if momentum[-1] > 55 else
-                      "BEARISH" if momentum[-1] < 45 else "NEUTRAL")
-    quality = "GOOD"
-    if trend == "SIDEWAYS" or strength == "WEAK":
-        quality = "WEAK"
-    if volatility_regime != "NORMAL":
-        quality = "WEAK"
-    return {"trend": trend, "trend_strength": strength,
-            "momentum_state": momentum_state,
-            "volatility_pct": round(volatility_pct, 5),
-            "volatility_regime": volatility_regime,
-            "trend_spread_pct": round(spread_pct, 5),
-            "trend_slope_pct": round(slope_pct, 5),
-            "signal_quality": quality}
 
 def evaluate(request: EvaluateRequest, now: datetime | None = None) -> SignalResponse:
     now=now or datetime.now(timezone.utc)
@@ -85,7 +41,20 @@ def evaluate(request: EvaluateRequest, now: datetime | None = None) -> SignalRes
     e20,e50,e100,e200=[ema(closes,p) for p in (20,50,100,200)]; momentum=rsi(closes,14)
     if not all((e20,e50,e100,e200,momentum)): return SignalResponse(**base,action="NO_TRADE",status="INSUFFICIENT_DATA",reason="Indicator history is incomplete.")
     atr_values=atr(highs,lows,closes)
-    regime=_classify_market_regime(e20,e50,e100,e200,closes,momentum,atr_values)
+    shared_snapshots = analyze_market_history(candles)
+    if shared_snapshots:
+        shared_snapshot = shared_snapshots[-1]
+        regime = {key: shared_snapshot[key] for key in (
+            "trend", "trend_strength", "momentum_state", "volatility_pct",
+            "volatility_regime", "trend_spread_pct", "trend_slope_pct", "signal_quality",
+        )}
+    else:
+        # Preserve the live evaluator's 200-candle minimum while returning an
+        # explicit insufficient regime until six aligned EMA/RSI values exist.
+        regime = classify_market_regime(
+            e20[-6:], e50[-6:], e100[-6:], e200[-6:],
+            closes[-6:], momentum[-6:], atr_values,
+        )
     analysis={"ema20":e20[-1],"ema50":e50[-1],"ema100":e100[-1],"ema200":e200[-1],"rsi14":momentum[-1],
               "macd":macd(closes),"bollinger20":bollinger(closes),"atr14":atr_values,
               "vwap":vwap(highs,lows,closes,volumes),"support_resistance":support_resistance(highs,lows),
@@ -112,10 +81,19 @@ def evaluate(request: EvaluateRequest, now: datetime | None = None) -> SignalRes
         return SignalResponse(**base,action="NO_TRADE",status="STALE",reason="Higher-timeframe confirmation data is stale or future-dated.")
     cc=[c.close for c in confirm]; cf,cs=ema(cc,20),ema(cc,50)
     if not cf or not cs: return SignalResponse(**base,action="NO_TRADE",status="INSUFFICIENT_DATA",reason="At least 50 confirmation candles are required.")
-    up=regime["trend"]=="BULLISH" and regime["signal_quality"]=="GOOD" and cf[-1]>cs[-1] and 50<=momentum[-1]<=68
-    down=regime["trend"]=="BEARISH" and regime["signal_quality"]=="GOOD" and cf[-1]<cs[-1] and 32<=momentum[-1]<=50
+    from .strategy_policy import POLICY_VERSION, determine_setup_direction
+    setup_direction = determine_setup_direction(
+        trend=regime["trend"],
+        signal_quality=regime["signal_quality"],
+        confirmation_fast=cf[-1],
+        confirmation_slow=cs[-1],
+        rsi_value=momentum[-1],
+    )
+    up = setup_direction == "LONG"
+    down = setup_direction == "SHORT"
     # A detected setup is informational only. Order execution remains disabled.
-    analysis["setup_direction"] = "LONG" if up else "SHORT" if down else "NONE"
+    analysis["setup_policy_version"] = POLICY_VERSION
+    analysis["setup_direction"] = setup_direction
     analysis["setup_detected"] = bool(up or down)
     signal_candle_values = (
         latest.open, latest.high, latest.low, latest.close, latest.volume,
