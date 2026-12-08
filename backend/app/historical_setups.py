@@ -55,6 +55,11 @@ def evaluate_historical_multi_timeframe_setups(
         if any(history[i].timestamp >= history[i + 1].timestamp for i in range(len(history) - 1)):
             raise ValueError(f"{label} candle timestamps must be unique and strictly increasing.")
 
+    for index in range(len(signal_history) - 1):
+        signal_close = signal_history[index].timestamp + timedelta(minutes=signal_timeframe_minutes)
+        if signal_history[index + 1].timestamp < signal_close:
+            raise ValueError("Signal candles overlap: the next candle opens before the prior signal candle closes.")
+
     if len(signal_history) < 206:
         return {
             "policy_version": POLICY_VERSION,
