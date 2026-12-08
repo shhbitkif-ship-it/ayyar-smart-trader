@@ -41,11 +41,20 @@ def evaluate(request: EvaluateRequest, now: datetime | None = None) -> SignalRes
     e20,e50,e100,e200=[ema(closes,p) for p in (20,50,100,200)]; momentum=rsi(closes,14)
     if not all((e20,e50,e100,e200,momentum)): return SignalResponse(**base,action="NO_TRADE",status="INSUFFICIENT_DATA",reason="Indicator history is incomplete.")
     atr_values=atr(highs,lows,closes)
-    shared_snapshot = analyze_market_history(candles)[-1]
-    regime = {key: shared_snapshot[key] for key in (
-        "trend", "trend_strength", "momentum_state", "volatility_pct",
-        "volatility_regime", "trend_spread_pct", "trend_slope_pct", "signal_quality",
-    )}
+    shared_snapshots = analyze_market_history(candles)
+    if shared_snapshots:
+        shared_snapshot = shared_snapshots[-1]
+        regime = {key: shared_snapshot[key] for key in (
+            "trend", "trend_strength", "momentum_state", "volatility_pct",
+            "volatility_regime", "trend_spread_pct", "trend_slope_pct", "signal_quality",
+        )}
+    else:
+        # Preserve the live evaluator's 200-candle minimum while returning an
+        # explicit insufficient regime until six aligned EMA/RSI values exist.
+        regime = classify_market_regime(
+            e20[-6:], e50[-6:], e100[-6:], e200[-6:],
+            closes[-6:], momentum[-6:], atr_values,
+        )
     analysis={"ema20":e20[-1],"ema50":e50[-1],"ema100":e100[-1],"ema200":e200[-1],"rsi14":momentum[-1],
               "macd":macd(closes),"bollinger20":bollinger(closes),"atr14":atr_values,
               "vwap":vwap(highs,lows,closes,volumes),"support_resistance":support_resistance(highs,lows),
