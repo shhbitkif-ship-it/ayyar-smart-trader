@@ -2,7 +2,13 @@ from datetime import datetime,timedelta,timezone
 from hashlib import sha256
 from .indicators import ema,rsi,macd,bollinger,atr,vwap,support_resistance,fibonacci_levels
 from .schemas import EvaluateRequest,SignalResponse
-from .market_analysis import analyze_market_history
+from .market_analysis import analyze_market_history, classify_market_regime
+
+
+def _classify_market_regime(e20, e50, e100, e200, closes, momentum, atr_values):
+    """Backward-compatible wrapper around the shared market regime classifier."""
+    atr_current = atr_values[-1] if isinstance(atr_values, (list, tuple)) else atr_values
+    return classify_market_regime(e20, e50, e100, e200, closes, momentum, atr_current)
 
 TIMEFRAME_AGE={"1m":3,"5m":10,"15m":30,"30m":60,"1h":120,"4h":480,"1d":2880}
 TIMEFRAME_MINUTES={"1m":1,"5m":5,"15m":15,"30m":30,"1h":60,"4h":240,"1d":1440}
