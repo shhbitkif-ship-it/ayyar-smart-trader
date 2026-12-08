@@ -39,6 +39,7 @@ def test_walk_forward_uses_expanding_prefix_and_non_overlapping_oos_windows(monk
             "win_rate_pct": 0.0,
             "profit_factor": None,
             "max_drawdown_pct": 0.0,
+            "cost_model": {"total_entry_cost": 0.0, "total_exit_cost": 0.0},
             "trades": [],
         }
 
