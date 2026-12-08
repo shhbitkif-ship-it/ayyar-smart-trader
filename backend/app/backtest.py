@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Sequence, Literal
+from datetime import timedelta
 import math
 from pydantic import BaseModel, Field, model_validator
 from .schemas import Candle
@@ -453,7 +454,7 @@ def select_completed_confirmation_candle(
     signal_time = signal_candle.timestamp
     if signal_time.tzinfo is None or signal_time.utcoffset() is None:
         raise ValueError("Signal candle timestamp must be timezone-aware.")
-    signal_close = signal_time + __import__("datetime").timedelta(
+    signal_close = signal_time + timedelta(
         minutes=signal_timeframe_minutes
     )
 
