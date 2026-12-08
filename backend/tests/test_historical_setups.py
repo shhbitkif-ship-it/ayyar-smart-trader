@@ -115,3 +115,16 @@ def test_historical_mtf_rejects_bad_timeframes_and_unsorted_history():
             signal_timeframe_minutes=15,
             confirmation_timeframe_minutes=60,
         )
+
+
+def test_historical_mtf_rejects_overlapping_signal_candles():
+    signal, confirmation = _histories()
+    signal[10] = signal[10].model_copy(update={
+        "timestamp": signal[9].timestamp + timedelta(minutes=5)
+    })
+    with pytest.raises(ValueError, match="overlap"):
+        evaluate_historical_multi_timeframe_setups(
+            signal, confirmation,
+            signal_timeframe_minutes=15,
+            confirmation_timeframe_minutes=60,
+        )
