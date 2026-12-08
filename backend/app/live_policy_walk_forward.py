@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import math
 from collections.abc import Sequence
 from typing import Literal
 
@@ -8,6 +7,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from .historical_backtest import run_risk_managed_mtf_backtest
 from .schemas import Candle
+from .strategy_policy import POLICY_VERSION
 
 
 class LivePolicyWalkForwardRequest(BaseModel):
@@ -132,7 +132,7 @@ def run_live_policy_walk_forward(
     profit_factor = gross_profit / gross_loss if gross_loss else (None if not gross_profit else "infinity")
     return {
         "strategy": "Fixed live multi-timeframe policy — expanding walk-forward",
-        "policy_version": all_trades[0].get("policy_version") if all_trades and "policy_version" in all_trades[0] else "1.0.0",
+        "policy_version": POLICY_VERSION,
         "method": "Expanding historical prefix; sequential non-overlapping out-of-sample test windows",
         "parameter_optimization": False,
         "fold_count": len(folds),
