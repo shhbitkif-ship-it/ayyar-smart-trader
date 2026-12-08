@@ -2,10 +2,36 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from typing import Literal
+
+from pydantic import BaseModel, Field, model_validator
 
 from .historical_setups import evaluate_historical_multi_timeframe_setups
 from .market_analysis import analyze_market_history
 from .schemas import Candle
+
+
+class LivePolicyBacktestRequest(BaseModel):
+    signal_candles: list[Candle] = Field(min_length=206, max_length=5000)
+    confirmation_candles: list[Candle] = Field(min_length=205, max_length=5000)
+    signal_timeframe: Literal["15m", "1h"] = "15m"
+    confirmation_timeframe: Literal["1h", "1d"] = "1h"
+    starting_capital: float = Field(default=10000.0, gt=0, allow_inf_nan=False)
+    risk_pct: float = Field(default=0.5, gt=0, le=2, allow_inf_nan=False)
+    stop_atr_multiple: float = Field(default=1.5, gt=0, allow_inf_nan=False)
+    reward_risk_ratio: float = Field(default=2.0, gt=0, allow_inf_nan=False)
+    fee_bps: float = Field(default=10.0, ge=0, le=500, allow_inf_nan=False)
+    slippage_bps: float = Field(default=5.0, ge=0, le=500, allow_inf_nan=False)
+    spread_bps: float = Field(default=6.0, ge=0, le=500, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def validate_timeframe_pair(self):
+        expected = {"15m": "1h", "1h": "1d"}[self.signal_timeframe]
+        if self.confirmation_timeframe != expected:
+            raise ValueError(
+                f"{self.signal_timeframe} signals require {expected} confirmation candles."
+            )
+        return self
 
 
 def _validate_costs_and_risk(
