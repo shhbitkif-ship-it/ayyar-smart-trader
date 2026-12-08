@@ -546,3 +546,13 @@ def test_live_evaluator_uses_shared_market_analysis_regime():
         "signal_quality",
     ):
         assert result.analysis[field] == snapshot[field]
+
+
+def test_exactly_200_candles_returns_insufficient_regime_without_crashing():
+    now = datetime.now(timezone.utc)
+    market = candles(200, 1, now - timedelta(minutes=200))
+    request = EvaluateRequest(symbol="XAUUSD", timeframe="1m", candles=market)
+    result = evaluate(request, now)
+    assert result.action == "NO_TRADE"
+    assert result.status == "NO_SETUP"
+    assert result.analysis["signal_quality"] == "INSUFFICIENT"
