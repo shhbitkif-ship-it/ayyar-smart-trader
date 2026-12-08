@@ -1,6 +1,5 @@
 from datetime import datetime,timedelta,timezone
 from hashlib import sha256
-import math
 from .indicators import ema,rsi,macd,bollinger,atr,vwap,support_resistance,fibonacci_levels
 from .schemas import EvaluateRequest,SignalResponse
 from .market_analysis import analyze_market_history
@@ -8,56 +7,6 @@ from .market_analysis import analyze_market_history
 TIMEFRAME_AGE={"1m":3,"5m":10,"15m":30,"30m":60,"1h":120,"4h":480,"1d":2880}
 TIMEFRAME_MINUTES={"1m":1,"5m":5,"15m":15,"30m":30,"1h":60,"4h":240,"1d":1440}
 
-
-def _classify_market_regime(e20, e50, e100, e200, closes, momentum, atr_values):
-    """Classify trend from aligned EMA structure, short EMA slope and volatility."""
-    if any(len(series) < 6 for series in (e20, e50, e100, e200, closes, momentum)):
-        return {"trend": "UNKNOWN", "trend_strength": "UNKNOWN",
-                "momentum_state": "UNKNOWN", "volatility_pct": None, "volatility_regime": "UNKNOWN",
-                "trend_spread_pct": None, "trend_slope_pct": None,
-                "signal_quality": "INSUFFICIENT"}
-    price = closes[-1]
-    # indicators.atr returns one current ATR value, not a historical list.
-    atr_current = atr_values[-1] if isinstance(atr_values, (list, tuple)) else atr_values
-    if price <= 0 or atr_current is None or not math.isfinite(float(atr_current)) or atr_current < 0:
-        return {"trend": "UNKNOWN", "trend_strength": "UNKNOWN",
-                "momentum_state": "UNKNOWN", "volatility_pct": None, "volatility_regime": "UNKNOWN",
-                "trend_spread_pct": None, "trend_slope_pct": None,
-                "signal_quality": "INSUFFICIENT"}
-    spread_pct = abs(e20[-1] - e200[-1]) / price * 100
-    slope_pct = (e20[-1] - e20[-6]) / price * 100
-    volatility_pct = atr_current / price * 100
-    volatility_regime = ("HIGH" if volatility_pct > 2.0 else
-                         "LOW" if volatility_pct < 0.015 else "NORMAL")
-    bullish_stack = e20[-1] > e50[-1] > e100[-1] > e200[-1]
-    bearish_stack = e20[-1] < e50[-1] < e100[-1] < e200[-1]
-    # EMA ordering alone can label a narrow oscillating range as a trend.
-    # Require a minimum separation from EMA200 before assigning direction.
-    directional_spread_floor_pct = 0.05
-    if bullish_stack and slope_pct > 0.01 and spread_pct >= directional_spread_floor_pct:
-        trend = "BULLISH"
-    elif bearish_stack and slope_pct < -0.01 and spread_pct >= directional_spread_floor_pct:
-        trend = "BEARISH"
-    else:
-        trend = "SIDEWAYS"
-    strength = ("STRONG" if spread_pct >= 0.50 else
-                "MODERATE" if spread_pct >= 0.15 else "WEAK")
-    momentum_state = ("OVERBOUGHT" if momentum[-1] >= 70 else
-                      "OVERSOLD" if momentum[-1] <= 30 else
-                      "BULLISH" if momentum[-1] > 55 else
-                      "BEARISH" if momentum[-1] < 45 else "NEUTRAL")
-    quality = "GOOD"
-    if trend == "SIDEWAYS" or strength == "WEAK":
-        quality = "WEAK"
-    if volatility_regime != "NORMAL":
-        quality = "WEAK"
-    return {"trend": trend, "trend_strength": strength,
-            "momentum_state": momentum_state,
-            "volatility_pct": round(volatility_pct, 5),
-            "volatility_regime": volatility_regime,
-            "trend_spread_pct": round(spread_pct, 5),
-            "trend_slope_pct": round(slope_pct, 5),
-            "signal_quality": quality}
 
 def evaluate(request: EvaluateRequest, now: datetime | None = None) -> SignalResponse:
     now=now or datetime.now(timezone.utc)
