@@ -162,3 +162,34 @@ def test_live_policy_backtest_endpoint_is_registered():
         getattr(route, "path", None) == "/v1/backtest/live-policy"
         for route in app.routes
     )
+
+
+def test_bounded_oos_window_ignores_signals_before_and_after_fold(monkeypatch):
+    base = _mock_analysis(monkeypatch, "LONG", fill_high=107.0, fill_low=99.0)
+    monkeypatch.setattr(
+        historical_backtest,
+        "evaluate_historical_multi_timeframe_setups",
+        lambda *args, **kwargs: {
+            "policy_version": "1.0.0",
+            "evaluated_setups": [
+                {"signal_index": 204, "direction": "LONG"},
+                {"signal_index": 205, "direction": "LONG"},
+                {"signal_index": 206, "direction": "LONG"},
+            ],
+            "long_setups": 3,
+            "short_setups": 0,
+            "no_setup": 0,
+        },
+    )
+    result = run_risk_managed_mtf_backtest(
+        base, [],
+        signal_timeframe_minutes=15,
+        confirmation_timeframe_minutes=60,
+        fee_bps=0,
+        slippage_bps=0,
+        spread_bps=0,
+        start_signal_index=205,
+        end_signal_index=205,
+    )
+    assert result["closed_trades"] == 1
+    assert result["trades"][0]["entry_time"] == base[206].timestamp.isoformat()
