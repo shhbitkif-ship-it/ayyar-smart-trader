@@ -530,3 +530,19 @@ def test_shared_signal_policy_fails_closed_on_invalid_indicator_values(bad_value
         trend="BULLISH", signal_quality="GOOD",
         confirmation_fast=bad_value, confirmation_slow=100, rsi_value=60,
     ) == "NONE"
+
+
+def test_live_evaluator_uses_shared_market_analysis_regime():
+    from app.market_analysis import analyze_market_history
+    now = datetime.now(timezone.utc)
+    market = candles(220, 1, now - timedelta(minutes=220))
+    request = EvaluateRequest(symbol="XAUUSD", candles=market)
+    result = evaluate(request, now)
+    snapshot = analyze_market_history(market)[-1]
+    assert result.action == "NO_TRADE"
+    for field in (
+        "trend", "trend_strength", "momentum_state", "volatility_pct",
+        "volatility_regime", "trend_spread_pct", "trend_slope_pct",
+        "signal_quality",
+    ):
+        assert result.analysis[field] == snapshot[field]
