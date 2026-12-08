@@ -75,12 +75,15 @@ def run_ema_backtest(
         if signal_index >= 50:
             ema_index = signal_index - 49
             if ema_index >= 1:
-                prev_up = fast_aligned[ema_index - 1] > slow[ema_index - 1]
-                now_up = fast_aligned[ema_index] > slow[ema_index]
-                crossed_up = not prev_up and now_up
-                crossed_down = prev_up and not now_up
+                from .strategy_policy import determine_ema_crossover_event
+                crossover_event = determine_ema_crossover_event(
+                    previous_fast=fast_aligned[ema_index - 1],
+                    previous_slow=slow[ema_index - 1],
+                    current_fast=fast_aligned[ema_index],
+                    current_slow=slow[ema_index],
+                )
                 fill = float(ordered[fill_index].open)
-                if crossed_down and quantity > 0:
+                if crossover_event == "SELL" and quantity > 0:
                     exit_price = fill * (1.0 - cost_rate)
                     proceeds = quantity * exit_price
                     pnl = proceeds - (quantity * entry_price)
@@ -96,7 +99,7 @@ def run_ema_backtest(
                     quantity = 0.0
                     entry_price = None
                     entry_time = None
-                elif crossed_up and quantity == 0:
+                elif crossover_event == "BUY" and quantity == 0:
                     entry_price = fill * (1.0 + cost_rate)
                     quantity = cash / entry_price
                     cash = 0.0
