@@ -139,3 +139,26 @@ def test_invalid_risk_or_cost_parameters_are_rejected(monkeypatch, kwargs):
     params.update(kwargs)
     with pytest.raises(ValueError):
         run_risk_managed_mtf_backtest(base, [], **params)
+
+
+def test_live_policy_backtest_request_enforces_supported_timeframe_pair():
+    from pydantic import ValidationError
+    from app.historical_backtest import LivePolicyBacktestRequest
+
+    base = _candles(206)
+    confirmation = _candles(205)
+    with pytest.raises(ValidationError, match="require 1h confirmation"):
+        LivePolicyBacktestRequest(
+            signal_candles=base,
+            confirmation_candles=confirmation,
+            signal_timeframe="15m",
+            confirmation_timeframe="1d",
+        )
+
+
+def test_live_policy_backtest_endpoint_is_registered():
+    from app.main import app
+    assert any(
+        getattr(route, "path", None) == "/v1/backtest/live-policy"
+        for route in app.routes
+    )
