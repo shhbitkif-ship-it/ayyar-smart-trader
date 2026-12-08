@@ -43,3 +43,32 @@ def determine_setup_direction(
         if confirmation_fast < confirmation_slow and 32 <= rsi_value <= 50:
             return "SHORT"
     return "NONE"
+
+
+def determine_ema_crossover_event(
+    *,
+    previous_fast: float | None,
+    previous_slow: float | None,
+    current_fast: float | None,
+    current_slow: float | None,
+) -> str:
+    """Return BUY, SELL, or NONE for a close-confirmed EMA crossover.
+
+    This is the explicitly named research backtest policy, not the live
+    multi-timeframe setup policy above. All values must be finite numbers.
+    """
+    values = (previous_fast, previous_slow, current_fast, current_slow)
+    if any(
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(float(value))
+        for value in values
+    ):
+        return "NONE"
+    was_above = previous_fast > previous_slow
+    is_above = current_fast > current_slow
+    if not was_above and is_above:
+        return "BUY"
+    if was_above and not is_above:
+        return "SELL"
+    return "NONE"
