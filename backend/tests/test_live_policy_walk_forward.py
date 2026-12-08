@@ -60,6 +60,11 @@ def test_walk_forward_uses_expanding_prefix_and_non_overlapping_oos_windows(monk
     assert result["final_equity"] == pytest.approx(10201)
     assert result["parameter_optimization"] is False
     assert result["execution_enabled"] is False
+    assert result["mean_fold_return_pct"] == pytest.approx(1.0)
+    assert result["median_fold_return_pct"] == pytest.approx(1.0)
+    assert result["worst_fold_return_pct"] == pytest.approx(1.0)
+    assert result["out_of_sample_candles"] == 40
+    assert result["unused_tail_candles"] == 0
 
 
 def test_walk_forward_rejects_insufficient_number_of_test_windows():
