@@ -79,6 +79,8 @@ def run_risk_managed_mtf_backtest(
     fee_bps: float = 10.0,
     slippage_bps: float = 5.0,
     spread_bps: float = 6.0,
+    start_signal_index: int = 0,
+    end_signal_index: int | None = None,
 ) -> dict:
     """Simulate the shared live MTF policy with explicit next-open execution.
 
@@ -101,6 +103,17 @@ def run_risk_managed_mtf_backtest(
     confirmation = list(confirmation_candles)
     if len(base) < 206:
         raise ValueError("At least 206 base candles are required.")
+    if isinstance(start_signal_index, bool) or not isinstance(start_signal_index, int) or start_signal_index < 0:
+        raise ValueError("start_signal_index must be a non-negative integer.")
+    if end_signal_index is not None and (
+        isinstance(end_signal_index, bool)
+        or not isinstance(end_signal_index, int)
+        or end_signal_index < start_signal_index
+    ):
+        raise ValueError("end_signal_index must be an integer no earlier than start_signal_index.")
+    effective_end_signal_index = len(base) - 2 if end_signal_index is None else min(end_signal_index, len(base) - 2)
+    if start_signal_index > effective_end_signal_index:
+        raise ValueError("The selected evaluation window contains no executable signal candles.")
     for label, history in (("signal", base), ("confirmation", confirmation)):
         if any(c.timestamp.tzinfo is None or c.timestamp.utcoffset() is None for c in history):
             raise ValueError(f"{label} candle timestamps must be timezone-aware.")
@@ -208,7 +221,11 @@ def run_risk_managed_mtf_backtest(
         # candle's open. Never re-enter on a bar that began with an open position.
         if position is None and not had_position_at_open and not exited_this_bar:
             signal_index = bar_index - 1
-            direction = signals.get(signal_index, "NONE")
+            direction = (
+                signals.get(signal_index, "NONE")
+                if start_signal_index <= signal_index <= effective_end_signal_index
+                else "NONE"
+            )
             snapshot = snapshots.get(signal_index)
             atr_value = snapshot.get("atr14") if snapshot else None
             if direction in {"LONG", "SHORT"} and isinstance(atr_value, (int, float)) and math.isfinite(float(atr_value)) and atr_value > 0 and equity > 0:
