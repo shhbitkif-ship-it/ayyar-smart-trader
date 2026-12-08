@@ -439,10 +439,8 @@ def select_completed_confirmation_candle(
 ) -> Candle | None:
     """Select the latest higher-timeframe candle fully closed by signal close.
 
-    Candle.timestamp is treated as candle-open time, matching the engine's
-    freshness convention. A confirmation candle whose close is equal to the
-    base signal close is eligible; a still-forming or future candle is not.
-    Input must already be chronological; this function never sorts or repairs.
+    Candle.timestamp is treated as candle-open time. Validate the entire input
+    before selection so malformed later rows cannot be silently ignored.
     """
     for name, value in (
         ("signal_timeframe_minutes", signal_timeframe_minutes),
@@ -454,25 +452,23 @@ def select_completed_confirmation_candle(
     signal_time = signal_candle.timestamp
     if signal_time.tzinfo is None or signal_time.utcoffset() is None:
         raise ValueError("Signal candle timestamp must be timezone-aware.")
-    signal_close = signal_time + timedelta(
-        minutes=signal_timeframe_minutes
-    )
+    signal_close = signal_time + timedelta(minutes=signal_timeframe_minutes)
 
+    ordered = list(confirmation_candles)
     previous_timestamp = None
-    selected = None
-    for candle in confirmation_candles:
+    for candle in ordered:
         timestamp = candle.timestamp
         if timestamp.tzinfo is None or timestamp.utcoffset() is None:
             raise ValueError("Confirmation candle timestamps must be timezone-aware.")
         if previous_timestamp is not None and timestamp <= previous_timestamp:
             raise ValueError("Confirmation candles must be unique and strictly increasing.")
         previous_timestamp = timestamp
-        confirmation_close = timestamp + __import__("datetime").timedelta(
-            minutes=confirmation_timeframe_minutes
-        )
+
+    selected = None
+    for candle in ordered:
+        confirmation_close = candle.timestamp + timedelta(minutes=confirmation_timeframe_minutes)
         if confirmation_close <= signal_close:
             selected = candle
         else:
-            # Chronological order guarantees no later candle can be complete.
             break
     return selected
