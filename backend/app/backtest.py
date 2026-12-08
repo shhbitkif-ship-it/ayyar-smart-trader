@@ -427,3 +427,51 @@ def run_walk_forward_backtest(
         ],
         "warning": "Fold returns compound under an explicit reset-and-liquidate assumption. This is a research diagnostic, not a continuous portfolio simulation or evidence of future profitability.",
     }
+
+
+def select_completed_confirmation_candle(
+    confirmation_candles: Sequence[Candle],
+    *,
+    signal_candle: Candle,
+    signal_timeframe_minutes: int,
+    confirmation_timeframe_minutes: int,
+) -> Candle | None:
+    """Select the latest higher-timeframe candle fully closed by signal close.
+
+    Candle.timestamp is treated as candle-open time, matching the engine's
+    freshness convention. A confirmation candle whose close is equal to the
+    base signal close is eligible; a still-forming or future candle is not.
+    Input must already be chronological; this function never sorts or repairs.
+    """
+    for name, value in (
+        ("signal_timeframe_minutes", signal_timeframe_minutes),
+        ("confirmation_timeframe_minutes", confirmation_timeframe_minutes),
+    ):
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise ValueError(f"{name} must be a positive integer.")
+
+    signal_time = signal_candle.timestamp
+    if signal_time.tzinfo is None or signal_time.utcoffset() is None:
+        raise ValueError("Signal candle timestamp must be timezone-aware.")
+    signal_close = signal_time + __import__("datetime").timedelta(
+        minutes=signal_timeframe_minutes
+    )
+
+    previous_timestamp = None
+    selected = None
+    for candle in confirmation_candles:
+        timestamp = candle.timestamp
+        if timestamp.tzinfo is None or timestamp.utcoffset() is None:
+            raise ValueError("Confirmation candle timestamps must be timezone-aware.")
+        if previous_timestamp is not None and timestamp <= previous_timestamp:
+            raise ValueError("Confirmation candles must be unique and strictly increasing.")
+        previous_timestamp = timestamp
+        confirmation_close = timestamp + __import__("datetime").timedelta(
+            minutes=confirmation_timeframe_minutes
+        )
+        if confirmation_close <= signal_close:
+            selected = candle
+        else:
+            # Chronological order guarantees no later candle can be complete.
+            break
+    return selected
