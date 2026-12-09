@@ -67,7 +67,7 @@ data class SignalPerformanceUi(val horizons:List<SignalPerformanceHorizon>,val p
 private val bg=Color(0xFF090B10); private val panel=Color(0xFF171B24); private val gold=Color(0xFFD6AD55); private val muted=Color(0xFF9AA3B2)
 private val historySymbols=listOf("gold-18k" to "طلای ۱۸ عیار","gold-24k" to "طلای ۲۴ عیار","gold-mesghal" to "مثقال طلا","coin-emami" to "سکه امامی","coin-half" to "نیم سکه","coin-quarter" to "ربع سکه","usd" to "دلار آزاد","xau" to "اونس جهانی")
 
-class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent { AyyarApp() }} }
+class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent { AyyarSimpleHome() }} }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun AyyarApp(){
@@ -1404,4 +1404,187 @@ private fun paperApi(method:String,path:String,token:String?=null,body:JSONObjec
    Text("اعلان‌ها داخل برنامه ذخیره می‌شوند؛ اعلان پوش‌نوتیفیکیشن سیستم‌عامل هنوز فعال نیست.",color=muted,fontSize=9.sp)
   }
  }
+}
+
+
+/**
+ * Minimal signal-first home. The existing signal eligibility checks remain the
+ * single authority: unverified BUY/SELL responses are rendered as NO_TRADE.
+ * This screen intentionally contains no order-placement controls.
+ */
+@Composable
+fun AyyarSimpleHome() {
+    var refresh by remember { mutableIntStateOf(0) }
+    var result by remember { mutableStateOf<Result<SignalUi>?>(null) }
+
+    LaunchedEffect(refresh) {
+        result = runCatching {
+            withContext(Dispatchers.IO) { fetchLatestSignal() }
+        }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000)
+            refresh++
+        }
+    }
+
+    val signal = result?.getOrNull()
+    val action = when (signal?.signal) {
+        "BUY" -> "خرید"
+        "SELL" -> "فروش"
+        else -> "فعلاً صبر کن"
+    }
+    val actionColor = when (signal?.signal) {
+        "BUY" -> Color(0xFF35C98A)
+        "SELL" -> Color(0xFFFF6B6B)
+        else -> gold
+    }
+    val isVerifiedAction = signal?.signal == "BUY" || signal?.signal == "SELL"
+
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = gold,
+            background = bg,
+            surface = panel,
+            onPrimary = bg,
+            onBackground = Color.White,
+            onSurface = Color.White
+        )
+    ) {
+        Scaffold(
+            containerColor = bg,
+            topBar = {
+                Row(
+                    Modifier.fillMaxWidth().background(bg).padding(horizontal = 22.dp, vertical = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        Modifier.size(44.dp).background(gold, RoundedCornerShape(14.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("A", color = bg, fontSize = 27.sp, fontWeight = FontWeight.Black)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text("عیار هوشمند", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                        Text("A Y Y A R   •   S M A R T   T R A D E R", color = gold, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text("●", color = if (signal?.status == "LIVE") Color(0xFF35C98A) else Color(0xFFFFB86B), fontSize = 12.sp)
+                }
+            }
+        ) { padding ->
+            LazyColumn(
+                Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(bottom = 28.dp)
+            ) {
+                item {
+                    Text("تصمیم معاملاتی", color = muted, fontSize = 13.sp)
+                    Spacer(Modifier.height(5.dp))
+                    Text("فقط سیگنال‌های تأییدشده؛ بدون حدس و قیمت‌سازی", color = Color.White, fontSize = 12.sp)
+                }
+                item {
+                    Card(
+                        Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(26.dp),
+                        colors = CardDefaults.cardColors(containerColor = panel)
+                    ) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(22.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text("وضعیت فعلی بازار", color = muted, fontSize = 13.sp)
+                            when {
+                                result == null -> Text("در حال بررسی بازار…", color = gold, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                                result?.isFailure == true -> Text("دریافت سیگنال ناموفق بود", color = Color(0xFFFFB86B), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                else -> Text(action, color = actionColor, fontSize = 34.sp, fontWeight = FontWeight.Black)
+                            }
+                            Text(
+                                when {
+                                    result?.isFailure == true -> result?.exceptionOrNull()?.message ?: "اتصال سرور را بررسی کن."
+                                    signal == null -> "منتظر پاسخ موتور تحلیل"
+                                    isVerifiedAction -> "سیگنال از کنترل‌های اعتبارسنجی عبور کرده است"
+                                    else -> signal.reason.ifBlank { "شرایط معتبر برای ورود فراهم نیست؛ معامله نکن." }
+                                },
+                                color = muted,
+                                fontSize = 12.sp,
+                                lineHeight = 19.sp
+                            )
+                            if (signal != null && isVerifiedAction) {
+                                Text("اعتبار سیگنال: ${signal.confidence}٪", color = actionColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+                item {
+                    Text("نقاط معامله", color = gold, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Card(
+                        Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(22.dp),
+                        colors = CardDefaults.cardColors(containerColor = panel)
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            AyyarPriceRow("نقطه ورود", signal?.entry ?: "—")
+                            Divider(color = Color(0xFF303746))
+                            AyyarPriceRow("حد سود", signal?.target ?: "—")
+                            Divider(color = Color(0xFF303746))
+                            AyyarPriceRow("حد ضرر", signal?.stop ?: "—")
+                            if (!isVerifiedAction) {
+                                Text("تا زمان تأیید کامل داده و سیگنال، نقاط ورود و خروج نمایش داده نمی‌شوند.", color = muted, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+                item {
+                    Card(
+                        Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = panel)
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AyyarPriceRow("وضعیت داده بازار", when (signal?.status) {
+                                "LIVE" -> "زنده"
+                                "UNAVAILABLE" -> "در دسترس نیست"
+                                else -> signal?.status ?: "در حال بررسی"
+                            })
+                            AyyarPriceRow("روند", signal?.trend ?: "—")
+                            AyyarPriceRow("آخرین کندل", signal?.lastCandle?.let { runCatching { formatLocalTimestamp(it) }.getOrDefault(it) } ?: "—")
+                        }
+                    }
+                }
+                item {
+                    Button(
+                        onClick = { refresh++ },
+                        Modifier.fillMaxWidth().height(54.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = gold, contentColor = bg)
+                    ) {
+                        Text("بررسی دوباره سیگنال", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                item {
+                    Text(
+                        "نسخه فعلی فقط تحلیل و اعلام سیگنال انجام می‌دهد. خریدوفروش خودکار در مرحله‌ای جداگانه، پس از اثبات عملکرد و اتصال امن کارگزاری فعال خواهد شد.",
+                        color = muted,
+                        fontSize = 10.sp,
+                        lineHeight = 16.sp
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AyyarPriceRow(label: String, value: String) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, color = muted, fontSize = 12.sp)
+        Text(value, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    }
 }
