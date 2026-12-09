@@ -12,6 +12,7 @@ from .historical_backtest import LivePolicyBacktestRequest, run_risk_managed_mtf
 from .live_policy_walk_forward import LivePolicyWalkForwardRequest, run_live_policy_walk_forward
 from .historical_quality import CandleQualityRequest, inspect_candle_series
 from .historical_session_audit import audit_session_candles
+from .historical_dataset_audit import HistoricalDatasetAuditRequest, audit_historical_dataset_pair
 
 app = FastAPI(
     title="Ayyar Smart Trader API",
@@ -211,6 +212,21 @@ async def evaluate_signal(payload: EvaluateRequest):
 @app.post("/v1/research/data-quality")
 def historical_data_quality(payload: CandleQualityRequest):
     return inspect_candle_series(payload.candles, payload.timeframe)
+
+
+@app.post("/v1/research/dataset-audit")
+def historical_dataset_audit(payload: HistoricalDatasetAuditRequest):
+    try:
+        return audit_historical_dataset_pair(
+            payload.signal_candles,
+            payload.confirmation_candles,
+            signal_timeframe=payload.signal_timeframe,
+            confirmation_timeframe=payload.confirmation_timeframe,
+            instrument=payload.instrument,
+            declared_source=payload.declared_source,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"message": str(exc)}) from exc
 
 
 def _historical_backtest_admission(candles, timeframe):
