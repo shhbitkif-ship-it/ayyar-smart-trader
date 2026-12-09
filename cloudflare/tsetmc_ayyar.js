@@ -104,11 +104,7 @@ export async function fetchTsetmcAyyarDiagnostic() {
     }
 
     const insCode = String(instrument.insCode);
-    const [quoteBody, bookResult, etfResult] = await Promise.all([
-      getJson("/ClosingPrice/GetClosingPriceInfo/" + insCode),
-      getJson("/BestLimits/" + insCode).then(value=>({value})).catch(error=>({error})),
-      getJson("/Fund/GetETFByInsCode/" + insCode).then(value=>({value})).catch(error=>({error}))
-    ]);
+    const quoteBody = await getJson("/ClosingPrice/GetClosingPriceInfo/" + insCode);
     const quote = unwrap(quoteBody, "closingPriceInfo");
     const lastPrice = finitePositive(quote.pDrCotVal);
     const closingPrice = finitePositive(quote.pClosing);
@@ -116,6 +112,10 @@ export async function fetchTsetmcAyyarDiagnostic() {
     if (lastPrice === null || closingPrice === null || !timestamp)
       throw new Error("TSETMC_QUOTE_REQUIRED_FIELDS_INVALID");
 
+    const [bookResult, etfResult] = await Promise.all([
+      getJson("/BestLimits/" + insCode).then(value=>({value})).catch(error=>({error})),
+      getJson("/Fund/GetETFByInsCode/" + insCode).then(value=>({value})).catch(error=>({error}))
+    ]);
     const ageSeconds = Math.round((Date.now() - Date.parse(timestamp)) / 1000);
     const stale = !Number.isFinite(ageSeconds) || ageSeconds < -300 || ageSeconds > MAX_QUOTE_AGE_SECONDS;
     const book = bookResult.error
