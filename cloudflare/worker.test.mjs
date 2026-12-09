@@ -1891,7 +1891,7 @@ test("multi-timeframe endpoint requires 15m, 60m, daily trend and temporally sta
     assert.equal(body.signal_quality.status,"BLOCKED");
     assert.ok(body.signal_quality.blocked_reasons.some(reason=>/independent source provenance/i.test(reason)));
     assert.equal(body.signal_stability.status,"NO_DIRECTIONAL_CANDIDATE");
-    assert.equal(body.archive_status,"NOT_ARCHIVED");
+    assert.equal(body.archive_status,"SKIPPED");
     for(const source of body.market_sources){
       assert.equal(source.source_quality,"CONVERGED");
       assert.equal(source.source_consensus.status,"CONVERGED");
