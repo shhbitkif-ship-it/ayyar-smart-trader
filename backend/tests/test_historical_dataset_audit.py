@@ -63,3 +63,12 @@ def test_pair_audit_rejects_bad_timeframe_pair_and_unsorted_data():
             signal_timeframe="15m", confirmation_timeframe="1h",
             instrument="XAUUSD",
         )
+
+
+def test_dataset_audit_endpoint_is_registered():
+    from app.main import app
+
+    assert any(
+        getattr(route, "path", None) == "/v1/research/dataset-audit"
+        for route in app.routes
+    )
