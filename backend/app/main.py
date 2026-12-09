@@ -77,86 +77,62 @@ def atr_trade_plan(payload: AtrTradePlanRequest):
     return build_atr_trade_plan(payload)
 
 
-SIGNAL_QUOTE_SYMBOLS = {
-    "XAUUSD": "XAUUSD",
-    "GOLD18": "GOLD18",
-    "GOLD24": "GOLD24",
-    "MESGHAL": "MESGHAL",
-    "COIN_EMAMI": "COIN_EMAMI",
-    "COIN_HALF": "COIN_HALF",
-    "COIN_QUARTER": "COIN_QUARTER",
-}
-
-
 @app.post("/v1/signals/evaluate", response_model=SignalResponse)
 async def evaluate_signal(payload: EvaluateRequest):
-    # Signal generation is fail-closed: the server, not the caller, verifies
-    # that the corresponding live reference quote has multi-source consensus.
-    snapshot = await market_snapshot()
-    quote_symbol = SIGNAL_QUOTE_SYMBOLS.get(payload.symbol.upper())
-    quote = next(
-        (item for item in snapshot.get("quotes", [])
-         if item.get("symbol") == quote_symbol),
-        None,
-    ) if quote_symbol else None
-    meta = quote.get("meta") if isinstance(quote, dict) else {}
-    meta = meta if isinstance(meta, dict) else {}
-    source_quality = meta.get("source_quality", "UNKNOWN")
-    sources = meta.get("sources")
-    spread_pct = meta.get("spread_pct")
-    quality_ok = (
-        quote is not None
-        and quote.get("status") == "LIVE"
-        and source_quality == "CONVERGED"
-        and isinstance(sources, int) and not isinstance(sources, bool) and sources >= 2
-        and isinstance(spread_pct, (int, float)) and not isinstance(spread_pct, bool)
-        and 0 <= spread_pct <= 0.5
-    )
-    if not quality_ok:
+    symbol = payload.symbol.upper()
+    # Only global XAU/USD currently has an approved server-side OHLC pipeline.
+    # Iranian retail quotes (NerkhAra) and the Ayar ETF are different instruments
+    # and must never be used as a live-price gate or proxy for XAU/USD scalping.
+    if symbol != "XAUUSD":
         return SignalResponse(
-            symbol=payload.symbol.upper(),
+            symbol=symbol,
             action="NO_TRADE",
             status="NO_SETUP",
-            reason="Signal blocked: the live reference quote is unavailable or lacks verified multi-source consensus (at least two sources, spread no greater than 0.5%).",
+            reason="Signal blocked: this instrument has no independently validated server-side OHLC pipeline yet.",
             evaluated_at=datetime.now(timezone.utc),
             analysis={
-                "market_data_quality": source_quality,
-                "market_data_sources": sources,
-                "market_data_spread_pct": spread_pct,
-                "market_data_status": quote.get("status") if quote else "UNAVAILABLE",
+                "market_data_status": "UNSUPPORTED_INSTRUMENT",
                 "signal_blocked_by_data_quality": True,
                 "execution_enabled": False,
             },
         )
-    # Ignore all client-provided candles. The only signal-eligible OHLC input
-    # comes from the authenticated Worker endpoint after two-provider consensus.
-    verified = await fetch_server_verified_candles(payload.symbol, payload.timeframe)
-    if verified.get("status") != "LIVE":
+
+    # Do not qualify XAU/USD signals using NerkhAra's roughly ten-minute
+    # reference snapshot. Signal eligibility depends only on the authenticated,
+    # completed XAUS+BIQUOTE candles and their verified source provenance.
+    verified = await fetch_server_verified_candles(symbol, payload.timeframe)
+    verified_meta = verified.get("metadata") if isinstance(verified.get("metadata"), dict) else {}
+    verified_quality_ok = (
+        verified.get("status") == "LIVE"
+        and verified_meta.get("provenance_verified") is True
+        and verified_meta.get("source_independence_verified") is True
+        and verified_meta.get("source_independence_status") == "VERIFIED"
+        and verified_meta.get("source_quality") == "CONVERGED"
+        and isinstance(verified_meta.get("data_quality"), dict)
+        and verified_meta["data_quality"].get("status") == "CLEAN"
+    )
+    if not verified_quality_ok:
         return SignalResponse(
-            symbol=payload.symbol.upper(), action="NO_TRADE", status="NO_SETUP",
-            reason="Signal blocked: server-side provider-consensus candles are unavailable or not verified.",
+            symbol=symbol, action="NO_TRADE", status="NO_SETUP",
+            reason="Signal blocked: server-side OHLC provenance, independent-source verification, or candle quality is unavailable.",
             evaluated_at=datetime.now(timezone.utc),
             analysis={
-                "market_data_quality": source_quality,
-                "market_data_sources": sources,
-                "market_data_spread_pct": spread_pct,
-                "market_data_status": quote.get("status"),
-                "signal_blocked_by_data_quality": False,
+                "market_data_status": "UNAVAILABLE_OR_UNVERIFIED",
+                "signal_blocked_by_data_quality": True,
                 "candle_data_origin": "SERVER_PROVIDER_CONSENSUS_UNAVAILABLE",
                 "signal_blocked_by_candle_provenance": True,
                 "candle_data_reason": verified.get("reason"),
-                "candle_data_metadata": verified.get("metadata", {}),
+                "candle_data_metadata": verified_meta,
                 "execution_enabled": False,
             },
         )
 
-    # Confirmation candles must come from the same authenticated provider-consensus
-    # pipeline. Never accept client-supplied higher-timeframe candles.
+    # Confirmation candles must pass the same strict provenance and quality gates.
     confirmation_timeframes = {"15m": "1h", "1h": "1d"}
     confirmation_timeframe = confirmation_timeframes.get(payload.timeframe)
     if confirmation_timeframe is None:
         return SignalResponse(
-            symbol=payload.symbol.upper(), action="NO_TRADE", status="NO_SETUP",
+            symbol=symbol, action="NO_TRADE", status="NO_SETUP",
             reason="Signal blocked: no verified higher-timeframe confirmation pipeline exists for this timeframe.",
             evaluated_at=datetime.now(timezone.utc),
             analysis={
@@ -166,23 +142,31 @@ async def evaluate_signal(payload: EvaluateRequest):
                 "execution_enabled": False,
             },
         )
-    verified_confirmation = await fetch_server_verified_candles(
-        payload.symbol, confirmation_timeframe
+    verified_confirmation = await fetch_server_verified_candles(symbol, confirmation_timeframe)
+    confirmation_meta = (
+        verified_confirmation.get("metadata")
+        if isinstance(verified_confirmation.get("metadata"), dict) else {}
     )
-    if verified_confirmation.get("status") != "LIVE":
+    confirmation_quality_ok = (
+        verified_confirmation.get("status") == "LIVE"
+        and confirmation_meta.get("provenance_verified") is True
+        and confirmation_meta.get("source_independence_verified") is True
+        and confirmation_meta.get("source_independence_status") == "VERIFIED"
+        and confirmation_meta.get("source_quality") == "CONVERGED"
+        and isinstance(confirmation_meta.get("data_quality"), dict)
+        and confirmation_meta["data_quality"].get("status") == "CLEAN"
+    )
+    if not confirmation_quality_ok:
         return SignalResponse(
-            symbol=payload.symbol.upper(), action="NO_TRADE", status="NO_SETUP",
-            reason="Signal blocked: server-side higher-timeframe confirmation candles are unavailable or not verified.",
+            symbol=symbol, action="NO_TRADE", status="NO_SETUP",
+            reason="Signal blocked: higher-timeframe OHLC provenance, independent-source verification, or candle quality is unavailable.",
             evaluated_at=datetime.now(timezone.utc),
             analysis={
-                "market_data_quality": source_quality,
-                "market_data_sources": sources,
-                "market_data_spread_pct": spread_pct,
                 "candle_data_origin": "SERVER_PROVIDER_CONSENSUS",
                 "signal_blocked_by_confirmation_provenance": True,
                 "confirmation_timeframe": confirmation_timeframe,
                 "confirmation_data_reason": verified_confirmation.get("reason"),
-                "confirmation_data_metadata": verified_confirmation.get("metadata", {}),
+                "confirmation_data_metadata": confirmation_meta,
                 "execution_enabled": False,
             },
         )
@@ -196,20 +180,19 @@ async def evaluate_signal(payload: EvaluateRequest):
     result = evaluate(server_payload)
     result.analysis = {
         **result.analysis,
-        "market_data_quality": source_quality,
-        "market_data_sources": sources,
-        "market_data_spread_pct": spread_pct,
-        "market_data_status": quote.get("status"),
-        "signal_blocked_by_data_quality": False,
+        "market_data_status": "VERIFIED_OHLC",
+        "market_data_source": "XAUS+BIQUOTE_PROVIDER_CONSENSUS",
+        "market_data_quality": verified_meta.get("source_quality"),
         "candle_data_origin": "SERVER_PROVIDER_CONSENSUS",
+        "signal_blocked_by_data_quality": False,
         "signal_blocked_by_candle_provenance": False,
-        "candle_data_metadata": verified.get("metadata", {}),
+        "candle_data_metadata": verified_meta,
+        "confirmation_data_metadata": confirmation_meta,
         "client_candles_ignored": True,
         "client_confirmation_candles_ignored": True,
         "execution_enabled": False,
     }
     return result
-
 
 @app.post("/v1/research/data-quality")
 def historical_data_quality(payload: CandleQualityRequest):
