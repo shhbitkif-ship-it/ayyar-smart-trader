@@ -62,7 +62,8 @@ def audit_historical_dataset_pair(
 
     confirmation_index = 0
     missing_confirmation = 0
-    first_signal_close = signal[0].timestamp + signal_interval
+    stale_confirmation = 0
+    max_confirmation_age_seconds = 0.0
     last_signal_close = signal[-1].timestamp + signal_interval
     for candle in signal:
         signal_close = candle.timestamp + signal_interval
@@ -72,6 +73,15 @@ def audit_historical_dataset_pair(
         ):
             confirmation_index += 1
         if confirmation_index == 0:
+            missing_confirmation += 1
+            continue
+        latest_confirmation_close = (
+            confirmation[confirmation_index - 1].timestamp + confirmation_interval
+        )
+        confirmation_age = (signal_close - latest_confirmation_close).total_seconds()
+        max_confirmation_age_seconds = max(max_confirmation_age_seconds, confirmation_age)
+        if confirmation_age > confirmation_interval.total_seconds():
+            stale_confirmation += 1
             missing_confirmation += 1
 
     source_status = "DECLARED_NOT_VERIFIED" if declared_source else "NOT_PROVIDED"
@@ -96,7 +106,9 @@ def audit_historical_dataset_pair(
         "confirmation_series_quality": confirmation_quality,
         "signal_overlap_count": overlaps,
         "confirmation_overlap_count": confirmation_overlaps,
-        "signal_candles_without_completed_confirmation": missing_confirmation,
+        "signal_candles_without_completed_confirmation_or_fresh_confirmation": missing_confirmation,
+        "signal_candles_with_stale_confirmation": stale_confirmation,
+        "max_confirmation_age_seconds": max_confirmation_age_seconds,
         "declared_source": declared_source,
         "source_verification": source_status,
         "provider_lineage_verified": False,
