@@ -36,7 +36,7 @@ def test_live_source_diagnostic_keeps_unverified_independence_blocked(monkeypatc
         return _payload()
     monkeypatch.setattr(live_source_diagnostic, "_request_worker_diagnostic", fake_request)
     result = asyncio.run(live_source_diagnostic.get_live_source_diagnostic())
-    assert result["status"] == "UNCONFIRMED"
+    assert result["status"] == "UNCONFIRMED", result
     assert result["signal_eligible"] is False
     assert result["execution_enabled"] is False
     assert result["source_independence_verified"] is False
