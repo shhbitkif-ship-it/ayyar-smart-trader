@@ -2454,11 +2454,15 @@ async function fetchAyarMarketSnapshot(insCode,now=Date.now()) {
       order_book_spread_bps:Number(spreadBps.toFixed(2)),
       order_book_bid_depth_rial:bidDepth,
       order_book_ask_depth_rial:askDepth,
+      // Trade/GetTrade is exposed here as a sample only; full-session completeness is unverified.
+      // Never promote this partial tape sum to a daily-turnover measure.
       trade_tape_sample_count:validTrades.length,
       trade_tape_sample_volume:tradedVolume,
       trade_tape_sample_value_rial:tradedValue,
+      trade_tape_value_role:"SAMPLE_ONLY_NOT_DAILY_TURNOVER",
       provider_reported_qTotTran5J:Number.isFinite(Number(quote.qTotTran5J))?Number(quote.qTotTran5J):null,
       provider_reported_qTotCap:Number.isFinite(Number(quote.qTotCap))?Number(quote.qTotCap):null,
+      provider_reported_qTotCap_role:"UNVERIFIED_NOT_USED_AS_DAILY_TURNOVER",
       execution_enabled:false,
       note:"TSETMC is an undocumented public data surface. This is a market-data diagnostic, not broker execution or an investment signal."
     };
@@ -2492,7 +2496,11 @@ function evaluateAyarMarketQuality(market,env={}) {
     required_configuration:missing,
     measures:{spread_bps:market.order_book_spread_bps,
       daily_traded_value_rial:null,
+      trade_tape_sample_value_rial:market.trade_tape_sample_value_rial??null,
+      trade_tape_sample_count:market.trade_tape_sample_count??null,
+      trade_tape_value_role:market.trade_tape_value_role??"UNAVAILABLE",
       unverified_qTotCap:market.provider_reported_qTotCap,
+      qTotCap_role:market.provider_reported_qTotCap_role??"UNVERIFIED_NOT_USED_AS_DAILY_TURNOVER",
       bid_depth_rial:market.order_book_bid_depth_rial,
       ask_depth_rial:market.order_book_ask_depth_rial},
     reasons:["LIQUIDITY_THRESHOLDS_NOT_CONFIGURED"],
@@ -2503,6 +2511,11 @@ function evaluateAyarMarketQuality(market,env={}) {
   const measures={
     spread_bps:Number(market.order_book_spread_bps),
     daily_traded_value_rial:null,
+    trade_tape_sample_value_rial:market.trade_tape_sample_value_rial??null,
+    trade_tape_sample_count:market.trade_tape_sample_count??null,
+    trade_tape_value_role:market.trade_tape_value_role??"UNAVAILABLE",
+    unverified_qTotCap:market.provider_reported_qTotCap??null,
+    qTotCap_role:market.provider_reported_qTotCap_role??"UNVERIFIED_NOT_USED_AS_DAILY_TURNOVER",
     bid_depth_rial:Number(market.order_book_bid_depth_rial),
     ask_depth_rial:Number(market.order_book_ask_depth_rial)
   };
