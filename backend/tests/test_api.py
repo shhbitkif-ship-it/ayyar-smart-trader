@@ -419,6 +419,71 @@ def test_backtest_endpoint_blocks_candles_outside_base_session_even_when_continu
     assert detail["interpolation_applied"] is False
 
 
+# Public risk API contract tests: verify request validation and safe response fields.
+def test_position_size_api_returns_advisory_estimate_only():
+    response = client.post("/v1/risk/position-size", json={
+        "equity": 100_000_000, "entry": 3000, "stop_loss": 2990,
+        "contract_value_per_price_unit": 1, "risk_fraction": 0.01,
+    })
+    assert response.status_code == 200
+    body = response.json()
+    assert body["allowed"] is True
+    assert body["lots"] == 100_000
+    assert body["estimated_loss_at_stop"] == 1_000_000
+    assert "execution_enabled" not in body or body["execution_enabled"] is False
+
+
+def test_position_size_api_blocks_daily_loss_and_drawdown():
+    payload = {
+        "equity": 100_000_000, "entry": 3000, "stop_loss": 2990,
+        "contract_value_per_price_unit": 1,
+    }
+    daily = client.post("/v1/risk/position-size", json={**payload, "daily_loss_fraction": 0.03})
+    drawdown = client.post("/v1/risk/position-size", json={**payload, "drawdown_fraction": 0.08})
+    assert daily.status_code == 200 and daily.json()["allowed"] is False
+    assert drawdown.status_code == 200 and drawdown.json()["allowed"] is False
+
+
+def test_trade_plan_api_checks_direction_and_reward_risk():
+    valid = client.post("/v1/risk/validate-trade-plan", json={
+        "side": "LONG", "entry": 3000, "stop_loss": 2990,
+        "take_profit": 3020, "minimum_risk_reward": 1.5,
+    })
+    assert valid.status_code == 200
+    assert valid.json()["valid"] is True
+    assert valid.json()["risk_reward"] == 2
+    assert valid.json()["execution_enabled"] is False
+
+    invalid = client.post("/v1/risk/validate-trade-plan", json={
+        "side": "LONG", "entry": 3000, "stop_loss": 3010,
+        "take_profit": 3020,
+    })
+    assert invalid.status_code == 422
+
+
+def test_atr_trade_plan_api_builds_levels_without_execution():
+    response = client.post("/v1/risk/atr-trade-plan", json={
+        "side": "SHORT", "entry": 3000, "atr_value": 10,
+        "stop_atr_multiple": 1.5, "reward_risk": 2,
+    })
+    assert response.status_code == 200
+    body = response.json()
+    assert body["valid"] is True
+    assert body["stop_loss"] == 3015
+    assert body["take_profit"] == 2970
+    assert body["risk_reward"] == 2
+    assert body["execution_enabled"] is False
+
+
+def test_atr_trade_plan_api_rejects_non_positive_calculated_levels():
+    response = client.post("/v1/risk/atr-trade-plan", json={
+        "side": "LONG", "entry": 1, "atr_value": 2,
+    })
+    assert response.status_code == 200
+    assert response.json()["valid"] is False
+    assert response.json()["execution_enabled"] is False
+
+
 # Portfolio risk endpoint used by the Android risk calculator.
 def test_portfolio_check_allows_position_within_all_limits():
     response = client.post("/v1/risk/portfolio-check", json={
