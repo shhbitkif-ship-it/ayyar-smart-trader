@@ -8,8 +8,12 @@ from .tsetmc_ayar import fetch_ayar_shadow_quote
 from .config import DEFAULT_RISK_PER_TRADE, MAX_DAILY_LOSS, MAX_DRAWDOWN
 from .risk import PositionSizeRequest, calculate_position_size, TradePlanRequest, validate_trade_plan, AtrTradePlanRequest, build_atr_trade_plan
 from .backtest import BacktestRequest, WalkForwardRequest, backtest, run_walk_forward_backtest
+from .historical_backtest import LivePolicyBacktestRequest, run_risk_managed_mtf_backtest
+from .live_policy_walk_forward import LivePolicyWalkForwardRequest, run_live_policy_walk_forward
 from .historical_quality import CandleQualityRequest, inspect_candle_series
 from .historical_session_audit import audit_session_candles
+from .historical_dataset_audit import HistoricalDatasetAuditRequest, audit_historical_dataset_pair
+from .provider_lineage_audit import ProviderLineageAuditRequest, audit_provider_lineage
 
 app = FastAPI(
     title="Ayyar Smart Trader API",
@@ -211,6 +215,26 @@ def historical_data_quality(payload: CandleQualityRequest):
     return inspect_candle_series(payload.candles, payload.timeframe)
 
 
+@app.post("/v1/research/provider-lineage-audit")
+def provider_lineage_audit(payload: ProviderLineageAuditRequest):
+    return audit_provider_lineage(payload.first, payload.second)
+
+
+@app.post("/v1/research/dataset-audit")
+def historical_dataset_audit(payload: HistoricalDatasetAuditRequest):
+    try:
+        return audit_historical_dataset_pair(
+            payload.signal_candles,
+            payload.confirmation_candles,
+            signal_timeframe=payload.signal_timeframe,
+            confirmation_timeframe=payload.confirmation_timeframe,
+            instrument=payload.instrument,
+            declared_source=payload.declared_source,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"message": str(exc)}) from exc
+
+
 def _historical_backtest_admission(candles, timeframe):
     quality = inspect_candle_series(candles, timeframe)
     session_timeframe = {"15m": "m15", "1h": "h1"}.get(timeframe)
@@ -282,3 +306,103 @@ def walk_forward_backtest(payload: WalkForwardRequest):
     }
     return result
 
+
+
+@app.post("/v1/backtest/live-policy")
+def live_policy_backtest(payload: LivePolicyBacktestRequest):
+    signal_quality, signal_session, signal_error = _historical_backtest_admission(
+        payload.signal_candles, payload.signal_timeframe
+    )
+    confirmation_quality, confirmation_session, confirmation_error = _historical_backtest_admission(
+        payload.confirmation_candles, payload.confirmation_timeframe
+    )
+    if signal_error or confirmation_error:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message": "Live-policy backtest blocked: " + (signal_error or confirmation_error),
+                "signal_data_quality": signal_quality,
+                "confirmation_data_quality": confirmation_quality,
+                "signal_session_audit": signal_session,
+                "confirmation_session_audit": confirmation_session,
+                "interpolation_applied": False,
+            },
+        )
+    timeframe_minutes = {"15m": 15, "1h": 60, "1d": 1440}
+    try:
+        result = run_risk_managed_mtf_backtest(
+            payload.signal_candles,
+            payload.confirmation_candles,
+            signal_timeframe_minutes=timeframe_minutes[payload.signal_timeframe],
+            confirmation_timeframe_minutes=timeframe_minutes[payload.confirmation_timeframe],
+            starting_capital=payload.starting_capital,
+            risk_pct=payload.risk_pct,
+            stop_atr_multiple=payload.stop_atr_multiple,
+            reward_risk_ratio=payload.reward_risk_ratio,
+            fee_bps=payload.fee_bps,
+            slippage_bps=payload.slippage_bps,
+            spread_bps=payload.spread_bps,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"message": str(exc)}) from exc
+    result["data_quality"] = {
+        "signal": signal_quality,
+        "confirmation": confirmation_quality,
+        "interpolation_applied": False,
+    }
+    result["session_audit"] = {
+        "signal": signal_session,
+        "confirmation": confirmation_session,
+    }
+    return result
+
+
+@app.post("/v1/backtest/live-policy-walk-forward")
+def live_policy_walk_forward(payload: LivePolicyWalkForwardRequest):
+    signal_quality, signal_session, signal_error = _historical_backtest_admission(
+        payload.signal_candles, payload.signal_timeframe
+    )
+    confirmation_quality, confirmation_session, confirmation_error = _historical_backtest_admission(
+        payload.confirmation_candles, payload.confirmation_timeframe
+    )
+    if signal_error or confirmation_error:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message": "Live-policy walk-forward blocked: " + (signal_error or confirmation_error),
+                "signal_data_quality": signal_quality,
+                "confirmation_data_quality": confirmation_quality,
+                "signal_session_audit": signal_session,
+                "confirmation_session_audit": confirmation_session,
+                "interpolation_applied": False,
+            },
+        )
+    timeframe_minutes = {"15m": 15, "1h": 60, "1d": 1440}
+    try:
+        result = run_live_policy_walk_forward(
+            payload.signal_candles,
+            payload.confirmation_candles,
+            signal_timeframe_minutes=timeframe_minutes[payload.signal_timeframe],
+            confirmation_timeframe_minutes=timeframe_minutes[payload.confirmation_timeframe],
+            initial_train_size=payload.initial_train_size,
+            test_size=payload.test_size,
+            starting_capital=payload.starting_capital,
+            risk_pct=payload.risk_pct,
+            stop_atr_multiple=payload.stop_atr_multiple,
+            reward_risk_ratio=payload.reward_risk_ratio,
+            fee_bps=payload.fee_bps,
+            slippage_bps=payload.slippage_bps,
+            spread_bps=payload.spread_bps,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"message": str(exc)}) from exc
+    result["data_quality"] = {
+        "signal": signal_quality,
+        "confirmation": confirmation_quality,
+        "interpolation_applied": False,
+    }
+    result["session_audit"] = {
+        "signal": signal_session,
+        "confirmation": confirmation_session,
+    }
+    return result
