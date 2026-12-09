@@ -52,3 +52,12 @@ def test_same_payload_hash_is_reported_without_claiming_identity():
     )
     assert result["identical_payload_hash_claimed"] is True
     assert result["provider_identity_verified"] is False
+
+
+def test_provider_lineage_endpoint_is_registered():
+    from app.main import app
+
+    assert any(
+        getattr(route, "path", None) == "/v1/research/provider-lineage-audit"
+        for route in app.routes
+    )
