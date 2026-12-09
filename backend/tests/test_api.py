@@ -126,24 +126,35 @@ def _signal_request(symbol="XAUUSD"):
     return {"symbol": symbol, "timeframe": "1m", "candles": candles}
 
 
-def test_signal_endpoint_blocks_unavailable_or_single_source_market_data(monkeypatch):
-    async def snapshot():
-        return {
-            "status": "PARTIAL",
-            "quotes": [{
-                "symbol": "XAUUSD", "status": "LIVE", "price": 3000,
-                "meta": {"source_quality": "SINGLE_SOURCE", "sources": 1, "spread_pct": None},
-            }],
-        }
+def test_signal_endpoint_does_not_use_slow_reference_snapshot_as_xauusd_gate(monkeypatch):
+    async def forbidden_snapshot():
+        raise AssertionError("NerkhAra reference snapshots must not qualify XAU/USD scalping signals")
 
-    monkeypatch.setattr("app.main.market_snapshot", snapshot)
+    async def unavailable(symbol, timeframe):
+        return {"status": "UNAVAILABLE", "reason": "unverified",
+                "candles": [], "metadata": {"provenance_verified": False}}
+
+    monkeypatch.setattr("app.main.market_snapshot", forbidden_snapshot)
+    monkeypatch.setattr("app.main.fetch_server_verified_candles", unavailable)
     response = client.post("/v1/signals/evaluate", json=_signal_request())
     assert response.status_code == 200
     body = response.json()
     assert body["action"] == "NO_TRADE"
     assert body["status"] == "NO_SETUP"
     assert body["analysis"]["signal_blocked_by_data_quality"] is True
-    assert body["analysis"]["market_data_quality"] == "SINGLE_SOURCE"
+    assert body["analysis"]["market_data_status"] == "UNAVAILABLE_OR_UNVERIFIED"
+
+
+def test_signal_endpoint_blocks_iranian_instruments_until_their_own_ohlc_is_verified(monkeypatch):
+    async def forbidden_verified(symbol, timeframe):
+        raise AssertionError("Unsupported instruments must be blocked before OHLC retrieval")
+
+    monkeypatch.setattr("app.main.fetch_server_verified_candles", forbidden_verified)
+    response = client.post("/v1/signals/evaluate", json=_signal_request(symbol="GOLD18"))
+    assert response.status_code == 200
+    body = response.json()
+    assert body["action"] == "NO_TRADE"
+    assert body["analysis"]["market_data_status"] == "UNSUPPORTED_INSTRUMENT"
 
 
 def _server_verified_candles(count=80, interval_minutes=15):
@@ -176,7 +187,8 @@ def test_signal_endpoint_uses_only_server_verified_multi_source_candles(monkeypa
         return {"status": "LIVE", "reason": None,
                 "candles": _server_verified_candles(interval_minutes=interval_minutes),
                 "metadata": {"provenance_verified": True, "source_independence_verified": True,
-                             "source_independence_status": "VERIFIED", "source_quality": "CONVERGED"}}
+                             "source_independence_status": "VERIFIED", "source_quality": "CONVERGED",
+                             "data_quality": {"status": "CLEAN"}}}
 
     called = {"value": False}
     def fake_evaluate(payload):
