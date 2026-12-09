@@ -215,6 +215,9 @@ jobs:
           redemption_nav = positive(nav.get("pRedTran"))
           subscription_nav = positive(nav.get("pSubTran"))
           levels = []
+          positive_bid_rows = 0
+          positive_ask_rows = 0
+          two_sided_rows = 0
           for item in book:
               level = {
                   "bid_price": float(item.get("pd") or 0),
@@ -224,12 +227,27 @@ jobs:
               }
               if all(v >= 0 and v < 1e18 for v in level.values()):
                   levels.append(level)
+                  bid_ok = level["bid_price"] > 0 and level["bid_volume"] > 0
+                  ask_ok = level["ask_price"] > 0 and level["ask_volume"] > 0
+                  positive_bid_rows += int(bid_ok)
+                  positive_ask_rows += int(ask_ok)
+                  two_sided_rows += int(bid_ok and ask_ok and level["ask_price"] >= level["bid_price"])
+          book_diagnostic = {
+              "row_count": len(book),
+              "numeric_rows": len(levels),
+              "positive_bid_rows": positive_bid_rows,
+              "positive_ask_rows": positive_ask_rows,
+              "two_sided_valid_rows": two_sided_rows,
+              "first_row_keys": sorted(list(book[0].keys())) if book and isinstance(book[0], dict) else []
+          }
           if not levels:
-              raise SystemExit("TSETMC order book is empty")
+              print("AYAR_ORDERBOOK_DIAGNOSTIC", json.dumps(book_diagnostic, ensure_ascii=False))
+              raise SystemExit("TSETMC order book is empty or has an unrecognized row schema")
           top = levels[0]
           if not (top["bid_price"] > 0 and top["bid_volume"] > 0 and
                   top["ask_price"] >= top["bid_price"] and top["ask_price"] > 0 and
                   top["ask_volume"] > 0):
+              print("AYAR_ORDERBOOK_DIAGNOSTIC", json.dumps(book_diagnostic, ensure_ascii=False))
               raise SystemExit("Top-of-book failed price/volume validation")
           payload = {
               "source": "TSETMC", "symbol": "AYAR", "ins_code": ins_code,
