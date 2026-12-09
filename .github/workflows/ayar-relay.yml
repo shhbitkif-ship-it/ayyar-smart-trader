@@ -140,7 +140,9 @@ jobs:
           }, ensure_ascii=False))
 
           search_url = BASE + "Instrument/GetInstrumentSearch/" + urllib.parse.quote("عیار")
+          print("AYAR_RELAY_STAGE instrument_search_started", flush=True)
           search = get_json(search_url, timeout=30)
+          print("AYAR_RELAY_STAGE instrument_search_completed", flush=True)
           rows = search if isinstance(search, list) else (
               search.get("instrumentSearch") or search.get("instrumentsearch") or [])
           matches = [row for row in rows if normalize(
@@ -153,15 +155,18 @@ jobs:
           if not re.fullmatch(r"\d{8,20}", ins_code):
               raise SystemExit("TSETMC returned an invalid instrument code")
 
+          print("AYAR_RELAY_STAGE instrument_identity_confirmed", flush=True)
           paths = {
               "quote": "ClosingPrice/GetClosingPriceInfo/" + ins_code,
               "book": "BestLimits/" + ins_code,
               "nav": "Fund/GetETFByInsCode/" + ins_code,
               "identity": "Instrument/GetInstrumentIdentity/" + ins_code
           }
+          print("AYAR_RELAY_STAGE quote_nav_book_identity_fetch_started", flush=True)
           with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
               futures = {name: pool.submit(get_json, BASE + path, 18) for name, path in paths.items()}
               data = {name: future.result() for name, future in futures.items()}
+          print("AYAR_RELAY_STAGE quote_nav_book_identity_fetch_completed", flush=True)
 
           quote = data["quote"].get("closingPriceInfo")
           nav = data["nav"].get("etf")
@@ -277,6 +282,7 @@ jobs:
               raise SystemExit("GitHub Actions did not issue an OIDC identity token")
 
           relay_url = "https://ayyar-smart-trader-api.ayyar-smart-trader.workers.dev/v1/internal/market/ayar-relay"
+          print("AYAR_RELAY_STAGE secure_relay_started", flush=True)
           request = urllib.request.Request(
               relay_url, data=json.dumps(payload).encode("utf-8"), method="POST",
               headers={"Authorization": "Bearer " + oidc_token,
@@ -287,6 +293,7 @@ jobs:
               result = json.loads(response.read().decode("utf-8"))
               if response.status != 200 or result.get("status") != "ACCEPTED":
                   raise SystemExit("Worker rejected relayed snapshot: " + str(result.get("status")))
+          print("AYAR_RELAY_STAGE secure_relay_accepted", flush=True)
           print("AYAR_RELAY_ACCEPTED", json.dumps({
               "symbol": "AYAR", "quote_age_seconds": round(quote_age),
               "nav_age_seconds": round(nav_age), "order_book_levels": len(levels),
