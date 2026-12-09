@@ -104,10 +104,10 @@ export async function fetchTsetmcAyyarDiagnostic() {
     }
 
     const insCode = String(instrument.insCode);
-    const [quoteBody, bookBody, etfBody] = await Promise.all([
+    const [quoteBody, bookResult, etfResult] = await Promise.all([
       getJson("/ClosingPrice/GetClosingPriceInfo/" + insCode),
-      getJson("/BestLimits/" + insCode),
-      getJson("/Fund/GetETFByInsCode/" + insCode)
+      getJson("/BestLimits/" + insCode).then(value=>({value})).catch(error=>({error})),
+      getJson("/Fund/GetETFByInsCode/" + insCode).then(value=>({value})).catch(error=>({error}))
     ]);
     const quote = unwrap(quoteBody, "closingPriceInfo");
     const lastPrice = finitePositive(quote.pDrCotVal);
@@ -118,9 +118,18 @@ export async function fetchTsetmcAyyarDiagnostic() {
 
     const ageSeconds = Math.round((Date.now() - Date.parse(timestamp)) / 1000);
     const stale = !Number.isFinite(ageSeconds) || ageSeconds < -300 || ageSeconds > MAX_QUOTE_AGE_SECONDS;
-    const book = normalizeOrderBook(unwrap(bookBody, "bestLimits"));
-    const etf = unwrap(etfBody, "etf");
-    const nav = finitePositive(etf.pRedTran ?? etf.pSubTran);
+    const book = bookResult.error
+      ? {status:"UNAVAILABLE",buy:[],sell:[]}
+      : normalizeOrderBook(unwrap(bookResult.value, "bestLimits"));
+    let nav = null;
+    let navStatus = "UNAVAILABLE";
+    if(!etfResult.error) {
+      const etfValue = etfResult.value.etf;
+      if(etfValue && typeof etfValue==="object") {
+        nav = finitePositive(etfValue.pRedTran ?? etfValue.pSubTran);
+        navStatus = nav===null ? "EMPTY" : "AVAILABLE";
+      } else navStatus = "EMPTY";
+    }
     const result = {
       status: stale ? "STALE_REFERENCE" : "REFERENCE_ONLY",
       provider: "TSETMC",
@@ -140,6 +149,12 @@ export async function fetchTsetmcAyyarDiagnostic() {
         low_rial: finitePositive(quote.priceMin),
         high_rial: finitePositive(quote.priceMax),
         nav_redemption_rial: nav
+      },
+      optional_data: {
+        order_book_status: book.status,
+        nav_status: navStatus,
+        order_book_error: bookResult.error ? String(bookResult.error?.message||"unavailable").slice(0,120) : null,
+        nav_error: etfResult.error ? String(etfResult.error?.message||"unavailable").slice(0,120) : null
       },
       activity: {
         trade_count: numericOrNull(quote.zTotTran),
