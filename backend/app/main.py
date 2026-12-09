@@ -6,7 +6,7 @@ from .verified_market_data import fetch_server_verified_candles
 from .market_data import market_snapshot
 from .tsetmc_ayar import fetch_ayar_shadow_quote
 from .config import DEFAULT_RISK_PER_TRADE, MAX_DAILY_LOSS, MAX_DRAWDOWN
-from .risk import PositionSizeRequest, calculate_position_size, TradePlanRequest, validate_trade_plan, AtrTradePlanRequest, build_atr_trade_plan
+from .risk import PositionSizeRequest, calculate_position_size, TradePlanRequest, validate_trade_plan, AtrTradePlanRequest, build_atr_trade_plan, PortfolioRiskRequest, evaluate_portfolio_risk
 from .backtest import BacktestRequest, WalkForwardRequest, backtest, run_walk_forward_backtest
 from .historical_quality import CandleQualityRequest, inspect_candle_series
 from .historical_session_audit import audit_session_candles
@@ -60,6 +60,11 @@ def risk_policy():
 @app.post("/v1/risk/position-size")
 def position_size(payload: PositionSizeRequest):
     return calculate_position_size(payload)
+
+
+@app.post("/v1/risk/portfolio-check")
+def portfolio_check(payload: PortfolioRiskRequest):
+    return evaluate_portfolio_risk(payload)
 
 
 @app.post("/v1/risk/validate-trade-plan")

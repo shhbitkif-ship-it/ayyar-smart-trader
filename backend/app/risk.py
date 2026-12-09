@@ -3,6 +3,73 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 from .config import DEFAULT_RISK_PER_TRADE, MAX_DAILY_LOSS, MAX_DRAWDOWN
 
+MAX_OPEN_RISK_FRACTION = 0.02
+MAX_OPEN_POSITIONS = 3
+
+class OpenPositionRisk(BaseModel):
+    risk_amount: float = Field(ge=0, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def validate_finite_risk(self):
+        if not math.isfinite(self.risk_amount):
+            raise ValueError("Open position risk must be finite")
+        return self
+
+class PortfolioRiskRequest(BaseModel):
+    equity: float = Field(gt=0, allow_inf_nan=False)
+    day_start_equity: float = Field(gt=0, allow_inf_nan=False)
+    peak_equity: float = Field(gt=0, allow_inf_nan=False)
+    proposed_risk_fraction: float = Field(default=DEFAULT_RISK_PER_TRADE, gt=0, le=DEFAULT_RISK_PER_TRADE, allow_inf_nan=False)
+    max_open_risk_fraction: float = Field(default=MAX_OPEN_RISK_FRACTION, gt=0, le=MAX_OPEN_RISK_FRACTION, allow_inf_nan=False)
+    max_positions: int = Field(default=MAX_OPEN_POSITIONS, ge=1, le=MAX_OPEN_POSITIONS)
+    open_positions: list[OpenPositionRisk] = Field(default_factory=list, max_length=10)
+
+    @model_validator(mode="after")
+    def validate_portfolio_values(self):
+        if not all(math.isfinite(value) for value in (
+            self.equity, self.day_start_equity, self.peak_equity,
+            self.proposed_risk_fraction, self.max_open_risk_fraction
+        )):
+            raise ValueError("Portfolio risk inputs must be finite")
+        if self.peak_equity < self.equity:
+            raise ValueError("peak_equity cannot be below current equity")
+        return self
+
+
+def evaluate_portfolio_risk(req: PortfolioRiskRequest) -> dict:
+    """Evaluate conservative portfolio limits using user-supplied, unverified position data."""
+    daily_loss = max(0.0, (req.day_start_equity - req.equity) / req.day_start_equity)
+    drawdown = max(0.0, (req.peak_equity - req.equity) / req.peak_equity)
+    open_risk = sum(position.risk_amount for position in req.open_positions)
+    proposed_risk = req.equity * req.proposed_risk_fraction
+    aggregate_risk = open_risk + proposed_risk
+    if not all(math.isfinite(value) for value in (daily_loss, drawdown, open_risk, proposed_risk, aggregate_risk)):
+        return {"allowed": False, "reason": "Portfolio risk calculation exceeded safe numeric limits.", "execution_enabled": False}
+
+    reasons = []
+    if daily_loss >= MAX_DAILY_LOSS:
+        reasons.append("Daily loss limit reached; new positions are blocked.")
+    if drawdown >= MAX_DRAWDOWN:
+        reasons.append("Maximum drawdown limit reached; new positions are blocked.")
+    if len(req.open_positions) >= req.max_positions:
+        reasons.append("Maximum number of open positions reached.")
+    if aggregate_risk > req.equity * req.max_open_risk_fraction:
+        reasons.append("Proposed plus open risk exceeds the portfolio risk limit.")
+
+    return {
+        "allowed": not reasons,
+        "daily_loss_fraction": daily_loss,
+        "drawdown_fraction": drawdown,
+        "open_risk_amount": open_risk,
+        "proposed_risk_amount": proposed_risk,
+        "aggregate_risk_amount": aggregate_risk,
+        "open_positions_count": len(req.open_positions),
+        "max_positions": req.max_positions,
+        "max_open_risk_fraction": req.max_open_risk_fraction,
+        "reason": " ".join(reasons) if reasons else "Portfolio limits pass. User-entered account and open-position values are unverified.",
+        "execution_enabled": False,
+    }
+
 class PositionSizeRequest(BaseModel):
     equity: float = Field(gt=0, allow_inf_nan=False, description="Account equity in account currency")
     entry: float = Field(gt=0, allow_inf_nan=False)
