@@ -1,5 +1,6 @@
 import { handleTelegramWebhook } from "./telegram.js";
 import { simulatePaperTrading } from "./paper.js";
+import { fetchTsetmcAyyarDiagnostic } from "./tsetmc_ayyar.js";
 const SOURCE = "https://nerkhara.com/api/v1/latest.json";
 const MAX_AGE_SECONDS = 660;
 const XAUS_MAX_AGE_SECONDS = 120;
@@ -3155,6 +3156,13 @@ export default {
           reason:String(error?.message||"Stored diagnostic could not be read").slice(0,200),
           signal_eligible:false,execution_enabled:false},503);
       }
+    }
+    if(url.pathname==="/v1/internal/market/tsetmc-ayyar-diagnostic"&&request.method==="GET") {
+      if(!bearerTokenMatches(request,env?.BACKEND_CANDLES_TOKEN))
+        return json({status:"UNAUTHORIZED",error:"Valid backend bearer token required",
+          execution_enabled:false,signal_eligible:false},401);
+      const diagnostic=await fetchTsetmcAyyarDiagnostic();
+      return json(diagnostic,diagnostic.status==="UNAVAILABLE"?502:200);
     }
     if(url.pathname==="/v1/internal/market/siftingio-diagnostic"&&request.method==="GET") {
       if(!bearerTokenMatches(request,env?.BACKEND_CANDLES_TOKEN))
