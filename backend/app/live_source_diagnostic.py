@@ -105,6 +105,6 @@ async def get_live_source_diagnostic() -> dict:
             "reason": None if all_ready else "ONE_OR_MORE_INTERVALS_FAILED_SOURCE_QUALITY_OR_INDEPENDENCE_GATES",
             "note": "Read-only diagnostics. No prices are exposed, no provider metadata is authenticated by this endpoint, and price agreement alone does not prove independent upstream lineage.",
         }
-    except Exception:
+    except Exception as exc:
         return {**base, "reason": "SOURCE_DIAGNOSTIC_UNAVAILABLE_OR_INVALID",
-                "intervals": []}
+                "diagnostic_error_type": type(exc).__name__, "intervals": []}
