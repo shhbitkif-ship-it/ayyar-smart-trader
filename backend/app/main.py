@@ -13,6 +13,7 @@ from .live_policy_walk_forward import LivePolicyWalkForwardRequest, run_live_pol
 from .historical_quality import CandleQualityRequest, inspect_candle_series
 from .historical_session_audit import audit_session_candles
 from .historical_dataset_audit import HistoricalDatasetAuditRequest, audit_historical_dataset_pair
+from .provider_lineage_audit import ProviderLineageAuditRequest, audit_provider_lineage
 
 app = FastAPI(
     title="Ayyar Smart Trader API",
@@ -212,6 +213,11 @@ async def evaluate_signal(payload: EvaluateRequest):
 @app.post("/v1/research/data-quality")
 def historical_data_quality(payload: CandleQualityRequest):
     return inspect_candle_series(payload.candles, payload.timeframe)
+
+
+@app.post("/v1/research/provider-lineage-audit")
+def provider_lineage_audit(payload: ProviderLineageAuditRequest):
+    return audit_provider_lineage(payload.first, payload.second)
 
 
 @app.post("/v1/research/dataset-audit")
