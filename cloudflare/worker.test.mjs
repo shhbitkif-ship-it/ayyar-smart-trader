@@ -1878,7 +1878,7 @@ test("multi-timeframe endpoint requires 15m, 60m, daily trend and temporally sta
     assert.equal(firstResponse.status,200);
     assert.equal(firstBody.signal,"NO_TRADE");
     assert.equal(firstBody.signal_eligible,false);
-    assert.equal(firstBody.signal_stability.status,"AWAITING_CONFIRMATION");
+    assert.equal(firstBody.signal_stability.status,"NO_DIRECTIONAL_CANDIDATE");
     assert.equal(firstBody.archive_status,"WAITING_FOR_STABILITY");
     fakeNow+=21_000;
     const response=await worker.fetch(new Request("https://unit.test/v1/signals/multi-timeframe?symbol=xau"),env);
@@ -2311,7 +2311,7 @@ test("Telegram alerts are withheld when provider independence is not verified", 
     const secondBody=await second.json();
     assert.equal(secondBody.signal,"NO_TRADE");
     assert.equal(secondBody.signal_eligible,false);
-    assert.equal(secondBody.alert_status,"NOT_SENT");
+    assert.equal(secondBody.alert_status,"NOT_CONFIGURED");
     assert.equal(sent.length,0,"manual attestation cannot authorize an alert");
   }finally{globalThis.fetch=originalFetch;}
 });
