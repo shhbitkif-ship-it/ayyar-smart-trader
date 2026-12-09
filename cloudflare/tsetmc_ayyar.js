@@ -120,7 +120,7 @@ export async function fetchTsetmcAyyarDiagnostic() {
     const stale = !Number.isFinite(ageSeconds) || ageSeconds < -300 || ageSeconds > MAX_QUOTE_AGE_SECONDS;
     const book = bookResult.error
       ? {status:"UNAVAILABLE",buy:[],sell:[]}
-      : normalizeOrderBook(unwrap(bookResult.value, "bestLimits"));
+      : normalizeOrderBook(bookResult.value?.bestLimits);
     let nav = null;
     let navStatus = "UNAVAILABLE";
     if(!etfResult.error) {
