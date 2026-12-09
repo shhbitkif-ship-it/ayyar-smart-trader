@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import worker, { classifyOhlcProviderFailure, classifyXauWeekendSession, isProviderFreshnessMetadataConsistent, validateArchivedSignalForTrade } from "./worker_core.js";
+import { fetchTsetmcAyyarDiagnostic } from "./tsetmc_ayyar.js";
 import { calculateLegacyPaperBalance, calculatePaperEntryFee, calculatePaperSettlement, ledgerEventReplayMatches } from "./ledger_math.mjs";
 
 const originalFetch = globalThis.fetch;
@@ -5340,4 +5341,93 @@ test("cached near-expiry NerkhAra and XAUS quotes are invalidated before their c
     globalThis.fetch=originalFetch;
     Date.now=originalNow;
   }
+});
+
+
+test("TSETMC Ayyar diagnostic is authenticated and read-only",async()=>{
+  const originalFetch=globalThis.fetch;
+  let calls=0;
+  globalThis.fetch=async()=>{calls++;throw new Error("Provider must not be called without auth");};
+  try{
+    const response=await worker.fetch(new Request("https://unit.test/v1/internal/market/tsetmc-ayyar-diagnostic"),{});
+    assert.equal(response.status,401);
+    const body=await response.json();
+    assert.equal(body.status,"UNAUTHORIZED");
+    assert.equal(body.signal_eligible,false);
+    assert.equal(body.execution_enabled,false);
+    assert.equal(calls,0);
+  }finally{globalThis.fetch=originalFetch;}
+});
+
+test("TSETMC Ayyar diagnostic validates symbol, quote timestamp, prices and order book",async()=>{
+  const originalFetch=globalThis.fetch, originalNow=Date.now;
+  const now=Date.parse("2026-12-09T08:31:00Z");
+  Date.now=()=>now;
+  const calls=[];
+  globalThis.fetch=async(url,init={})=>{
+    const value=String(url);
+    calls.push({url:value,headers:init.headers});
+    if(value.includes("/Instrument/GetInstrumentSearch/"))
+      return new Response(JSON.stringify({instrumentSearch:[
+        {insCode:"12345678901234567",lVal18AFC:"عیار",lVal30:"صندوق سرمایه گذاری طلای عیار"}
+      ]}),{status:200,headers:{"content-type":"application/json"}});
+    if(value.includes("/ClosingPrice/GetClosingPriceInfo/"))
+      return new Response(JSON.stringify({closingPriceInfo:{
+        pDrCotVal:1250000,pClosing:1249000,priceYesterday:1240000,
+        priceFirst:1245000,priceMin:1240000,priceMax:1255000,
+        zTotTran:1200,qTotTran5J:450000,qTotCap:560000000000,
+        dEven:20261209,hEven:120000
+      }}),{status:200,headers:{"content-type":"application/json"}});
+    if(value.includes("/BestLimits/"))
+      return new Response(JSON.stringify({bestLimits:[
+        {number:1,pMeDem:1249000,qTitMeDem:12000,zOrdMeDem:4,pMeOf:1250000,qTitMeOf:8000,zOrdMeOf:3}
+      ]}),{status:200,headers:{"content-type":"application/json"}});
+    if(value.includes("/Fund/GetETFByInsCode/"))
+      return new Response(JSON.stringify({etf:{pRedTran:1235000,pSubTran:1240000}}),{
+        status:200,headers:{"content-type":"application/json"}});
+    throw new Error("Unexpected TSETMC URL: "+value);
+  };
+  try{
+    const env={BACKEND_CANDLES_TOKEN:"t".repeat(40)};
+    const response=await worker.fetch(new Request("https://unit.test/v1/internal/market/tsetmc-ayyar-diagnostic",{
+      headers:{authorization:"Bearer "+"t".repeat(40)}
+    }),env);
+    assert.equal(response.status,200);
+    const body=await response.json();
+    assert.equal(body.status,"REFERENCE_ONLY");
+    assert.equal(body.symbol,"عیار");
+    assert.equal(body.ins_code,"12345678901234567");
+    assert.equal(body.prices.last_trade_rial,1250000);
+    assert.equal(body.prices.closing_rial,1249000);
+    assert.equal(body.prices.nav_redemption_rial,1235000);
+    assert.equal(body.order_book.buy[0].price_rial,1249000);
+    assert.equal(body.order_book.sell[0].volume,8000);
+    assert.equal(body.quote_age_seconds,60);
+    assert.equal(body.signal_eligible,false);
+    assert.equal(body.execution_enabled,false);
+    assert.equal(calls.length,4);
+    assert.ok(calls.every(call=>call.headers["User-Agent"]));
+  }finally{
+    globalThis.fetch=originalFetch;
+    Date.now=originalNow;
+  }
+});
+
+test("TSETMC diagnostic fails closed on malformed quote data",async()=>{
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async url=>{
+    const value=String(url);
+    if(value.includes("/Instrument/GetInstrumentSearch/"))
+      return new Response(JSON.stringify({instrumentSearch:[{insCode:"12345678901234567",lVal18AFC:"عیار"}]}),{status:200});
+    if(value.includes("/ClosingPrice/GetClosingPriceInfo/"))
+      return new Response(JSON.stringify({closingPriceInfo:{pDrCotVal:0,pClosing:10,dEven:20261209,hEven:120000}}),{status:200});
+    throw new Error("Unexpected endpoint should not be requested after invalid quote");
+  };
+  try{
+    const result=await fetchTsetmcAyyarDiagnostic();
+    assert.equal(result.status,"UNAVAILABLE");
+    assert.equal(result.signal_eligible,false);
+    assert.equal(result.execution_enabled,false);
+    assert.match(result.reason,/QUOTE_REQUIRED_FIELDS_INVALID/);
+  }finally{globalThis.fetch=originalFetch;}
 });
