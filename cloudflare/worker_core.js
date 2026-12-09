@@ -1409,9 +1409,11 @@ const CANDLE_SOURCE_MAX_SPREAD_PCT = 0.5;
 const CANDLE_SOURCE_MIN_OVERLAP = 3;
 
 async function fetchGoldCandlesWithConsensus(symbol, interval, env={}) {
-  // Price agreement is not proof of independent upstream data lineage.
-  // Require an explicit operator attestation before provider agreement can authorize signals.
-  const independenceVerified=env?.OHLC_PROVIDER_INDEPENDENCE_VERIFIED==="true";
+  // Price agreement and a manually configured environment flag are not proof
+  // of independent upstream data lineage. Until documentary/provider-side
+  // lineage evidence is reviewed and encoded here, this must remain false.
+  // No dashboard toggle, secret, or operator attestation may authorize signals.
+  const independenceVerified=false;
   const results = await Promise.allSettled([
     fetchGoldCandlesFromXaus(symbol, interval),
     fetchGoldCandlesFromBiquote(symbol, interval)
