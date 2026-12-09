@@ -4733,7 +4733,9 @@ test("Ayar market snapshot requires fresh matching quote, NAV, and a valid two-s
     assert.equal(body.trade_tape_sample_count,2);
     assert.equal(body.trade_tape_sample_volume,30);
     assert.equal(body.trade_tape_sample_value_rial,3148000);
+    assert.equal(body.trade_tape_value_role,"SAMPLE_ONLY_NOT_DAILY_TURNOVER");
     assert.equal(body.provider_reported_qTotCap,9000000000);
+    assert.equal(body.provider_reported_qTotCap_role,"UNVERIFIED_NOT_USED_AS_DAILY_TURNOVER");
     assert.equal(body.provider_reported_qTotTran5J,777);
     assert.equal(body.execution_enabled,false);
   } finally {globalThis.fetch=originalFetch;}
@@ -5092,6 +5094,11 @@ test("Ayar quality endpoint evaluates explicit liquidity limits without issuing 
     assert.equal(body.execution_enabled,false);
     assert.deepEqual(body.failed_checks,["daily_traded_value_ok"]);
     assert.ok(body.reasons.includes("PROVIDER_TURNOVER_FIELD_SEMANTICS_UNVERIFIED"));
+    assert.equal(body.measures.daily_traded_value_rial,null);
+    assert.equal(body.measures.trade_tape_sample_value_rial,1050000);
+    assert.equal(body.measures.trade_tape_value_role,"SAMPLE_ONLY_NOT_DAILY_TURNOVER");
+    assert.equal(body.measures.unverified_qTotCap,9000000000);
+    assert.equal(body.measures.qTotCap_role,"UNVERIFIED_NOT_USED_AS_DAILY_TURNOVER");
   } finally {globalThis.fetch=originalFetch;}
 });
 
