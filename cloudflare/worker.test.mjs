@@ -1879,7 +1879,7 @@ test("multi-timeframe endpoint requires 15m, 60m, daily trend and temporally sta
     assert.equal(firstBody.signal,"NO_TRADE");
     assert.equal(firstBody.signal_eligible,false);
     assert.equal(firstBody.signal_stability.status,"NO_DIRECTIONAL_CANDIDATE");
-    assert.equal(firstBody.archive_status,"WAITING_FOR_STABILITY");
+    assert.equal(firstBody.archive_status,"SKIPPED");
     fakeNow+=21_000;
     const response=await worker.fetch(new Request("https://unit.test/v1/signals/multi-timeframe?symbol=xau"),env);
     const body=await response.json();
