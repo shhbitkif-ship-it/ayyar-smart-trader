@@ -417,3 +417,75 @@ def test_backtest_endpoint_blocks_candles_outside_base_session_even_when_continu
     assert detail["data_quality"]["status"] == "CLEAN"
     assert detail["session_audit"]["outside_base_session_count"] > 0
     assert detail["interpolation_applied"] is False
+
+
+# Portfolio risk endpoint used by the Android risk calculator.
+def test_portfolio_check_allows_position_within_all_limits():
+    response = client.post("/v1/risk/portfolio-check", json={
+        "equity": 100_000_000, "day_start_equity": 100_000_000,
+        "peak_equity": 100_000_000, "proposed_risk_fraction": 0.01,
+        "max_open_risk_fraction": 0.02, "max_positions": 3,
+        "open_positions": [{"risk_amount": 500_000}],
+    })
+    assert response.status_code == 200
+    body = response.json()
+    assert body["allowed"] is True
+    assert body["open_risk_amount"] == 500_000
+    assert body["proposed_risk_amount"] == 1_000_000
+    assert body["aggregate_risk_amount"] == 1_500_000
+    assert body["execution_enabled"] is False
+
+
+def test_portfolio_check_blocks_daily_loss_and_drawdown_limits():
+    daily = client.post("/v1/risk/portfolio-check", json={
+        "equity": 97_000_000, "day_start_equity": 100_000_000,
+        "peak_equity": 100_000_000, "open_positions": [],
+    })
+    assert daily.status_code == 200
+    assert daily.json()["allowed"] is False
+    assert daily.json()["daily_loss_fraction"] == 0.03
+
+    drawdown = client.post("/v1/risk/portfolio-check", json={
+        "equity": 92_000_000, "day_start_equity": 100_000_000,
+        "peak_equity": 100_000_000, "open_positions": [],
+    })
+    assert drawdown.status_code == 200
+    assert drawdown.json()["allowed"] is False
+    assert drawdown.json()["drawdown_fraction"] == 0.08
+
+
+def test_portfolio_check_blocks_excess_aggregate_risk_and_position_count():
+    risk = client.post("/v1/risk/portfolio-check", json={
+        "equity": 100_000_000, "day_start_equity": 100_000_000,
+        "peak_equity": 100_000_000,
+        "open_positions": [{"risk_amount": 1_500_000}],
+    })
+    assert risk.status_code == 200
+    assert risk.json()["allowed"] is False
+    assert risk.json()["aggregate_risk_amount"] == 2_500_000
+
+    count = client.post("/v1/risk/portfolio-check", json={
+        "equity": 100_000_000, "day_start_equity": 100_000_000,
+        "peak_equity": 100_000_000,
+        "open_positions": [{"risk_amount": 0}, {"risk_amount": 0}, {"risk_amount": 0}],
+    })
+    assert count.status_code == 200
+    assert count.json()["allowed"] is False
+
+
+def test_portfolio_check_rejects_client_attempt_to_raise_safety_limits():
+    response = client.post("/v1/risk/portfolio-check", json={
+        "equity": 100_000_000, "day_start_equity": 100_000_000,
+        "peak_equity": 100_000_000, "proposed_risk_fraction": 0.05,
+        "max_open_risk_fraction": 0.10, "max_positions": 10,
+        "open_positions": [],
+    })
+    assert response.status_code == 422
+
+
+def test_portfolio_check_rejects_peak_equity_below_current_equity():
+    response = client.post("/v1/risk/portfolio-check", json={
+        "equity": 101_000_000, "day_start_equity": 100_000_000,
+        "peak_equity": 100_000_000, "open_positions": [],
+    })
+    assert response.status_code == 422
