@@ -218,7 +218,8 @@ def test_signal_endpoint_uses_only_server_verified_multi_source_candles(monkeypa
     assert body["action"] == "WAIT"
     assert body["status"] == "VALID"
     assert body["analysis"]["market_data_quality"] == "CONVERGED"
-    assert body["analysis"]["market_data_sources"] == 3
+    assert body["analysis"]["market_data_status"] == "VERIFIED_OHLC"
+    assert body["analysis"]["market_data_source"] == "XAUS+BIQUOTE_PROVIDER_CONSENSUS"
     assert body["analysis"]["signal_blocked_by_data_quality"] is False
     assert body["analysis"]["candle_data_origin"] == "SERVER_PROVIDER_CONSENSUS"
     assert body["analysis"]["signal_blocked_by_candle_provenance"] is False
