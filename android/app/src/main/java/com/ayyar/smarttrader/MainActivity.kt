@@ -1483,6 +1483,7 @@ fun AyyarSimpleHome() {
                     Text("تصمیم معاملاتی", color = muted, fontSize = 13.sp)
                     Spacer(Modifier.height(5.dp))
                     Text("فقط سیگنال‌های تأییدشده؛ بدون حدس و قیمت‌سازی", color = Color.White, fontSize = 12.sp)
+                    Text("نماد فعلی تحلیل: اونس جهانی XAU/USD؛ این قیمت‌ها هنوز معادل قیمت صندوق عیار نیستند.", color = muted, fontSize = 10.sp, lineHeight = 15.sp)
                 }
                 item {
                     Card(
