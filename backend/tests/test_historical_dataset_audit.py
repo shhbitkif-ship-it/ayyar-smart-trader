@@ -19,7 +19,7 @@ def _candles(count, minutes, start):
 def test_pair_audit_reports_structural_clean_but_never_verifies_source():
     start = datetime(2025, 1, 1, tzinfo=timezone.utc)
     signal = _candles(8, 15, start + timedelta(hours=4))
-    confirmation = _candles(4, 60, start)
+    confirmation = _candles(8, 60, start)
     result = audit_historical_dataset_pair(
         signal, confirmation,
         signal_timeframe="15m", confirmation_timeframe="1h",
@@ -41,7 +41,8 @@ def test_pair_audit_flags_missing_completed_confirmation_coverage():
         signal_timeframe="15m", confirmation_timeframe="1h",
         instrument="XAUUSD",
     )
-    assert result["signal_candles_without_completed_confirmation"] == 8
+    assert result["signal_candles_without_completed_confirmation_or_fresh_confirmation"] == 8
+    assert result["signal_candles_with_stale_confirmation"] == 8
     assert result["audit_status"] == "ISSUES_FOUND"
 
 
