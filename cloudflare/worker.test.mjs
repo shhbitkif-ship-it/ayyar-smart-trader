@@ -5348,3 +5348,60 @@ test("cached near-expiry NerkhAra and XAUS quotes are invalidated before their c
     Date.now=originalNow;
   }
 });
+
+
+test("GoldPrice.dev reference diagnostic is authenticated, delayed, read-only, and never signal eligible",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?goldprice-reference-diagnostic-test")).default;
+  const originalFetch=globalThis.fetch,originalNow=Date.now;
+  const now=Date.parse("2026-12-09T12:00:00Z");
+  Date.now=()=>now;
+  let calls=0;
+  globalThis.fetch=async(url,init={})=>{
+    calls++;
+    assert.match(String(url),/api\\.goldprice\\.dev\\/v1\\/prices\\?symbol=XAU-USD-SPOT/);
+    assert.equal(init.method,"GET");
+    return new Response(JSON.stringify({delayed_minutes:15,symbols:[{
+      symbol:"XAU",quote_currency:"USD",unit:"troy_ounce",contract_type:"spot",
+      price:"4210.25",is_stale:false,computed_at:new Date(now-16*60*1000).toISOString(),
+      sources:[{source:"oracle.xau_usd",display_name:"Live spot",
+        fetched_at:new Date(now-16*60*1000).toISOString(),
+        source_timestamp:new Date(now-16*60*1000).toISOString()}]
+    }]}),{status:200,headers:{"content-type":"application/json"}});
+  };
+  try{
+    const url="https://unit.test/v1/internal/market/goldprice-reference-diagnostic";
+    const unauthorized=await isolatedWorker.fetch(new Request(url),{});
+    assert.equal(unauthorized.status,401);
+    assert.equal(calls,0);
+    const response=await isolatedWorker.fetch(new Request(url,{headers:{
+      authorization:"Bearer "+"x".repeat(40)
+    }}),{BACKEND_CANDLES_TOKEN:"x".repeat(40)});
+    assert.equal(response.status,200);
+    const body=await response.json();
+    assert.equal(body.status,"PROBE_PASSED");
+    assert.equal(body.role,"REFERENCE_ONLY");
+    assert.equal(body.price_usd_per_troy_ounce,"4210.25");
+    assert.equal(body.delayed_minutes,15);
+    assert.equal(body.signal_eligible,false);
+    assert.equal(body.execution_enabled,false);
+    assert.equal(body.source_evidence.length,1);
+    assert.equal(calls,1);
+  }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
+});
+
+test("GoldPrice.dev reference diagnostic rejects missing delay metadata and stale timestamps",async()=>{
+  const {fetchGoldPriceReference}=await import("./goldprice_reference.js");
+  const now=Date.parse("2026-12-09T12:00:00Z");
+  const good={symbols:[{symbol:"XAU",quote_currency:"USD",unit:"troy_ounce",
+    contract_type:"spot",price:"4200.00",is_stale:false,
+    computed_at:new Date(now-10*60*1000).toISOString()}]};
+  const missingDelay=await fetchGoldPriceReference(async()=>new Response(JSON.stringify(good),{status:200}),now);
+  assert.equal(missingDelay.status,"INVALID_RESPONSE");
+  const stalePayload={...good,delayed_minutes:15};
+  const stale=await fetchGoldPriceReference(async()=>new Response(JSON.stringify({
+    ...stalePayload,symbols:[{...good.symbols[0],computed_at:new Date(now-25*60*1000).toISOString()}]
+  }),{status:200}),now);
+  assert.equal(stale.status,"STALE");
+  assert.equal(stale.signal_eligible,false);
+  assert.equal(stale.execution_enabled,false);
+});
