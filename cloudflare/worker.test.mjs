@@ -1878,61 +1878,29 @@ test("multi-timeframe endpoint requires 15m, 60m, daily trend and temporally sta
     assert.equal(firstResponse.status,200);
     assert.equal(firstBody.signal,"NO_TRADE");
     assert.equal(firstBody.signal_eligible,false);
-    assert.equal(firstBody.signal_stability.status,"AWAITING_CONFIRMATION");
-    assert.equal(firstBody.archive_status,"WAITING_FOR_STABILITY");
+    assert.equal(firstBody.signal_stability.status,"NO_DIRECTIONAL_CANDIDATE");
+    assert.equal(firstBody.archive_status,"SKIPPED");
     fakeNow+=21_000;
     const response=await worker.fetch(new Request("https://unit.test/v1/signals/multi-timeframe?symbol=xau"),env);
     const body=await response.json();
     assert.equal(response.status,200);
-    assert.equal(body.market_data_status,"LIVE");
-    assert.ok(["AVAILABLE","UNAVAILABLE"].includes(body.gold18_parity.status));
+    assert.equal(body.market_data_status,"DEGRADED");
+    assert.equal(body.signal,"NO_TRADE");
+    assert.equal(body.signal_eligible,false);
     assert.equal(body.execution_enabled,false);
-    assert.equal(body.signal,"BUY","Parity diagnostics must not override the independently validated XAU signal");
-    assert.equal(body.signal_eligible,true);
-    assert.ok(body.market_sources.every(source=>source.market_status==="LIVE"&&source.analysis_ready===true),
-      "Every timeframe must be explicitly LIVE and analysis-ready before a directional signal is allowed");
-    assert.deepEqual(body.market_sources.map(source=>source.interval),["15m","60m","1d"]);
+    assert.equal(body.signal_quality.status,"BLOCKED");
+    assert.ok(body.signal_quality.blocked_reasons.some(reason=>/independent source provenance/i.test(reason)));
+    assert.equal(body.signal_stability.status,"NO_DIRECTIONAL_CANDIDATE");
+    assert.equal(body.archive_status,"SKIPPED");
     for(const source of body.market_sources){
       assert.equal(source.source_quality,"CONVERGED");
       assert.equal(source.source_consensus.status,"CONVERGED");
-      assert.equal(source.source_consensus.latest_timestamp_match,true);
-      assert.ok(source.source_consensus.overlap_candles>=3);
-      assert.ok(Number.isFinite(source.source_consensus.max_ohlc_spread_pct));
-      assert.ok(source.source_consensus.max_ohlc_spread_pct<=0.5);
+      assert.equal(source.source_consensus.independence_status,"UNVERIFIED");
       assert.equal(source.data_quality.status,"CLEAN");
     }
-    assert.equal(body.signal_stability.status,"CONFIRMED");
     assert.equal(body.market_provider,"XAUS+BIQUOTE");
-    assert.equal(body.timeframes["15m"].signal,"BUY");
-    assert.equal(body.timeframes["60m"].signal,"BUY");
-    assert.equal(body.timeframes["1d"].trend,"BULLISH");
-    assert.equal(body.timeframes["15m"].proposed_signal,"BUY");
-    assert.equal(body.timeframes["60m"].signal_quality.regime_tradeable,true);
-    assert.equal(body.signal,"BUY");
-    assert.equal(body.signal_quality.status,"PASSED");
-    assert.equal(body.signal_quality.passed_checks,6);
-    assert.equal(body.signal_quality.required_checks,6);
-    assert.deepEqual(body.signal_quality.blocked_reasons,[]);
-    assert.equal(body.execution_enabled,false);
-    assert.equal(body.risk_reward_ratio,2);
-    assert.equal(requestedRanges.find(item=>item.interval==="60m")?.range,"3mo");
-    assert.equal(requestedRanges.find(item=>item.interval==="15m")?.range,"5d");
-
-    // Independently reproduce Wilder ATR(14) from raw OHLC candles.
-    const reference=candlesByInterval["60m"];
-    const trueRanges=reference.slice(1).map((c,i)=>Math.max(
-      c.high-c.low,Math.abs(c.high-reference[i].close),Math.abs(c.low-reference[i].close)));
-    let expectedAtr=trueRanges.slice(0,14).reduce((sum,value)=>sum+value,0)/14;
-    for(let i=14;i<trueRanges.length;i++) expectedAtr=(expectedAtr*13+trueRanges[i])/14;
-    assert.ok(Math.abs(body.atr_14-expectedAtr)<0.000001,
-      `ATR mismatch: got ${body.atr_14}, expected ${expectedAtr}`);
-    assert.ok(Math.abs((body.entry-body.stop_loss)-expectedAtr*1.5)<0.00001);
-    assert.ok(Math.abs((body.take_profit-body.entry)-expectedAtr*3)<0.00001);
-    assert.ok(body.stop_loss>0&&body.stop_loss<body.entry);
-    assert.ok(body.take_profit>body.entry);
   } finally { globalThis.fetch=originalFetch; }
 });
-
 test("multi-timeframe signal reports the actual BIQUOTE fallback provider per timeframe", async () => {
   const originalFetch=globalThis.fetch;
   const candlesByInterval={};
@@ -2016,7 +1984,7 @@ test("multi-timeframe endpoint blocks signals when any timeframe has candle gaps
   }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
 });
 
-test("multi-timeframe signal is archived once per completed 60m candle after stable confirmation", async () => {
+test("multi-timeframe signal is never archived without independently verified provider lineage", async () => {
   const originalFetch=globalThis.fetch;
   let fakeNow=Date.now();
   const store=new Map();
@@ -2049,22 +2017,21 @@ test("multi-timeframe signal is archived once per completed 60m candle after sta
     const first=await worker.fetch(new Request("https://unit.test/v1/signals/multi-timeframe?symbol=xau"),env);
     const firstBody=await first.json();
     assert.equal(firstBody.signal,"NO_TRADE");
-    assert.equal(firstBody.archive_status,"WAITING_FOR_STABILITY");
+    assert.equal(firstBody.signal_eligible,false);
+    assert.equal(firstBody.market_data_status,"DEGRADED");
+    assert.equal(firstBody.signal_quality.status,"BLOCKED");
+    assert.equal(firstBody.signal_stability.status,"NO_DIRECTIONAL_CANDIDATE");
+    assert.equal(store.size,0,"unverified provider lineage must never create archived directional signals");
     fakeNow+=21_000;
-    const signal=await worker.fetch(new Request("https://unit.test/v1/signals/multi-timeframe?symbol=xau"),env);
-    const signalBody=await signal.json();
-    assert.equal(signalBody.market_data_status,"LIVE",JSON.stringify(signalBody));
-    assert.equal(signalBody.signal_stability.status,"CONFIRMED");
-    assert.equal(store.size,2);
-    const saved=[...store.entries()].find(([key])=>key.startsWith("xau:latest:"))[1];
-    assert.equal(saved.value.signal,signalBody.signal);
-    assert.equal(saved.options.expirationTtl,90*24*60*60);
+    const second=await worker.fetch(new Request("https://unit.test/v1/signals/multi-timeframe?symbol=xau"),env);
+    const secondBody=await second.json();
+    assert.equal(secondBody.signal,"NO_TRADE");
+    assert.equal(secondBody.signal_eligible,false);
+    assert.equal(store.size,0);
     const history=await worker.fetch(new Request("https://unit.test/v1/signals/history?limit=20"),env);
     const historyBody=await history.json();
     assert.equal(history.status,200);
-    assert.equal(historyBody.count,1);
-    assert.equal(historyBody.records[0].archive_source,"validated completed OHLC multi-timeframe evaluation");
-    assert.equal(historyBody.execution_enabled,false);
+    assert.equal(historyBody.count,0);
   }finally{globalThis.fetch=originalFetch;}
 });
 
@@ -2297,7 +2264,7 @@ test("signal performance returns unavailable without storage or when the candle 
   } finally { globalThis.fetch=originalFetch; }
 });
 
-test("Telegram signal alert is sent once for a new confirmed direction and not duplicated", async () => {
+test("Telegram alerts are withheld when provider independence is not verified", async () => {
   const originalFetch=globalThis.fetch;
   let fakeNow=Date.now();
   const store=new Map();
@@ -2336,19 +2303,16 @@ test("Telegram signal alert is sent once for a new confirmed direction and not d
     const request=()=>new Request("https://unit.test/v1/signals/multi-timeframe?symbol=xau");
     const first=await worker.fetch(request(),env);
     const firstBody=await first.json();
-    assert.equal(firstBody.signal,"NO_TRADE",JSON.stringify(firstBody));
-    assert.equal(firstBody.archive_status,"WAITING_FOR_STABILITY");
+    assert.equal(firstBody.signal,"NO_TRADE");
+    assert.equal(firstBody.signal_eligible,false);
     assert.equal(sent.length,0);
     fakeNow+=21_000;
     const second=await worker.fetch(request(),env);
     const secondBody=await second.json();
-    assert.equal(secondBody.signal,"BUY",JSON.stringify(secondBody));
-    assert.equal(secondBody.alert_status,"SENT");
-    assert.equal(sent.length,1);
-    const third=await worker.fetch(request(),env);
-    const thirdBody=await third.json();
-    assert.equal(thirdBody.signal,"BUY");
-    assert.equal(sent.length,1,"same completed candle must not send duplicate Telegram alerts");
+    assert.equal(secondBody.signal,"NO_TRADE");
+    assert.equal(secondBody.signal_eligible,false);
+    assert.equal(secondBody.alert_status,"NOT_CONFIGURED");
+    assert.equal(sent.length,0,"manual attestation cannot authorize an alert");
   }finally{globalThis.fetch=originalFetch;}
 });
 

@@ -76,7 +76,7 @@ Freshness is measured from the **bar close**, not the bar-open timestamp returne
 
 XAUS and BIQUOTE can be compared for timestamp and OHLC price agreement, but that comparison alone does not establish independent upstream data lineage. Their public descriptions do not provide enough verified lineage detail to prove independence. The Worker therefore reports price concordance separately from provider independence.
 
-The Worker environment variable `OHLC_PROVIDER_INDEPENDENCE_VERIFIED` must remain unset unless an operator has documented and reviewed evidence that the providers use independently sourced market data. Without the exact value `true`, the Worker may expose read-only diagnostics and price-concordance results, but it withholds server-verified candles and blocks signal eligibility. Setting this variable is an explicit operator attestation, not an automatic inference from matching prices.
+Provider price agreement is not proof of independent upstream data lineage. The Worker therefore ignores the legacy `OHLC_PROVIDER_INDEPENDENCE_VERIFIED` environment variable entirely. No secret, dashboard toggle, or manual operator attestation can promote matching prices to verified independence. The Worker may expose read-only diagnostics and price-concordance results, but it withholds server-verified candles and blocks signal eligibility until documentary evidence from the providers establishes separate upstream market-data lineage and the verification is implemented in reviewed code.
 
 Broker execution remains disabled regardless of this setting.
 
@@ -85,6 +85,6 @@ Broker execution remains disabled regardless of this setting.
 
 The Worker exposes an authenticated, read-only probe at `GET /v1/internal/market/siftingio-diagnostic`. It uses the optional Cloudflare secret `SIFTING_API_KEY` to validate the aggregated XAUUSD top-of-book quote and completed 15-minute OHLC bars. The probe checks the quote timestamp, response timestamp, OHLC bounds, duplicate timestamps, completed-bar freshness, and expected versus unexpected gaps.
 
-If the secret is absent, the endpoint returns `NOT_CONFIGURED` without contacting the provider. A passing probe returns `PROBE_PASSED`, but it never sets `signal_eligible` or enables execution. The provider describes its commodity prices as multi-source aggregated reference values; this probe does not establish whether its underlying venues overlap with XAUS or BIQUOTE. Keep `OHLC_PROVIDER_INDEPENDENCE_VERIFIED` unset until that lineage has been reviewed separately.
+If the secret is absent, the endpoint returns `NOT_CONFIGURED` without contacting the provider. A passing probe returns `PROBE_PASSED`, but it never sets `signal_eligible` or enables execution. The provider describes its commodity prices as multi-source aggregated reference values; this probe does not establish whether its underlying venues overlap with XAUS or BIQUOTE. The legacy `OHLC_PROVIDER_INDEPENDENCE_VERIFIED` setting is ignored; SiftingIO probe success cannot establish provider independence.
 
 The SiftingIO free tier requires an API key and has a monthly request quota. Store the key as a Cloudflare Worker secret; never put it in source code, Android, logs, or chat.
