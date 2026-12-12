@@ -133,7 +133,7 @@ jobs:
           fi
 
       - name: Upload raw CSV and audit manifest
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: xauusd-${{ inputs.timeframe || 'h1' }}-${{ inputs.price_side || 'both' }}-${{ inputs.from_date || '2024-01-01' }}-${{ inputs.to_date || '2025-01-01' }}
           path: historical-download/
