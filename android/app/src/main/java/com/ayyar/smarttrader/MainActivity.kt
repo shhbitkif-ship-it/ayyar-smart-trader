@@ -37,6 +37,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+data class AyarQuoteUi(val name:String,val price:String,val unit:String,val source:String,val status:String,val timestamp:String,val notice:String)
 data class QuoteUi(val symbol:String,val name:String,val price:String,val unit:String,val source:String,val status:String,val timestamp:String)
 data class HistoryPoint(val date:String,val value:Double)
 data class HistoryUi(val symbol:String,val points:List<HistoryPoint>,val note:String)
@@ -927,6 +928,31 @@ private fun fetchPaperMonitorStatus():PaperMonitorStatusUi{
  }
 }
 
+private fun fetchAyarQuote(): AyarQuoteUi {
+    val connection = URL(BuildConfig.API_BASE_URL + "/v1/market/ayar").openConnection() as HttpURLConnection
+    connection.requestMethod = "GET"
+    connection.connectTimeout = 8000
+    connection.readTimeout = 10000
+    try {
+        if (connection.responseCode !in 200..299) throw IllegalStateException("AYAR HTTP " + connection.responseCode)
+        val root = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+        val rawPrice = if (root.isNull("price")) null else root.optDouble("price")
+        val price = if (rawPrice != null && rawPrice.isFinite() && rawPrice > 0)
+            String.format(Locale.US, "%,.2f", rawPrice) else "—"
+        return AyarQuoteUi(
+            root.optString("name", "صندوق طلای عیار"),
+            price,
+            root.optString("unit", "تومان/واحد"),
+            root.optString("source", "TSETMC"),
+            root.optString("status", "UNAVAILABLE"),
+            root.optString("timestamp", "—"),
+            root.optString("notice", "")
+        )
+    } finally {
+        connection.disconnect()
+    }
+}
+
 private fun fetchQuotes():List<QuoteUi>{
  val connection=URL(BuildConfig.API_BASE_URL+"/v1/market/quotes").openConnection() as HttpURLConnection
  connection.requestMethod="GET"; connection.connectTimeout=7000; connection.readTimeout=7000
@@ -1415,12 +1441,15 @@ private fun paperApi(method:String,path:String,token:String?=null,body:JSONObjec
 @Composable
 fun AyyarSimpleHome() {
     var refresh by remember { mutableIntStateOf(0) }
-    var result by remember { mutableStateOf<Result<List<QuoteUi>>?>(null) }
+    var ayar by remember { mutableStateOf<Result<AyarQuoteUi>?>(null) }
+    var gold18 by remember { mutableStateOf<Result<QuoteUi>?>(null) }
 
     LaunchedEffect(refresh) {
-        result = runCatching {
-            withContext(Dispatchers.IO) { fetchQuotes() }
-        }
+        ayar = runCatching { withContext(Dispatchers.IO) { fetchAyarQuote() } }
+        gold18 = runCatching { withContext(Dispatchers.IO) {
+            fetchQuotes().firstOrNull { it.symbol == "GOLD18" }
+                ?: throw IllegalStateException("قیمت مرجع طلای ۱۸ عیار موجود نیست")
+        } }
     }
     LaunchedEffect(Unit) {
         while (true) {
@@ -1429,17 +1458,13 @@ fun AyyarSimpleHome() {
         }
     }
 
-    val iranGold = result?.getOrNull()?.firstOrNull { it.symbol == "GOLD18" }
-    val quoteIsFresh = iranGold?.status == "LIVE" && iranGold.price != "—"
+    val ayarValue = ayar?.getOrNull()
+    val ayarFresh = ayarValue?.status == "LIVE" && ayarValue.price != "—"
 
     MaterialTheme(
         colorScheme = darkColorScheme(
-            primary = gold,
-            background = bg,
-            surface = panel,
-            onPrimary = bg,
-            onBackground = Color.White,
-            onSurface = Color.White
+            primary = gold, background = bg, surface = panel,
+            onPrimary = bg, onBackground = Color.White, onSurface = Color.White
         )
     ) {
         Scaffold(
@@ -1450,17 +1475,14 @@ fun AyyarSimpleHome() {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Box(
-                        Modifier.size(44.dp).background(gold, RoundedCornerShape(14.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
+                    Box(Modifier.size(44.dp).background(gold, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
                         Text("A", color = bg, fontSize = 27.sp, fontWeight = FontWeight.Black)
                     }
                     Column(Modifier.weight(1f)) {
                         Text("عیار هوشمند", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                        Text("بازار طلای ایران", color = gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("صندوق طلای عیار • بازار ایران", color = gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
-                    Text("●", color = if (quoteIsFresh) Color(0xFF35C98A) else Color(0xFFFFB86B), fontSize = 12.sp)
+                    Text("●", color = if (ayarFresh) Color(0xFF35C98A) else Color(0xFFFFB86B), fontSize = 12.sp)
                 }
             }
         ) { padding ->
@@ -1470,75 +1492,77 @@ fun AyyarSimpleHome() {
                 contentPadding = PaddingValues(bottom = 28.dp)
             ) {
                 item {
-                    Text("تصمیم معاملاتی", color = muted, fontSize = 13.sp)
+                    Text("مبنای تحلیل و سیگنال", color = muted, fontSize = 13.sp)
                     Spacer(Modifier.height(5.dp))
-                    Text("طلای ۱۸ عیار بازار ایران", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text("تحلیل اونس جهانی و نمادهای خارجی از صفحه اصلی حذف شده‌اند.", color = muted, fontSize = 11.sp)
+                    Text("صندوق طلای عیار (نماد عیار)", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("این نماد از طریق کارگزاری و سامانه معاملاتی بورس قابل معامله است؛ قیمت هر واحد با قیمت هر گرم طلای ۱۸ عیار یکسان نیست.", color = muted, fontSize = 11.sp, lineHeight = 17.sp)
                 }
                 item {
-                    Card(
-                        Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(26.dp),
-                        colors = CardDefaults.cardColors(containerColor = panel)
-                    ) {
+                    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = panel)) {
                         Column(
                             Modifier.fillMaxWidth().padding(22.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Text("وضعیت فعلی بازار ایران", color = muted, fontSize = 13.sp)
+                            Text("وضعیت سیگنال عیار", color = muted, fontSize = 13.sp)
                             Text("فعلاً صبر کن", color = gold, fontSize = 32.sp, fontWeight = FontWeight.Black)
                             Text(
-                                "تا زمانی که کندل‌های درون‌روزی طلای ایران از منبع مستقل و قابل‌اعتبارسنجی دریافت نشوند، خرید یا فروش پیشنهاد نمی‌شود.",
-                                color = muted,
-                                fontSize = 12.sp,
-                                lineHeight = 19.sp
+                                "قیمت لحظه‌ای صندوق به‌تنهایی برای صدور سیگنال کافی نیست. تا اعتبارسنجی تاریخچه و کندل‌های معاملاتی خود نماد عیار، خرید و فروش صادر نمی‌شود.",
+                                color = muted, fontSize = 12.sp, lineHeight = 19.sp
                             )
                         }
                     }
                 }
                 item {
-                    Text("قیمت مرجع طلای ۱۸ عیار", color = gold, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    Card(
-                        Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(22.dp),
-                        colors = CardDefaults.cardColors(containerColor = panel)
-                    ) {
+                    Text("قیمت واحد صندوق عیار", color = gold, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = panel)) {
                         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             when {
-                                result == null -> Text("در حال دریافت قیمت مرجع ایران…", color = muted, fontSize = 12.sp)
-                                result?.isFailure == true -> Text("منبع قیمت فعلاً در دسترس نیست؛ عددی نمایش داده نمی‌شود.", color = Color(0xFFFFB86B), fontSize = 12.sp)
-                                iranGold == null -> Text("قیمت طلای ۱۸ عیار در پاسخ منبع پیدا نشد.", color = Color(0xFFFFB86B), fontSize = 12.sp)
+                                ayar == null -> Text("در حال دریافت قیمت نماد عیار از TSETMC…", color = muted, fontSize = 12.sp)
+                                ayar?.isFailure == true -> Text("اطلاعات نماد عیار فعلاً در دسترس نیست؛ قیمت نمایش داده نمی‌شود.", color = Color(0xFFFFB86B), fontSize = 12.sp)
+                                ayarValue == null -> Text("پاسخ قیمت نماد عیار نامعتبر است.", color = Color(0xFFFFB86B), fontSize = 12.sp)
                                 else -> {
-                                    AyyarPriceRow("قیمت", iranGold.price + " " + iranGold.unit)
-                                    AyyarPriceRow("وضعیت منبع", if (quoteIsFresh) "مرجع تازه" else "قدیمی یا ناموجود")
-                                    AyyarPriceRow("منبع", iranGold.source)
-                                    AyyarPriceRow("زمان ثبت منبع", formatLocalTimestamp(iranGold.timestamp))
+                                    AyyarPriceRow("قیمت آخرین معامله", ayarValue.price + " " + ayarValue.unit)
+                                    AyyarPriceRow("وضعیت", if (ayarFresh) "تازه و مجاز" else "قدیمی / غیرقابل معامله")
+                                    AyyarPriceRow("منبع", ayarValue.source)
+                                    AyyarPriceRow("زمان آخرین معامله", formatLocalTimestamp(ayarValue.timestamp))
                                 }
                             }
                             Text(
-                                "این عدد صرفاً قیمت مرجع تجمیع‌شده است؛ قیمت اجرایی کارگزاری یا مظنه تضمین‌شده خریدوفروش نیست.",
-                                color = muted,
-                                fontSize = 10.sp,
-                                lineHeight = 16.sp
+                                "قیمت TSETMC بر حسب تومان/واحد صندوق است؛ این عدد نه قیمت هر گرم طلاست و نه تضمین‌کننده قیمت اجرای سفارش در کارگزاری.",
+                                color = muted, fontSize = 10.sp, lineHeight = 16.sp
                             )
+                        }
+                    }
+                }
+                item {
+                    Text("مرجع مقایسه طلای ۱۸ عیار", color = gold, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = panel)) {
+                        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            when {
+                                gold18 == null -> Text("در حال دریافت قیمت مرجع…", color = muted, fontSize = 12.sp)
+                                gold18?.isFailure == true -> Text("قیمت مرجع طلای ۱۸ عیار در دسترس نیست.", color = muted, fontSize = 12.sp)
+                                else -> {
+                                    val q = gold18!!.getOrThrow()
+                                    AyyarPriceRow("هر گرم طلای ۱۸ عیار", q.price + " " + q.unit)
+                                    AyyarPriceRow("منبع مرجع", q.source)
+                                    AyyarPriceRow("زمان ثبت", formatLocalTimestamp(q.timestamp))
+                                }
+                            }
+                            Text("این قیمت فقط برای مقایسه بازار است و وارد محاسبه مستقیم قیمت واحد صندوق نمی‌شود.", color = muted, fontSize = 10.sp)
                         }
                     }
                 }
                 item {
                     Text("نقاط ورود و خروج", color = gold, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    Card(
-                        Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(22.dp),
-                        colors = CardDefaults.cardColors(containerColor = panel)
-                    ) {
+                    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = panel)) {
                         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             AyyarPriceRow("نقطه ورود", "—")
                             Divider(color = Color(0xFF303746))
                             AyyarPriceRow("حد سود", "—")
                             Divider(color = Color(0xFF303746))
                             AyyarPriceRow("حد ضرر", "—")
-                            Text("این مقادیر تا اتصال و تأیید داده OHLC مخصوص بازار ایران عمداً خالی می‌مانند.", color = muted, fontSize = 11.sp)
+                            Text("تا زمانی که OHLC معتبر خود نماد عیار و هزینه‌های واقعی معامله تأیید نشوند، این مقادیر خالی می‌مانند.", color = muted, fontSize = 11.sp)
                         }
                     }
                 }
@@ -1548,17 +1572,10 @@ fun AyyarSimpleHome() {
                         Modifier.fillMaxWidth().height(54.dp),
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = gold, contentColor = bg)
-                    ) {
-                        Text("به‌روزرسانی قیمت ایران", fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    }
+                    ) { Text("به‌روزرسانی قیمت عیار", fontSize = 15.sp, fontWeight = FontWeight.Bold) }
                 }
                 item {
-                    Text(
-                        "نسخه فعلی فقط قیمت مرجع ایران را نمایش می‌دهد. سیگنال خریدوفروش و اجرای سفارش تا اعتبارسنجی داده‌های اختصاصی بازار ایران غیرفعال است.",
-                        color = muted,
-                        fontSize = 10.sp,
-                        lineHeight = 16.sp
-                    )
+                    Text("اجرای خودکار سفارش غیرفعال است. این نسخه صرفاً داده را نمایش می‌دهد و تا پایان اعتبارسنجی، سیگنال خرید/فروش تولید نمی‌کند.", color = muted, fontSize = 10.sp, lineHeight = 16.sp)
                 }
             }
         }
