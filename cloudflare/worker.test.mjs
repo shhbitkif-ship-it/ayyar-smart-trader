@@ -1305,7 +1305,6 @@ test("live OHLC backtest runs from the verified XAUS feed without manual candle 
     assert.ok("net_return_pct" in body && "max_drawdown_pct" in body);
     assert.equal(body.cost_model.fee_bps_per_side,10);
     assert.equal(body.cost_model.slippage_bps_per_side,5);
-  assert.equal(body.cost_model.spread_bps_full,6,"unspecified spread must use a conservative non-zero estimate");
     assert.equal(body.execution_enabled,undefined);
     assert.ok(body.warning.startsWith("Research only"));
   } finally { globalThis.fetch=originalFetch; }
@@ -1342,6 +1341,7 @@ test("EMA backtest returns cost-aware metrics from valid OHLC candles", async ()
   assert.ok(body.closed_trades>=1);
   assert.equal(body.cost_model.fee_bps_per_side,10);
   assert.equal(body.cost_model.slippage_bps_per_side,5);
+  assert.equal(body.cost_model.spread_bps_full,6,"unspecified spread must use a conservative non-zero estimate");
   assert.ok("max_drawdown_pct" in body);
   assert.ok(body.drawdown_diagnostics);
   assert.ok(body.streak_diagnostics);
