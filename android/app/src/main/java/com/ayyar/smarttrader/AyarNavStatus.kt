@@ -28,7 +28,13 @@ internal fun parseAyarNavStatus(payload: String, nowEpochMillis: Long): AyarNavU
     return try {
         val root = JSONObject(payload)
         val status = root.optString("status", "")
+        val source = root.optString("source", "")
+        val insCode = root.optString("ins_code", "")
+        val role = root.optString("market_data_role", "")
         if (root.optString("symbol", "") != "AYAR" ||
+            !insCode.matches(Regex("\\d{8,20}")) ||
+            source !in setOf("TSETMC", "TSETMC_GITHUB_ACTIONS_RELAY") ||
+            role != "DISPLAY_ONLY" ||
             status !in setOf("LIVE", "PARTIAL") ||
             root.optString("currency_unit", "") != "RIAL" ||
             root.optBoolean("execution_enabled", false) ||
@@ -40,6 +46,12 @@ internal fun parseAyarNavStatus(payload: String, nowEpochMillis: Long): AyarNavU
         if (!redemptionNav.isFinite() || redemptionNav <= 0.0 ||
             !subscriptionNav.isFinite() || subscriptionNav <= 0.0
         ) return AyarNavUi.unavailable()
+
+        val retrievedAt = runCatching {
+            Instant.parse(root.optString("retrieved_at")).toEpochMilli()
+        }.getOrNull() ?: return AyarNavUi.unavailable()
+        val relayAge = (nowEpochMillis - retrievedAt) / 1000
+        if (relayAge !in -30L..900L) return AyarNavUi.unavailable()
 
         val quoteAt = runCatching {
             Instant.parse(root.optString("quote_at")).toEpochMilli()
