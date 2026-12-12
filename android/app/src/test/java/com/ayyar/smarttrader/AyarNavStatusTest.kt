@@ -14,7 +14,8 @@ class AyarNavStatusTest {
         navOffsetSeconds: Long = 0,
         relayOffsetSeconds: Long = 0,
         status: String = "LIVE",
-        navValues: Boolean = true
+        navValues: Boolean = true,
+        includeSafetyFlags: Boolean = true
     ): String {
         val quoteAt = Instant.ofEpochMilli(now - quoteOffsetSeconds * 1000).toString()
         val navAt = Instant.ofEpochMilli(now - navOffsetSeconds * 1000).toString()
@@ -33,8 +34,10 @@ class AyarNavStatusTest {
                 put("redemption_nav", 1250000)
                 put("subscription_nav", 1260000)
             }
-            put("signal_eligible", false)
-            put("execution_enabled", false)
+            if (includeSafetyFlags) {
+                put("signal_eligible", false)
+                put("execution_enabled", false)
+            }
         }.toString()
     }
 
@@ -77,6 +80,12 @@ class AyarNavStatusTest {
     fun partialRelayWithoutNavIsUnavailable() {
         assertEquals(AyarNavUi.unavailable(),
             parseAyarNavStatus(payload(status = "PARTIAL", navValues = false), now))
+    }
+
+    @Test
+    fun rejectsPayloadWhenSafetyFlagsAreMissing() {
+        assertEquals(AyarNavUi.unavailable(),
+            parseAyarNavStatus(payload(includeSafetyFlags = false), now))
     }
 
     @Test
