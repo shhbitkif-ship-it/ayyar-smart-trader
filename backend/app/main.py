@@ -8,6 +8,7 @@ from .market_data import market_snapshot
 from .tsetmc_ayar import fetch_ayar_shadow_quote
 from .iran_gold_etfs import fetch_iran_gold_etfs
 from .tsetmc_ayar_microstructure import fetch_ayar_microstructure
+from .tsetmc_ayar_nav import fetch_ayar_nav_snapshot
 from .config import DEFAULT_RISK_PER_TRADE, MAX_DAILY_LOSS, MAX_DRAWDOWN
 from .risk import PositionSizeRequest, calculate_position_size, TradePlanRequest, validate_trade_plan, AtrTradePlanRequest, build_atr_trade_plan, PortfolioRiskRequest, evaluate_portfolio_risk
 from .backtest import BacktestRequest, WalkForwardRequest, backtest, run_walk_forward_backtest
@@ -53,6 +54,12 @@ async def ayar_market_quote():
 async def ayar_market_microstructure():
     """Read-only Ayar order-book and trade-tape snapshot; never signal-eligible."""
     return await fetch_ayar_microstructure()
+
+
+@app.get("/v1/market/ayar-nav")
+async def ayar_nav_snapshot():
+    """Read-only AYAR redemption/subscription NAV diagnostics; no premium signal."""
+    return await fetch_ayar_nav_snapshot()
 
 
 @app.get("/v1/market/iran-gold-context")
