@@ -1305,6 +1305,7 @@ test("live OHLC backtest runs from the verified XAUS feed without manual candle 
     assert.ok("net_return_pct" in body && "max_drawdown_pct" in body);
     assert.equal(body.cost_model.fee_bps_per_side,10);
     assert.equal(body.cost_model.slippage_bps_per_side,5);
+  assert.equal(body.cost_model.spread_bps_full,6,"unspecified spread must use a conservative non-zero estimate");
     assert.equal(body.execution_enabled,undefined);
     assert.ok(body.warning.startsWith("Research only"));
   } finally { globalThis.fetch=originalFetch; }
@@ -1611,6 +1612,17 @@ test("EMA backtest rejects arithmetic overflow instead of returning corrupt metr
   const body=await response.json();
   assert.equal(response.status,400);
   assert.match(body.error,/numeric range/i);
+});
+
+test("EMA backtest rejects out-of-order candles instead of silently sorting source history", async () => {
+  const candles=Array.from({length:80},(_,i)=>({timestamp:new Date(Date.UTC(2025,0,1+i)).toISOString(),
+    open:3000+i,high:3002+i,low:2998+i,close:3000+i}));
+  [candles[20],candles[21]]=[candles[21],candles[20]];
+  const response=await worker.fetch(new Request("https://unit.test/v1/backtest/ema-crossover",{
+    method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({candles})
+  }));
+  assert.equal(response.status,400);
+  assert.match((await response.json()).error,/strictly increasing|out-of-order/i);
 });
 
 test("EMA backtest rejects incomplete or invalid OHLC input", async () => {
