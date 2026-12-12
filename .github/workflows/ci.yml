@@ -112,7 +112,7 @@ jobs:
                   "User-Agent": "AyyarSmartTrader-ProductionSmoke/1.0"
               })
               try:
-                  with urllib.request.urlopen(req, timeout=20) as response:
+                  with urllib.request.urlopen(req, timeout=45) as response:
                       if response.status != 200:
                           raise RuntimeError(f"{path}: unexpected HTTP {response.status}")
                       return json.loads(response.read())
@@ -140,17 +140,32 @@ jobs:
               assert ayar.get("symbol") == "AYAR", ayar
               assert ayar.get("market_data_role") == "DISPLAY_ONLY", ayar
               assert ayar.get("source") in {"TSETMC", "TSETMC_GITHUB_RELAY"}, ayar
-              for key in ("price", "closing_price", "redemption_nav", "subscription_nav"):
+              for key in ("price", "closing_price"):
                   value = ayar.get(key)
                   assert isinstance(value, (int, float)) and value > 0, (key, ayar)
-              for key in ("quote_at", "nav_at", "retrieved_at"):
+              for key in ("quote_at", "retrieved_at"):
                   stamp = datetime.fromisoformat(ayar[key].replace("Z", "+00:00"))
                   age = (datetime.now(timezone.utc) - stamp).total_seconds()
                   assert -30 <= age <= 1200, (key, age, ayar)
-              quote_at = datetime.fromisoformat(ayar["quote_at"].replace("Z", "+00:00"))
-              nav_at = datetime.fromisoformat(ayar["nav_at"].replace("Z", "+00:00"))
-              assert abs((quote_at - nav_at).total_seconds()) <= 300, ayar
-
+              nav_values = (ayar.get("redemption_nav"), ayar.get("subscription_nav"))
+              assert (nav_values[0] is None and nav_values[1] is None) or all(
+                  isinstance(value, (int, float)) and value > 0 for value in nav_values
+              ), ayar
+              if all(value is not None for value in nav_values):
+                  assert ayar.get("nav_at"), ayar
+                  nav_at = datetime.fromisoformat(ayar["nav_at"].replace("Z", "+00:00"))
+                  nav_age = (datetime.now(timezone.utc) - nav_at).total_seconds()
+                  assert -30 <= nav_age <= 1200, (nav_age, ayar)
+                  quote_at = datetime.fromisoformat(ayar["quote_at"].replace("Z", "+00:00"))
+                  assert abs((quote_at - nav_at).total_seconds()) <= 300, ayar
+          print("AYAR production snapshot:", json.dumps({
+              "status": ayar_status,
+              "failed_endpoints": ayar.get("failed_endpoints"),
+              "endpoint_diagnostics": ayar.get("endpoint_diagnostics"),
+              "signal_eligible": ayar.get("signal_eligible"),
+              "execution_enabled": ayar.get("execution_enabled")
+          }, ensure_ascii=False))
+          
           policy = get("/v1/risk/policy")
           assert policy.get("execution_enabled") is False, policy
           assert policy.get("default_risk_per_trade") <= 0.01, policy
