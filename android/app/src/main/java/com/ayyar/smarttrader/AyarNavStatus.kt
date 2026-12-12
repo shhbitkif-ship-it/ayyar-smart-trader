@@ -37,8 +37,8 @@ internal fun parseAyarNavStatus(payload: String, nowEpochMillis: Long): AyarNavU
             role != "DISPLAY_ONLY" ||
             status !in setOf("LIVE", "PARTIAL") ||
             root.optString("currency_unit", "") != "RIAL" ||
-            root.optBoolean("execution_enabled", false) ||
-            root.optBoolean("signal_eligible", false)
+            !root.has("execution_enabled") || root.opt("execution_enabled") != false ||
+            !root.has("signal_eligible") || root.opt("signal_eligible") != false
         ) return AyarNavUi.unavailable()
 
         val redemptionNav = root.optDouble("redemption_nav", Double.NaN)
