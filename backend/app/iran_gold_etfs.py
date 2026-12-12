@@ -7,7 +7,6 @@ quote timestamp, unit, and trading-state checks. No result is signal-eligible.
 from __future__ import annotations
 
 import asyncio
-import math
 import time
 from datetime import datetime, timezone
 from urllib.parse import quote
@@ -153,7 +152,28 @@ async def fetch_iran_gold_etfs() -> dict:
     global _cache, _cache_at
     now_mono = time.monotonic()
     if _cache is not None and now_mono - _cache_at < CACHE_SECONDS:
-        return _cache
+        refreshed = dict(_cache)
+        refreshed_quotes = []
+        now = datetime.now(timezone.utc)
+        for original in _cache.get("quotes", []):
+            item = dict(original)
+            stamp_text = item.get("timestamp")
+            try:
+                stamp = datetime.fromisoformat(stamp_text) if isinstance(stamp_text, str) else None
+            except ValueError:
+                stamp = None
+            age = (now - stamp.astimezone(timezone.utc)).total_seconds() if stamp else None
+            if age is None or age < -MAX_FUTURE_SKEW_SECONDS or age > MAX_AGE_SECONDS:
+                item["status"] = "STALE"
+                item["price"] = None
+                item["reason"] = "CACHED_QUOTE_BECAME_STALE"
+                item["age_seconds"] = round(age, 1) if age is not None else None
+            refreshed_quotes.append(item)
+        refreshed["quotes"] = refreshed_quotes
+        live_count = sum(q.get("status") == "LIVE" for q in refreshed_quotes)
+        refreshed["live_count"] = live_count
+        refreshed["status"] = "LIVE" if live_count == len(refreshed_quotes) and live_count else "PARTIAL" if live_count else "UNAVAILABLE"
+        return refreshed
     timeout = httpx.Timeout(8.0, connect=4.0)
     semaphore = asyncio.Semaphore(2)
 
