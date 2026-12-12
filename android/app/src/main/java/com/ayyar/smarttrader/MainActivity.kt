@@ -1417,11 +1417,8 @@ fun AyyarSimpleHome() {
     var refresh by remember { mutableIntStateOf(0) }
     var result by remember { mutableStateOf<Result<SignalUi>?>(null) }
 
-    LaunchedEffect(refresh) {
-        result = runCatching {
-            withContext(Dispatchers.IO) { fetchLatestSignal() }
-        }
-    }
+    // Global XAUUSD signal feed is deliberately not consumed by the Iran-only app.
+    LaunchedEffect(refresh) { result = null }
     LaunchedEffect(Unit) {
         while (true) {
             delay(60_000)
@@ -1429,18 +1426,11 @@ fun AyyarSimpleHome() {
         }
     }
 
-    val signal = result?.getOrNull()
-    val action = when (signal?.signal) {
-        "BUY" -> "خرید"
-        "SELL" -> "فروش"
-        else -> "فعلاً صبر کن"
-    }
-    val actionColor = when (signal?.signal) {
-        "BUY" -> Color(0xFF35C98A)
-        "SELL" -> Color(0xFFFF6B6B)
-        else -> gold
-    }
-    val isVerifiedAction = signal?.signal == "BUY" || signal?.signal == "SELL"
+    // No Iranian ETF signal endpoint has passed live-data validation yet.
+    val signal: SignalUi? = null
+    val action = "فعلاً صبر کن"
+    val actionColor = gold
+    val isVerifiedAction = false
 
     MaterialTheme(
         colorScheme = darkColorScheme(
@@ -1483,7 +1473,8 @@ fun AyyarSimpleHome() {
                     Text("تصمیم معاملاتی", color = muted, fontSize = 13.sp)
                     Spacer(Modifier.height(5.dp))
                     Text("فقط سیگنال‌های تأییدشده؛ بدون حدس و قیمت‌سازی", color = Color.White, fontSize = 12.sp)
-                    Text("نماد فعلی تحلیل: اونس جهانی XAU/USD؛ این قیمت‌ها هنوز معادل قیمت صندوق عیار نیستند.", color = muted, fontSize = 10.sp, lineHeight = 15.sp)
+                    Text("بازار فعال: طلای ایران • هدف اصلی: صندوق عیار", color = muted, fontSize = 10.sp, lineHeight = 15.sp)
+                    Text("اتصال زنده قیمت، NAV و سفارش‌های صندوق هنوز تأیید نشده؛ تا آن زمان هیچ سیگنالی صادر نمی‌شود.", color = Color(0xFFFFB86B), fontSize = 10.sp, lineHeight = 15.sp)
                 }
                 item {
                     Card(
@@ -1507,15 +1498,13 @@ fun AyyarSimpleHome() {
                                     result?.isFailure == true -> result?.exceptionOrNull()?.message ?: "اتصال سرور را بررسی کن."
                                     signal == null -> "منتظر پاسخ موتور تحلیل"
                                     isVerifiedAction -> "سیگنال از کنترل‌های اعتبارسنجی عبور کرده است"
-                                    else -> signal.reason.ifBlank { "شرایط معتبر برای ورود فراهم نیست؛ معامله نکن." }
+                                    else -> "داده معتبر و زنده صندوق عیار هنوز به موتور تحلیل متصل نشده است؛ فعلاً معامله نکن."
                                 },
                                 color = muted,
                                 fontSize = 12.sp,
                                 lineHeight = 19.sp
                             )
-                            if (signal != null && isVerifiedAction) {
-                                Text("اعتبار سیگنال: ${signal.confidence}٪", color = actionColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            }
+                            Text("وضعیت: NO_TRADE • معاملات خودکار غیرفعال", color = muted, fontSize = 11.sp)
                         }
                     }
                 }
@@ -1527,11 +1516,11 @@ fun AyyarSimpleHome() {
                         colors = CardDefaults.cardColors(containerColor = panel)
                     ) {
                         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            AyyarPriceRow("نقطه ورود", signal?.entry ?: "—")
+                            AyyarPriceRow("نقطه ورود", "—")
                             Divider(color = Color(0xFF303746))
-                            AyyarPriceRow("حد سود", signal?.target ?: "—")
+                            AyyarPriceRow("حد سود", "—")
                             Divider(color = Color(0xFF303746))
-                            AyyarPriceRow("حد ضرر", signal?.stop ?: "—")
+                            AyyarPriceRow("حد ضرر", "—")
                             if (!isVerifiedAction) {
                                 Text("تا زمان تأیید کامل داده و سیگنال، نقاط ورود و خروج نمایش داده نمی‌شوند.", color = muted, fontSize = 11.sp)
                             }
@@ -1545,13 +1534,9 @@ fun AyyarSimpleHome() {
                         colors = CardDefaults.cardColors(containerColor = panel)
                     ) {
                         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            AyyarPriceRow("وضعیت داده بازار", when (signal?.status) {
-                                "LIVE" -> "زنده"
-                                "UNAVAILABLE" -> "در دسترس نیست"
-                                else -> signal?.status ?: "در حال بررسی"
-                            })
-                            AyyarPriceRow("روند", signal?.trend ?: "—")
-                            AyyarPriceRow("آخرین کندل", signal?.lastCandle?.let { runCatching { formatLocalTimestamp(it) }.getOrDefault(it) } ?: "—")
+                            AyyarPriceRow("وضعیت داده بازار", "در انتظار اتصال منبع معتبر عیار")
+                            AyyarPriceRow("روند", "هنوز محاسبه نشده")
+                            AyyarPriceRow("آخرین به‌روزرسانی", "هنوز دریافت نشده")
                         }
                     }
                 }
@@ -1567,7 +1552,7 @@ fun AyyarSimpleHome() {
                 }
                 item {
                     Text(
-                        "نسخه فعلی فقط تحلیل و اعلام سیگنال انجام می‌دهد. خریدوفروش خودکار در مرحله‌ای جداگانه، پس از اثبات عملکرد و اتصال امن کارگزاری فعال خواهد شد.",
+                        "این نسخه فقط برای بازار طلای ایران طراحی می‌شود. تا تأیید داده زنده صندوق عیار، هیچ قیمت یا سیگنال معاملاتی نمایش داده نمی‌شود. اجرای خودکار سفارش غیرفعال است.",
                         color = muted,
                         fontSize = 10.sp,
                         lineHeight = 16.sp
