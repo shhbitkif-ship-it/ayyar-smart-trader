@@ -59,7 +59,9 @@ def test_trade_tape_filters_cancelled_and_checks_identity_and_freshness():
          "pTran": 702000, "qTitTran": 20, "canceled": False},
     ]}
     result = normalize_trade_tape(payload, expected_ins_code="123", now=NOW)
-    assert result["status"] == "LIVE"
+    # A contradictory instrument identity makes the tape unverified,
+    # even though the mismatching row itself is excluded.
+    assert result["status"] == "UNVERIFIED"
     assert result["accepted_count"] == 1
     assert result["cancelled_count"] == 1
     assert result["skipped_identity_mismatch_count"] == 1
