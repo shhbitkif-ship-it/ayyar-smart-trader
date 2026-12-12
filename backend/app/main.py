@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timezone
 from fastapi import FastAPI, HTTPException
 from .engine import evaluate
@@ -50,7 +51,7 @@ async def ayar_market_quote():
 @app.get("/v1/market/iran-gold-context")
 async def iran_gold_market_context():
     """Read-only multi-market context; no component is signal-eligible."""
-    references, gold_etfs, ayar = await __import__("asyncio").gather(
+    references, gold_etfs, ayar = await asyncio.gather(
         market_snapshot(), fetch_iran_gold_etfs(), fetch_ayar_shadow_quote()
     )
     return {
