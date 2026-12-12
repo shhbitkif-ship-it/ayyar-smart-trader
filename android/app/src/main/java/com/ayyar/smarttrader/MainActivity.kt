@@ -38,6 +38,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 data class QuoteUi(val symbol:String,val name:String,val price:String,val unit:String,val source:String,val status:String,val timestamp:String)
+data class AyarMarketUi(val priceToman:String,val navToman:String,val premium:String,val spread:String,val quoteAge:String,val navAge:String,val tapeCount:String,val readiness:String,val note:String)
 data class HistoryPoint(val date:String,val value:Double)
 data class HistoryUi(val symbol:String,val points:List<HistoryPoint>,val note:String)
 data class IndicatorUi(val ema20:Double,val ema50:Double,val rsi14:Double,val macd:Double,val signal:Double,val histogram:Double)
@@ -1416,9 +1417,13 @@ private fun paperApi(method:String,path:String,token:String?=null,body:JSONObjec
 fun AyyarSimpleHome() {
     var refresh by remember { mutableIntStateOf(0) }
     var result by remember { mutableStateOf<Result<SignalUi>?>(null) }
+    var ayarMarket by remember { mutableStateOf<Result<AyarMarketUi>?>(null) }
 
-    // Global XAUUSD signal feed is deliberately not consumed by the Iran-only app.
-    LaunchedEffect(refresh) { result = null }
+    // Global XAUUSD feed stays disconnected; load only Iranian Ayar diagnostics.
+    LaunchedEffect(refresh) {
+        result = null
+        ayarMarket = runCatching { withContext(Dispatchers.IO) { fetchAyarMarketQuality() } }
+    }
     LaunchedEffect(Unit) {
         while (true) {
             delay(60_000)
@@ -1509,6 +1514,33 @@ fun AyyarSimpleHome() {
                     }
                 }
                 item {
+                    Card(
+                        Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = panel)
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Text("داده صندوق طلای عیار", color = gold, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            when {
+                                ayarMarket == null -> Text("در حال دریافت قیمت و NAV عیار…", color = muted, fontSize = 11.sp)
+                                ayarMarket?.isFailure == true -> Text("دریافت اطلاعات عیار ناموفق بود؛ هیچ قیمت جایگزینی نمایش داده نمی‌شود.", color = Color(0xFFFFB86B), fontSize = 11.sp)
+                                else -> {
+                                    val m = ayarMarket!!.getOrThrow()
+                                    AyyarPriceRow("آخرین قیمت واحد", m.priceToman + " تومان")
+                                    AyyarPriceRow("NAV ابطال", m.navToman + " تومان")
+                                    AyyarPriceRow("فاصله از NAV", m.premium)
+                                    AyyarPriceRow("اختلاف بهترین سفارش‌ها", m.spread)
+                                    AyyarPriceRow("سن قیمت / NAV", m.quoteAge + " / " + m.navAge)
+                                    AyyarPriceRow("نمونه معاملات", m.tapeCount)
+                                    Text("آمادگی تحلیل: " + m.readiness, color = Color(0xFFFFB86B), fontSize = 11.sp)
+                                    Text(m.note, color = muted, fontSize = 10.sp, lineHeight = 15.sp)
+                                }
+                            }
+                            Text("منبع TSETMC • قیمت نمایشی و فقط‌خواندنی؛ این اطلاعات هنوز مجوز صدور سیگنال یا اجرای سفارش نیست.", color = muted, fontSize = 9.sp)
+                        }
+                    }
+                }
+                item {
                     Text("نقاط معامله", color = gold, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                     Card(
                         Modifier.fillMaxWidth(),
@@ -1560,6 +1592,43 @@ fun AyyarSimpleHome() {
                 }
             }
         }
+    }
+}
+
+private fun fetchAyarMarketQuality(): AyarMarketUi {
+    val connection = URL(BuildConfig.API_BASE_URL + "/v1/market/ayar/quality").openConnection() as HttpURLConnection
+    connection.requestMethod = "GET"
+    connection.connectTimeout = 12000
+    connection.readTimeout = 18000
+    try {
+        val code = connection.responseCode
+        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+        val root = JSONObject(stream.bufferedReader().use { it.readText() })
+        val market = root.optJSONObject("market") ?: JSONObject()
+        fun toman(key: String): String {
+            val rial = market.optDouble(key, Double.NaN)
+            return if (rial.isFinite() && rial > 0) String.format(Locale.US, "%,.0f", rial / 10.0) else "—"
+        }
+        fun age(key: String): String {
+            val seconds = market.optDouble(key, Double.NaN)
+            return if (seconds.isFinite() && seconds >= 0) "${seconds.toLong()} ثانیه" else "نامشخص"
+        }
+        val premium = root.optDouble("premium_discount_pct", Double.NaN)
+        val spread = market.optDouble("order_book_spread_bps", Double.NaN)
+        val tapeCount = market.optInt("trade_tape_sample_count", -1)
+        return AyarMarketUi(
+            priceToman = toman("price"),
+            navToman = toman("redemption_nav"),
+            premium = if (premium.isFinite()) String.format(Locale.US, "%.3f%%", premium) else "—",
+            spread = if (spread.isFinite()) String.format(Locale.US, "%.1f bps", spread) else "—",
+            quoteAge = age("quote_age_seconds"),
+            navAge = age("nav_age_seconds"),
+            tapeCount = if (tapeCount >= 0) tapeCount.toString() else "دریافت نشده",
+            readiness = root.optString("trade_readiness", "BLOCKED"),
+            note = market.optString("note", root.optString("note", "داده کامل یا قابل‌تأیید نیست."))
+        )
+    } finally {
+        connection.disconnect()
     }
 }
 
