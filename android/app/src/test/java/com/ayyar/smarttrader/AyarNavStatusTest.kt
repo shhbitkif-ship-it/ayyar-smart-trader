@@ -18,7 +18,7 @@ class AyarNavStatusTest {
         val navAt = Instant.ofEpochMilli(now - navOffsetSeconds * 1000).toString()
         val navFields = if (navValues) {
             ", \"redemption_nav\": 1250000, \"subscription_nav\": 1260000,"
-        } else ""
+        } else ","
         return """
             {
               "symbol": "$symbol",
