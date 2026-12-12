@@ -60,6 +60,8 @@ function runBacktest(payload) {
     throw new Error("fast_period and slow_period must be integers with 2 <= fast_period < slow_period <= 200");
   if (!payload || !Array.isArray(payload.candles) || payload.candles.length < Math.max(60,slowPeriod+2) || payload.candles.length > 5000)
     throw new Error("candles must contain at least max(60, slow_period + 2) and at most 5000 OHLC records");
+  // Preserve the caller's original sequence. Sorting malformed history would
+  // conceal source/order defects and can make a bad backtest look valid.
   const candles = payload.candles.map(c => {
     const row = {timestamp:Date.parse(c?.timestamp),open:Number(c?.open),high:Number(c?.high),low:Number(c?.low),close:Number(c?.close)};
     if (!Number.isFinite(row.timestamp) || ![row.open,row.high,row.low,row.close].every(Number.isFinite) ||
@@ -67,16 +69,16 @@ function runBacktest(payload) {
         row.high < Math.max(row.open,row.close,row.low) || row.low > Math.min(row.open,row.close,row.high))
       throw new Error("Each candle must contain a valid timestamp and consistent positive OHLC prices within the supported numeric range");
     return {...row,iso:new Date(row.timestamp).toISOString()};
-  }).sort((a,b)=>a.timestamp-b.timestamp);
-  if (candles.some((c,i)=>i>0 && c.timestamp===candles[i-1].timestamp))
-    throw new Error("Candle timestamps must be unique");
+  });
+  if (candles.some((c,i)=>i>0 && c.timestamp<=candles[i-1].timestamp))
+    throw new Error("Candle timestamps must be strictly increasing; duplicates and out-of-order candles are rejected");
   const continuity=inspectCandleContinuity(candles,payload.timeframe_minutes);
   if(continuity.status!=="CLEAN")
     throw new Error("Backtest candle history is "+continuity.status.toLowerCase()+"; missing or irregular intervals are not bridged");
   const starting = Number(payload.starting_capital ?? 10000);
   const fee = Number(payload.fee_bps ?? 10);
   const slippage = Number(payload.slippage_bps ?? 5);
-  const spread = Number(payload.spread_bps ?? 0);
+  const spread = Number(payload.spread_bps ?? 6);
   if (!Number.isFinite(starting)||starting<=0||!Number.isFinite(fee)||fee<0||fee>500||
       !Number.isFinite(slippage)||slippage<0||slippage>500||!Number.isFinite(spread)||spread<0||spread>500)
     throw new Error("starting_capital must be positive and within the supported numeric range; fee/slippage/spread must be between 0 and 500 bps");
