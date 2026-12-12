@@ -129,6 +129,28 @@ jobs:
           assert isinstance(market.get("live_quotes"), int), market
           assert isinstance(market.get("total_quotes"), int) and market["total_quotes"] > 0, market
 
+          # AYAR is the only intended execution instrument. This endpoint is
+          # diagnostic/display-only until separately validated; never enable signals.
+          ayar = get("/v1/market/ayar/snapshot")
+          assert ayar.get("signal_eligible") is False, ayar
+          assert ayar.get("execution_enabled") is False, ayar
+          ayar_status = ayar.get("status")
+          assert ayar_status in {"LIVE", "PARTIAL", "UNAVAILABLE", "STALE"}, ayar
+          if ayar_status in {"LIVE", "PARTIAL"}:
+              assert ayar.get("symbol") == "AYAR", ayar
+              assert ayar.get("market_data_role") == "DISPLAY_ONLY", ayar
+              assert ayar.get("source") in {"TSETMC", "TSETMC_GITHUB_RELAY"}, ayar
+              for key in ("price", "closing_price", "redemption_nav", "subscription_nav"):
+                  value = ayar.get(key)
+                  assert isinstance(value, (int, float)) and value > 0, (key, ayar)
+              for key in ("quote_at", "nav_at", "retrieved_at"):
+                  stamp = datetime.fromisoformat(ayar[key].replace("Z", "+00:00"))
+                  age = (datetime.now(timezone.utc) - stamp).total_seconds()
+                  assert -30 <= age <= 1200, (key, age, ayar)
+              quote_at = datetime.fromisoformat(ayar["quote_at"].replace("Z", "+00:00"))
+              nav_at = datetime.fromisoformat(ayar["nav_at"].replace("Z", "+00:00"))
+              assert abs((quote_at - nav_at).total_seconds()) <= 300, ayar
+
           policy = get("/v1/risk/policy")
           assert policy.get("execution_enabled") is False, policy
           assert policy.get("default_risk_per_trade") <= 0.01, policy
