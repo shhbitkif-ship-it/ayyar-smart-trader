@@ -1,7 +1,6 @@
 package com.ayyar.smarttrader
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.Instant
 
@@ -18,7 +17,7 @@ class AyarNavStatusTest {
         val quoteAt = Instant.ofEpochMilli(now - quoteOffsetSeconds * 1000).toString()
         val navAt = Instant.ofEpochMilli(now - navOffsetSeconds * 1000).toString()
         val navFields = if (navValues) {
-            "\"redemption_nav\": 1250000, \"subscription_nav\": 1260000,"
+            ", \"redemption_nav\": 1250000, \"subscription_nav\": 1260000,"
         } else ""
         return """
             {
@@ -26,8 +25,7 @@ class AyarNavStatusTest {
               "status": "$status",
               "currency_unit": "RIAL",
               "quote_at": "$quoteAt",
-              "nav_at": "$navAt",
-              $navFields
+              "nav_at": "$navAt"$navFields
               "signal_eligible": false,
               "execution_enabled": false
             }
@@ -39,7 +37,6 @@ class AyarNavStatusTest {
         val result = parseAyarNavStatus(payload(), now)
         assertEquals("داده تازه؛ صرفاً تشخیصی", result.label)
         assertEquals(0L, result.ageSeconds)
-        // NAV numbers are intentionally never exposed by the UI model.
         assertEquals(false, result.note.contains("1250000"))
     }
 
