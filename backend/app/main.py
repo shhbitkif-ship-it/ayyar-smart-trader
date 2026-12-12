@@ -5,6 +5,7 @@ from .schemas import Candle, EvaluateRequest, SignalResponse
 from .verified_market_data import fetch_server_verified_candles
 from .market_data import market_snapshot
 from .tsetmc_ayar import fetch_ayar_shadow_quote
+from .iran_gold_etfs import fetch_iran_gold_etfs
 from .config import DEFAULT_RISK_PER_TRADE, MAX_DAILY_LOSS, MAX_DRAWDOWN
 from .risk import PositionSizeRequest, calculate_position_size, TradePlanRequest, validate_trade_plan, AtrTradePlanRequest, build_atr_trade_plan, PortfolioRiskRequest, evaluate_portfolio_risk
 from .backtest import BacktestRequest, WalkForwardRequest, backtest, run_walk_forward_backtest
@@ -44,6 +45,25 @@ async def market_quotes():
 async def ayar_market_quote():
     """Read-only TSETMC Ayar ETF quote; never used by the signal engine."""
     return await fetch_ayar_shadow_quote()
+
+
+@app.get("/v1/market/iran-gold-context")
+async def iran_gold_market_context():
+    """Read-only multi-market context; no component is signal-eligible."""
+    references, gold_etfs, ayar = await __import__("asyncio").gather(
+        market_snapshot(), fetch_iran_gold_etfs(), fetch_ayar_shadow_quote()
+    )
+    return {
+        "status": "PARTIAL" if references.get("status") != "LIVE" or gold_etfs.get("status") != "LIVE" or ayar.get("status") != "LIVE" else "LIVE",
+        "as_of": datetime.now(timezone.utc),
+        "primary_execution_instrument": "عیار",
+        "primary_instrument_quote": ayar,
+        "iranian_gold_etf_comparison": gold_etfs,
+        "domestic_and_global_reference_quotes": references,
+        "signal_eligible": False,
+        "execution_enabled": False,
+        "notice": "این خروجی فقط زمینه تحلیلی چندبازاری است؛ تا اعتبارسنجی کندل‌های اختصاصی عیار، NAV، نقدشوندگی و هزینه معامله، سیگنال خرید/فروش تولید نمی‌شود."
+    }
 
 
 @app.get("/v1/risk/policy")
