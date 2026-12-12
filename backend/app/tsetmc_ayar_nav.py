@@ -1,0 +1,134 @@
+"""Read-only AYAR ETF NAV/redemption-subscription diagnostics.
+
+TSETMC's ETF endpoint is unofficial. Values are exposed in their raw source
+form until the source unit and relationship to the tradable quote are verified.
+No premium/discount or signal is calculated here.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+import httpx
+
+from .tsetmc_ayar import (
+    API_BASE, SYMBOL, USER_AGENT, _date_time_stamp, _find_ayar_instrument,
+    _positive_number,
+)
+
+MAX_NAV_AGE_SECONDS = 900
+MAX_FUTURE_SKEW_SECONDS = 30
+
+
+def normalize_ayar_nav(search_payload: dict, nav_payload: dict,
+                       now: datetime | None = None) -> dict:
+    instrument = _find_ayar_instrument(search_payload)
+    base = {
+        "symbol": "AYAR",
+        "name": "صندوق طلای عیار",
+        "source": "TSETMC Fund/GetETFByInsCode",
+        "status": "UNAVAILABLE",
+        "redemption_value_raw": None,
+        "subscription_value_raw": None,
+        "source_unit": "UNVERIFIED",
+        "exchange_timestamp": None,
+        "signal_eligible": False,
+        "execution_enabled": False,
+    }
+    if instrument is None:
+        return {**base, "reason": "AYAR_INSTRUMENT_IDENTITY_MISSING_OR_AMBIGUOUS"}
+
+    body = nav_payload.get("etf") if isinstance(nav_payload, dict) else None
+    if not isinstance(body, dict):
+        return {**base, "reason": "ETF_NAV_SCHEMA_MISSING"}
+    if str(body.get("insCode", "")) != str(instrument.get("insCode")):
+        return {**base, "reason": "NAV_INSTRUMENT_CODE_MISMATCH"}
+
+    redemption = _positive_number(body.get("pRedTran"))
+    subscription = _positive_number(body.get("pSubTran"))
+    stamp = _date_time_stamp(body.get("deven"), body.get("hEven"))
+    now = now or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    age = (now.astimezone(timezone.utc) - stamp).total_seconds() if stamp else None
+
+    values_valid = redemption is not None and subscription is not None
+    timestamp_fresh = (
+        stamp is not None and age is not None
+        and -MAX_FUTURE_SKEW_SECONDS <= age <= MAX_NAV_AGE_SECONDS
+    )
+    status = (
+        "FRESH_UNITS_UNVERIFIED" if values_valid and timestamp_fresh
+        else "STALE" if values_valid and stamp is not None
+        else "UNAVAILABLE"
+    )
+    close_flag = body.get("iClose")
+    close_flag_valid = (
+        close_flag if isinstance(close_flag, (bool, int)) and not isinstance(close_flag, float)
+        else None
+    )
+    return {
+        **base,
+        "name": instrument.get("lVal30"),
+        "instrument_code": str(instrument.get("insCode")),
+        "status": status,
+        "redemption_value_raw": redemption,
+        "subscription_value_raw": subscription,
+        "source_unit": "UNVERIFIED",
+        "source_timestamp_date": body.get("deven") if isinstance(body.get("deven"), int) else None,
+        "source_timestamp_time": body.get("hEven") if isinstance(body.get("hEven"), int) else None,
+        "exchange_timestamp": stamp.isoformat() if stamp else None,
+        "age_seconds": round(age, 1) if age is not None else None,
+        "iClose_raw": close_flag_valid,
+        "semantics": {
+            "pRedTran": "TSETMC field documented by community schemas as redemption value; unit not independently verified",
+            "pSubTran": "TSETMC field documented by community schemas as subscription value; unit not independently verified",
+            "iClose": "raw provider field; meaning not interpreted",
+        },
+        "premium_discount_calculated": False,
+        "reason": None if status == "FRESH_UNITS_UNVERIFIED" else (
+            "NAV_VALUES_INVALID_OR_EXCHANGE_TIMESTAMP_MISSING_STALE"
+        ),
+        "notice": (
+            "مقادیر NAV فقط به‌صورت خام دریافت شده‌اند. واحد، زمان‌بندی انتشار و "
+            "رابطه آن‌ها با قیمت معامله هنوز مستقل اعتبارسنجی نشده؛ بنابراین "
+            "درصد حباب/صرف یا سیگنال از آن محاسبه نمی‌شود."
+        ),
+        "signal_eligible": False,
+        "execution_enabled": False,
+    }
+
+
+async def fetch_ayar_nav_snapshot() -> dict:
+    headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
+    timeout = httpx.Timeout(8.0, connect=4.0)
+    try:
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+            search_response = await client.get(
+                f"{API_BASE}/Instrument/GetInstrumentSearch/{SYMBOL}", headers=headers
+            )
+            search_response.raise_for_status()
+            search_payload = search_response.json()
+            instrument = _find_ayar_instrument(search_payload)
+            if instrument is None:
+                return normalize_ayar_nav(search_payload, {})
+            nav_response = await client.get(
+                f"{API_BASE}/Fund/GetETFByInsCode/{instrument['insCode']}",
+                headers=headers,
+            )
+            nav_response.raise_for_status()
+            return normalize_ayar_nav(search_payload, nav_response.json())
+    except (httpx.HTTPError, ValueError, TypeError):
+        return {
+            "symbol": "AYAR",
+            "name": "صندوق طلای عیار",
+            "source": "TSETMC Fund/GetETFByInsCode",
+            "status": "UNAVAILABLE",
+            "redemption_value_raw": None,
+            "subscription_value_raw": None,
+            "source_unit": "UNVERIFIED",
+            "exchange_timestamp": None,
+            "reason": "TSETMC_NAV_PROVIDER_UNREACHABLE_OR_INVALID_RESPONSE",
+            "premium_discount_calculated": False,
+            "signal_eligible": False,
+            "execution_enabled": False,
+        }
