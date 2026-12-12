@@ -1494,16 +1494,11 @@ fun AyyarSimpleHome() {
                         ) {
                             Text("وضعیت فعلی بازار", color = muted, fontSize = 13.sp)
                             when {
-                                result == null -> Text("در حال بررسی بازار…", color = gold, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                                result?.isFailure == true -> Text("دریافت سیگنال ناموفق بود", color = Color(0xFFFFB86B), fontSize = 20.sp, fontWeight = FontWeight.Bold)
                                 else -> Text(action, color = actionColor, fontSize = 34.sp, fontWeight = FontWeight.Black)
                             }
                             Text(
                                 when {
-                                    result?.isFailure == true -> result?.exceptionOrNull()?.message ?: "اتصال سرور را بررسی کن."
-                                    signal == null -> "منتظر پاسخ موتور تحلیل"
-                                    isVerifiedAction -> "سیگنال از کنترل‌های اعتبارسنجی عبور کرده است"
-                                    else -> "داده معتبر و زنده صندوق عیار هنوز به موتور تحلیل متصل نشده است؛ فعلاً معامله نکن."
+                                    else -> "موتور تحلیل اختصاصی صندوق عیار هنوز آماده صدور سیگنال نیست؛ تا تأیید کامل داده‌ها معامله نکن."
                                 },
                                 color = muted,
                                 fontSize = 12.sp,
