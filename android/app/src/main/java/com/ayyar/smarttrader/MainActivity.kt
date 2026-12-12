@@ -1442,10 +1442,13 @@ private fun paperApi(method:String,path:String,token:String?=null,body:JSONObjec
 fun AyyarSimpleHome() {
     var refresh by remember { mutableIntStateOf(0) }
     var ayar by remember { mutableStateOf<Result<AyarQuoteUi>?>(null) }
+    var ayarNav by remember { mutableStateOf<AyarNavUi?>(null) }
     var gold18 by remember { mutableStateOf<Result<QuoteUi>?>(null) }
 
     LaunchedEffect(refresh) {
         ayar = runCatching { withContext(Dispatchers.IO) { fetchAyarQuote() } }
+        ayarNav = runCatching { withContext(Dispatchers.IO) { fetchAyarNavStatus() } }
+            .getOrElse { AyarNavUi.unavailable() }
         gold18 = runCatching { withContext(Dispatchers.IO) {
             fetchQuotes().firstOrNull { it.symbol == "GOLD18" }
                 ?: throw IllegalStateException("قیمت مرجع طلای ۱۸ عیار موجود نیست")
@@ -1528,6 +1531,11 @@ fun AyyarSimpleHome() {
                                     AyyarPriceRow("زمان آخرین معامله", formatLocalTimestamp(ayarValue.timestamp))
                                 }
                             }
+                            AyyarPriceRow("وضعیت NAV", ayarNav?.label ?: "در حال بررسی…")
+                            Text(
+                                ayarNav?.note ?: "اعتبارسنجی زمان و هویت NAV در حال انجام است.",
+                                color = muted, fontSize = 10.sp, lineHeight = 16.sp
+                            )
                             Text(
                                 "قیمت TSETMC بر حسب تومان/واحد صندوق است؛ این عدد نه قیمت هر گرم طلاست و نه تضمین‌کننده قیمت اجرای سفارش در کارگزاری.",
                                 color = muted, fontSize = 10.sp, lineHeight = 16.sp
