@@ -79,120 +79,35 @@ def atr_trade_plan(payload: AtrTradePlanRequest):
 
 @app.post("/v1/signals/evaluate", response_model=SignalResponse)
 async def evaluate_signal(payload: EvaluateRequest):
-    symbol = payload.symbol.upper()
-    # Only global XAU/USD currently has an approved server-side OHLC pipeline.
-    # Iranian retail quotes (NerkhAra) and the Ayar ETF are different instruments
-    # and must never be used as a live-price gate or proxy for XAU/USD scalping.
-    if symbol != "XAUUSD":
-        return SignalResponse(
-            symbol=symbol,
-            action="NO_TRADE",
-            status="NO_SETUP",
-            reason="Signal blocked: this instrument has no independently validated server-side OHLC pipeline yet.",
-            evaluated_at=datetime.now(timezone.utc),
-            analysis={
-                "market_data_status": "UNSUPPORTED_INSTRUMENT",
-                "signal_blocked_by_data_quality": True,
-                "execution_enabled": False,
-            },
-        )
+    """Fail-closed signal endpoint while the Iran-only instrument pipeline is built.
 
-    # Do not qualify XAU/USD signals using NerkhAra's roughly ten-minute
-    # reference snapshot. Signal eligibility depends only on the authenticated,
-    # completed XAUS+BIQUOTE candles and their verified source provenance.
-    verified = await fetch_server_verified_candles(symbol, payload.timeframe)
-    verified_meta = verified.get("metadata") if isinstance(verified.get("metadata"), dict) else {}
-    verified_quality_ok = (
-        verified.get("status") == "LIVE"
-        and verified_meta.get("provenance_verified") is True
-        and verified_meta.get("source_independence_verified") is True
-        and verified_meta.get("source_independence_status") == "VERIFIED"
-        and verified_meta.get("source_quality") == "CONVERGED"
-        and isinstance(verified_meta.get("data_quality"), dict)
-        and verified_meta["data_quality"].get("status") == "CLEAN"
+    XAUUSD/global feeds are intentionally out of scope. The Ayar ETF endpoint
+    remains read-only until its quote, NAV, order-book, trade-tape and session
+    data have passed the dedicated Iranian-market admission checks.
+    """
+    symbol = payload.symbol.strip().upper() or "UNKNOWN"
+    is_iran_target = symbol in {"AYAR", "عیار"}
+    return SignalResponse(
+        symbol="AYAR" if is_iran_target else symbol,
+        action="NO_TRADE",
+        status="NO_SETUP",
+        reason=(
+            "سیگنال عیار هنوز فعال نیست؛ داده زنده و مستقلِ قیمت، NAV، سفارش‌ها، "
+            "معاملات و نقدشوندگی عیار باید اعتبارسنجی شود."
+            if is_iran_target else
+            "این نماد خارج از محدوده پروژه است؛ سامانه فقط بازار طلای ایران را پشتیبانی خواهد کرد."
+        ),
+        evaluated_at=datetime.now(timezone.utc),
+        analysis={
+            "market_scope": "IRAN_GOLD_ONLY",
+            "instrument": "AYAR_ETF" if is_iran_target else "OUT_OF_SCOPE",
+            "market_data_status": "NOT_SIGNAL_READY",
+            "signal_blocked_by_data_quality": True,
+            "signal_blocked_by_instrument_scope": not is_iran_target,
+            "execution_enabled": False,
+            "legacy_global_signal_engine_disabled": True,
+        },
     )
-    if not verified_quality_ok:
-        return SignalResponse(
-            symbol=symbol, action="NO_TRADE", status="NO_SETUP",
-            reason="Signal blocked: server-side OHLC provenance, independent-source verification, or candle quality is unavailable.",
-            evaluated_at=datetime.now(timezone.utc),
-            analysis={
-                "market_data_status": "UNAVAILABLE_OR_UNVERIFIED",
-                "signal_blocked_by_data_quality": True,
-                "candle_data_origin": "SERVER_PROVIDER_CONSENSUS_UNAVAILABLE",
-                "signal_blocked_by_candle_provenance": True,
-                "candle_data_reason": verified.get("reason"),
-                "candle_data_metadata": verified_meta,
-                "execution_enabled": False,
-            },
-        )
-
-    # Confirmation candles must pass the same strict provenance and quality gates.
-    confirmation_timeframes = {"15m": "1h", "1h": "1d"}
-    confirmation_timeframe = confirmation_timeframes.get(payload.timeframe)
-    if confirmation_timeframe is None:
-        return SignalResponse(
-            symbol=symbol, action="NO_TRADE", status="NO_SETUP",
-            reason="Signal blocked: no verified higher-timeframe confirmation pipeline exists for this timeframe.",
-            evaluated_at=datetime.now(timezone.utc),
-            analysis={
-                "candle_data_origin": "SERVER_PROVIDER_CONSENSUS",
-                "signal_blocked_by_confirmation_provenance": True,
-                "confirmation_timeframe": None,
-                "execution_enabled": False,
-            },
-        )
-    verified_confirmation = await fetch_server_verified_candles(symbol, confirmation_timeframe)
-    confirmation_meta = (
-        verified_confirmation.get("metadata")
-        if isinstance(verified_confirmation.get("metadata"), dict) else {}
-    )
-    confirmation_quality_ok = (
-        verified_confirmation.get("status") == "LIVE"
-        and confirmation_meta.get("provenance_verified") is True
-        and confirmation_meta.get("source_independence_verified") is True
-        and confirmation_meta.get("source_independence_status") == "VERIFIED"
-        and confirmation_meta.get("source_quality") == "CONVERGED"
-        and isinstance(confirmation_meta.get("data_quality"), dict)
-        and confirmation_meta["data_quality"].get("status") == "CLEAN"
-    )
-    if not confirmation_quality_ok:
-        return SignalResponse(
-            symbol=symbol, action="NO_TRADE", status="NO_SETUP",
-            reason="Signal blocked: higher-timeframe OHLC provenance, independent-source verification, or candle quality is unavailable.",
-            evaluated_at=datetime.now(timezone.utc),
-            analysis={
-                "candle_data_origin": "SERVER_PROVIDER_CONSENSUS",
-                "signal_blocked_by_confirmation_provenance": True,
-                "confirmation_timeframe": confirmation_timeframe,
-                "confirmation_data_reason": verified_confirmation.get("reason"),
-                "confirmation_data_metadata": confirmation_meta,
-                "execution_enabled": False,
-            },
-        )
-
-    server_payload = payload.model_copy(update={
-        "candles": [Candle.model_validate(row) for row in verified["candles"]],
-        "confirmation_candles": [
-            Candle.model_validate(row) for row in verified_confirmation["candles"]
-        ],
-    })
-    result = evaluate(server_payload)
-    result.analysis = {
-        **result.analysis,
-        "market_data_status": "VERIFIED_OHLC",
-        "market_data_source": "XAUS+BIQUOTE_PROVIDER_CONSENSUS",
-        "market_data_quality": verified_meta.get("source_quality"),
-        "candle_data_origin": "SERVER_PROVIDER_CONSENSUS",
-        "signal_blocked_by_data_quality": False,
-        "signal_blocked_by_candle_provenance": False,
-        "candle_data_metadata": verified_meta,
-        "confirmation_data_metadata": confirmation_meta,
-        "client_candles_ignored": True,
-        "client_confirmation_candles_ignored": True,
-        "execution_enabled": False,
-    }
-    return result
 
 @app.post("/v1/research/data-quality")
 def historical_data_quality(payload: CandleQualityRequest):
