@@ -710,7 +710,7 @@ test("performance report groups trades by Tehran date and labels realized-only d
   assert.equal(report.closed_trades,1);
   assert.equal(report.equity_curve.at(-1).date,"2026-11-26");
   assert.equal(report.equity_curve.at(-1).daily_pnl,10);
-  assert.equal(report.drawdown_basis,"DAILY_CLOSED_TRADE_NET_PNL");
+  assert.equal(report.drawdown_basis,"LEDGER_CASHFLOW");
   assert.equal(report.unrealized_pnl_included,false);
   assert.equal(report.execution_enabled,false);
 });
