@@ -385,6 +385,7 @@ export class PaperAccount extends DurableObject {
       integrity_note:ledgerImplemented?null:"Ledger contains pre-existing entries without a verifiable migration marker; reconciliation remains partial.",
       discrepancy_count:discrepancies.length,discrepancies,starting_capital:Number(account.starting_capital),
       derived_balance:Number.isFinite(expectedBalance)?Number(expectedBalance.toFixed(8)):null,
+      trade_derived_balance:Number.isFinite(tradeDerivedBalance)?Number(tradeDerivedBalance.toFixed(8)):null,
       ledger:{events:ledgerRows.length,net_change:Number((ledgerChange-Number(account.starting_capital)).toFixed(8)),
         recorded_running_balance:Number(ledgerBalance.toFixed(8)),
         status:ledgerImplemented?"ACTIVE":"PARTIAL_UNKNOWN",migration_status:ledgerStatus,
