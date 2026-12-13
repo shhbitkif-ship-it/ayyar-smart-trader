@@ -672,6 +672,49 @@ test("same signal cannot open a second paper trade with a different idempotency 
 });
 
 
+test("daily report uses Tehran midnight boundaries rather than UTC dates", async () => {
+  const accountId="sqlite-tehran-daily-boundary";
+  const tokenHash="token-hash-tehran-daily-boundary";
+  const stub=namespace.get(namespace.idFromName(accountId));
+  await stub.createAccount(accountId,tokenHash,"USD",100000,"2026-11-25T08:00:00.000Z");
+  for (const [id,closedAt] of [
+    ["before-tehran-midnight","2026-11-25T20:15:00.000Z"],
+    ["after-tehran-midnight","2026-11-25T20:45:00.000Z"]
+  ]) {
+    await stub.createTrade(tokenHash,{trade_id:id,symbol:"AYAR",side:"BUY",quantity:1,
+      entry_price:100,stop_loss:90,take_profit:120,fee_bps:0,idempotency_key:id+"-idem"},
+      "2026-11-25T19:00:00.000Z");
+    await stub.closeTrade(tokenHash,id,110,0,closedAt);
+  }
+  const previousDay=await stub.getDailyReport(tokenHash,"2026-11-25");
+  const iranDay=await stub.getDailyReport(tokenHash,"2026-11-26");
+  assert.equal(previousDay.timezone,"Asia/Tehran");
+  assert.equal(previousDay.closed_trades,1);
+  assert.equal(previousDay.realized_pnl,10);
+  assert.equal(iranDay.closed_trades,1);
+  assert.equal(iranDay.realized_pnl,10);
+});
+
+test("performance report groups trades by Tehran date and labels realized-only drawdown", async () => {
+  const accountId="sqlite-tehran-performance-boundary";
+  const tokenHash="token-hash-tehran-performance-boundary";
+  const stub=namespace.get(namespace.idFromName(accountId));
+  await stub.createAccount(accountId,tokenHash,"USD",100000,"2026-11-20T08:00:00.000Z");
+  await stub.createTrade(tokenHash,{trade_id:"tehran-day-two",symbol:"AYAR",side:"BUY",quantity:1,
+    entry_price:100,stop_loss:90,take_profit:120,fee_bps:0,idempotency_key:"tehran-day-two-idem"},
+    "2026-11-25T19:00:00.000Z");
+  await stub.closeTrade(tokenHash,"tehran-day-two",110,0,"2026-11-25T20:45:00.000Z");
+  const report=await stub.getPerformanceReport(tokenHash,"week","2026-11-26");
+  assert.equal(report.timezone,"Asia/Tehran");
+  assert.equal(report.end_date,"2026-11-26");
+  assert.equal(report.closed_trades,1);
+  assert.equal(report.equity_curve.at(-1).date,"2026-11-26");
+  assert.equal(report.equity_curve.at(-1).daily_pnl,10);
+  assert.equal(report.drawdown_basis,"DAILY_CLOSED_TRADE_NET_PNL");
+  assert.equal(report.unrealized_pnl_included,false);
+  assert.equal(report.execution_enabled,false);
+});
+
 test("performance report carries forward realized PnL from before the report window", async () => {
   const accountId="sqlite-performance-carry-forward";
   const tokenHash="token-hash-performance-carry-forward";
