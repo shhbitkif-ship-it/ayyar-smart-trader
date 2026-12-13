@@ -672,6 +672,31 @@ test("same signal cannot open a second paper trade with a different idempotency 
 });
 
 
+test("performance report carries forward realized PnL from before the report window", async () => {
+  const accountId="sqlite-performance-carry-forward";
+  const tokenHash="token-hash-performance-carry-forward";
+  const stub=namespace.get(namespace.idFromName(accountId));
+  await stub.createAccount(accountId,tokenHash,"USD",100000,"2026-11-01T08:00:00.000Z");
+  await stub.createTrade(tokenHash,{
+    trade_id:"prior-loss",symbol:"XAUUSD",side:"BUY",quantity:1,
+    entry_price:100,stop_loss:90,take_profit:120,fee_bps:0,
+    idempotency_key:"prior-loss-idem"
+  },"2026-11-10T08:00:00.000Z");
+  await stub.closeTrade(tokenHash,"prior-loss",0,0,"2026-11-10T09:00:00.000Z");
+  await stub.createTrade(tokenHash,{
+    trade_id:"window-win",symbol:"XAUUSD",side:"BUY",quantity:1,
+    entry_price:100,stop_loss:90,take_profit:120,fee_bps:0,
+    idempotency_key:"window-win-idem"
+  },"2026-11-25T08:00:00.000Z");
+  await stub.closeTrade(tokenHash,"window-win",110,0,"2026-11-25T09:00:00.000Z");
+  const report=await stub.getPerformanceReport(tokenHash,"week","2026-11-25");
+  assert.equal(report.starting_balance,99900);
+  assert.equal(report.ending_balance,99910);
+  assert.equal(report.net_pnl,10);
+  assert.equal(report.closed_trades,1);
+  assert.equal(report.execution_enabled,false);
+});
+
 test("integrity report detects a self-consistent ledger that disagrees with trade-derived balance", async () => {
   const accountId="sqlite-trade-ledger-reconciliation";
   const tokenHash="token-hash-trade-ledger-reconciliation";
