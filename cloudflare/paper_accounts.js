@@ -603,7 +603,16 @@ export class PaperAccount extends DurableObject {
       startDate+"T00:00:00.000Z",new Date(endMs+86400000).toISOString()
     ).toArray();
     const byDay=new Map(daily.map(row=>[row.day,row]));
-    let balance=Number(account.starting_capital),peak=balance,maxDrawdown=0,maxDrawdownPct=0;
+    // The report's opening equity must include realized results before its
+    // selected window; otherwise a weekly/monthly report silently resets the
+    // account to its original capital and misstates ending balance and drawdown.
+    const prior=this.ctx.storage.sql.exec(
+      "SELECT COALESCE(SUM(realized_pnl),0) AS pnl FROM paper_trades WHERE status='CLOSED' AND closed_at<?",
+      startDate+"T00:00:00.000Z"
+    ).toArray()[0]||{};
+    const periodStartingBalance=Number(account.starting_capital)+Number(prior.pnl||0);
+    if(!Number.isFinite(periodStartingBalance)) throw new Error("INVALID_PERFORMANCE_STARTING_BALANCE");
+    let balance=periodStartingBalance,peak=balance,maxDrawdown=0,maxDrawdownPct=0;
     let trades=0,wins=0,losses=0,netPnl=0,fees=0,grossProfit=0,grossLoss=0;
     const equityCurve=[];
     for(let i=0;i<days;i++){
@@ -620,7 +629,7 @@ export class PaperAccount extends DurableObject {
       equityCurve.push({date:day,balance:Number(balance.toFixed(8)),daily_pnl:Number(pnl.toFixed(8))});
     }
     const avgWin=wins?grossProfit/wins:0,avgLoss=losses?grossLoss/losses:0;
-    return {period,timezone:"UTC",start_date:startDate,end_date:endDate,starting_balance:Number(account.starting_capital),
+    return {period,timezone:"UTC",start_date:startDate,end_date:endDate,starting_balance:Number(periodStartingBalance.toFixed(8)),
       ending_balance:Number(balance.toFixed(8)),closed_trades:trades,wins,losses,
       win_rate_pct:trades?Number((wins/trades*100).toFixed(2)):0,
       net_pnl:Number(netPnl.toFixed(8)),fees:Number(fees.toFixed(8)),
