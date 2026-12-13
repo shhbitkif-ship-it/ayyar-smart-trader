@@ -107,7 +107,7 @@ def test_portfolio_risk_fails_closed_on_numeric_overflow():
         equity=1e308,
         day_start_equity=1e308,
         peak_equity=1e308,
-        open_positions=[{"risk_amount": 1e308}],
+        open_positions=[{"risk_amount": 1e308}, {"risk_amount": 1e308}],
     ))
 
     assert result["allowed"] is False
