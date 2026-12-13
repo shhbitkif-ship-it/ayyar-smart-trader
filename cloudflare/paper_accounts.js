@@ -369,6 +369,16 @@ export class PaperAccount extends DurableObject {
       discrepancies.push({code:"LEDGER_MIGRATION_INCOMPLETE"});
     if(!Number.isFinite(expectedBalance))
       discrepancies.push({code:"NON_FINITE_DERIVED_BALANCE"});
+    // Independently reconcile the ledger against trade records. A self-consistent
+    // running ledger can still be wrong if an amount was altered together with
+    // balance_after, so compare it with capital + realized PnL - open entry fees.
+    const tradeDerivedBalance=Number(account.starting_capital)+realizedPnl-openFees;
+    if(!Number.isFinite(tradeDerivedBalance))
+      discrepancies.push({code:"TRADE_DERIVED_BALANCE_OUT_OF_RANGE"});
+    else if((ledgerStatus==="READY"||ledgerStatus==="LEGACY_BACKFILLED")&&
+      !closeEnough(ledgerBalance,tradeDerivedBalance))
+      discrepancies.push({code:"LEDGER_TRADE_BALANCE_MISMATCH",
+        expected_trade_balance:tradeDerivedBalance,recorded_ledger_balance:ledgerBalance});
     const ledgerImplemented=ledgerStatus==="READY"||ledgerStatus==="LEGACY_BACKFILLED";
     return {account_id:account.account_id,currency:account.currency,
       integrity_status:discrepancies.length?"NEEDS_REVIEW":ledgerImplemented?"CLEAN":"PARTIAL",
