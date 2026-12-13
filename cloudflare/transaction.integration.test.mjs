@@ -672,6 +672,31 @@ test("same signal cannot open a second paper trade with a different idempotency 
 });
 
 
+test("integrity report detects a self-consistent ledger that disagrees with trade-derived balance", async () => {
+  const accountId="sqlite-trade-ledger-reconciliation";
+  const tokenHash="token-hash-trade-ledger-reconciliation";
+  const stub=namespace.get(namespace.idFromName(accountId));
+  await stub.createAccount(accountId,tokenHash,"USD",100000,"2026-11-25T08:00:00.000Z");
+  await stub.createTrade(tokenHash,{
+    trade_id:"reconcile-closed",symbol:"XAUUSD",side:"BUY",quantity:1,
+    entry_price:100,stop_loss:90,take_profit:120,fee_bps:5,
+    idempotency_key:"reconcile-closed-idem"
+  },"2026-11-25T08:01:00.000Z");
+  await stub.closeTrade(tokenHash,"reconcile-closed",110,999,
+    "2026-11-25T08:02:00.000Z");
+  const clean=await stub.getIntegrityReport(tokenHash);
+  assert.equal(clean.integrity_status,"CLEAN",JSON.stringify(clean.discrepancies));
+  assert.ok(Math.abs(clean.derived_balance-100009.895)<1e-8);
+  await stub.tamperLastLedgerEntry(1);
+  const corrupted=await stub.getIntegrityReport(tokenHash);
+  assert.equal(corrupted.integrity_status,"NEEDS_REVIEW");
+  assert.ok(corrupted.discrepancies.some(x=>x.code==="LEDGER_TRADE_BALANCE_MISMATCH"),
+    JSON.stringify(corrupted.discrepancies));
+  assert.ok(Math.abs(corrupted.ledger.recorded_running_balance-100010.895)<1e-8);
+  assert.ok(Math.abs(corrupted.derived_balance-100009.895)<1e-8);
+  assert.equal(corrupted.execution_enabled,false);
+});
+
 test("manual paper close uses the fee rate persisted when the trade was opened", async () => {
   const {stub,tokenHash,tradeId}=await makeAccount();
   const closed=await stub.closeTrade(tokenHash,tradeId,110,1000,"2026-11-25T08:02:00.000Z");
