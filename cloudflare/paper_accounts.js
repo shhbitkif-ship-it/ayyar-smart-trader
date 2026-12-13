@@ -618,7 +618,7 @@ export class PaperAccount extends DurableObject {
     // account to its original capital and misstates ending balance and drawdown.
     const prior=this.ctx.storage.sql.exec(
       "SELECT COALESCE(SUM(realized_pnl),0) AS pnl FROM paper_trades WHERE status='CLOSED' AND closed_at<?",
-      startDate+"T00:00:00.000Z"
+      startBounds.start
     ).toArray()[0]||{};
     const periodStartingBalance=Number(account.starting_capital)+Number(prior.pnl||0);
     if(!Number.isFinite(periodStartingBalance)) throw new Error("INVALID_PERFORMANCE_STARTING_BALANCE");
@@ -648,6 +648,7 @@ export class PaperAccount extends DurableObject {
       average_win:Number(avgWin.toFixed(8)),average_loss:Number(avgLoss.toFixed(8)),
       expectancy:trades?Number((netPnl/trades).toFixed(8)):0,
       max_drawdown:Number(maxDrawdown.toFixed(8)),max_drawdown_pct:Number(maxDrawdownPct.toFixed(2)),
+      drawdown_basis:"DAILY_CLOSED_TRADE_NET_PNL",unrealized_pnl_included:false,
       equity_curve:equityCurve,mode:"PAPER_ONLY",execution_enabled:false};
   }
 
