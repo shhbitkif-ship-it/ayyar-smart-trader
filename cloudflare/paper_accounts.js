@@ -664,14 +664,19 @@ export class PaperAccount extends DurableObject {
     const account=this.authorizedAccount(tokenHash);
     if(!account) return null;
     this._ensureLedgerInitialized(account);
-    return this.ctx.storage.transactionSync(()=>this._closeTradeAtomic(account,tradeId,exitPrice,feeBps,closedAt));
+    // feeBps is retained in the method signature for API compatibility only.
+    // The trade's persisted rate is authoritative for both sides of settlement.
+    return this.ctx.storage.transactionSync(()=>this._closeTradeAtomic(account,tradeId,exitPrice,closedAt));
   }
 
-  _closeTradeAtomic(account,tradeId,exitPrice,feeBps,closedAt) {
+  _closeTradeAtomic(account,tradeId,exitPrice,closedAt) {
     const trade=this.ctx.storage.sql.exec("SELECT * FROM paper_trades WHERE trade_id=? AND status='OPEN' LIMIT 1",tradeId).toArray()[0];
     if(!trade) return {error:"TRADE_NOT_OPEN"};
+    const persistedFeeBps=Number(trade.fee_bps);
+    if(!Number.isFinite(persistedFeeBps)||persistedFeeBps<0||persistedFeeBps>1000)
+      throw new Error("INVALID_STORED_TRADE_FEE_RATE");
     const entryFee=Number(trade.fees||0);
-    const exitFee=calculatePaperEntryFee(trade.quantity,exitPrice,feeBps);
+    const exitFee=calculatePaperEntryFee(trade.quantity,exitPrice,persistedFeeBps);
     const settlement=calculatePaperSettlement({side:trade.side,quantity:trade.quantity,
       entryPrice:trade.entry_price,exitPrice,entryFee,exitFee});
     const {gross,totalFees:fees,realizedPnl:realized,ledgerCloseAmount}=settlement;
@@ -756,8 +761,11 @@ export class PaperAccount extends DurableObject {
           exitPrice=trade.take_profit;
         }
         if(exitPrice!==null) {
+          const persistedFeeBps=Number(trade.fee_bps);
+          if(!Number.isFinite(persistedFeeBps)||persistedFeeBps<0||persistedFeeBps>1000)
+            throw new Error("INVALID_STORED_TRADE_FEE_RATE");
           const entryFee=Number(trade.fees||0);
-          const exitFee=calculatePaperEntryFee(trade.quantity,exitPrice,feeBps);
+          const exitFee=calculatePaperEntryFee(trade.quantity,exitPrice,persistedFeeBps);
           const settlement=calculatePaperSettlement({side:trade.side,quantity:trade.quantity,
             entryPrice:trade.entry_price,exitPrice,entryFee,exitFee});
           const {gross,totalFees:fees,realizedPnl:realized,ledgerCloseAmount}=settlement;

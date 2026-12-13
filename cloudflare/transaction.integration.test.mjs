@@ -672,6 +672,35 @@ test("same signal cannot open a second paper trade with a different idempotency 
 });
 
 
+test("manual paper close uses the fee rate persisted when the trade was opened", async () => {
+  const {stub,tokenHash,tradeId}=await makeAccount();
+  const closed=await stub.closeTrade(tokenHash,tradeId,110,1000,"2026-11-25T08:02:00.000Z");
+  assert.equal(closed.status,"CLOSED");
+  assert.ok(Math.abs(Number(closed.fees)-0.105)<1e-10,
+    "entry and exit fees must both use the stored 5 bps rate");
+  assert.ok(Math.abs(Number(closed.realized_pnl)-9.895)<1e-10,
+    "a caller-supplied close fee must not inflate realized PnL");
+  const integrity=await stub.getIntegrityReport(tokenHash);
+  assert.equal(integrity.integrity_status,"CLEAN",JSON.stringify(integrity.discrepancies));
+});
+
+test("automatic paper exit uses each trade's persisted fee rate, not the monitor request rate", async () => {
+  const {stub,tokenHash,tradeId}=await makeAccount();
+  const result=await stub.monitorTrades(tokenHash,"XAUUSD",{
+    timestamp:"2026-11-25T08:02:00.000Z",
+    open:110,high:121,low:105,close:120
+  },0,"2026-11-25T08:03:00.000Z");
+  assert.equal(result.closed,1);
+  const closed=result.results[0];
+  assert.equal(closed.status,"CLOSED");
+  assert.ok(Math.abs(Number(closed.fees)-0.11)<1e-10,
+    "entry and exit fees must both use the stored 5 bps rate");
+  assert.ok(Math.abs(Number(closed.realized_pnl)-19.89)<1e-10,
+    "monitor-supplied fee rate must not alter the trade settlement");
+  const integrity=await stub.getIntegrityReport(tokenHash);
+  assert.equal(integrity.integrity_status,"CLEAN",JSON.stringify(integrity.discrepancies));
+});
+
 test("paper trades reject missing, non-directional, or side-mismatched signal metadata", async () => {
   const accountId="sqlite-invalid-signal-metadata";
   const tokenHash="token-hash-invalid-signal-metadata";
