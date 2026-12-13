@@ -693,7 +693,7 @@ test("integrity report detects a self-consistent ledger that disagrees with trad
   assert.ok(corrupted.discrepancies.some(x=>x.code==="LEDGER_TRADE_BALANCE_MISMATCH"),
     JSON.stringify(corrupted.discrepancies));
   assert.ok(Math.abs(corrupted.ledger.recorded_running_balance-100010.895)<1e-8);
-  assert.ok(Math.abs(corrupted.derived_balance-100009.895)<1e-8);
+  assert.ok(Math.abs(corrupted.trade_derived_balance-100009.895)<1e-8);
   assert.equal(corrupted.execution_enabled,false);
 });
 
