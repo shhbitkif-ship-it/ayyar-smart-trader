@@ -51,6 +51,18 @@ export class FaultInjectPaperAccount extends PaperAccount {
     return Number(this.ctx.storage.sql.exec("SELECT COUNT(*) AS count FROM ledger_entries").toArray()[0].count);
   }
 
+  tamperLastLedgerEntry(delta) {
+    const row=this.ctx.storage.sql.exec(
+      "SELECT id,amount,balance_after FROM ledger_entries ORDER BY id DESC LIMIT 1"
+    ).toArray()[0];
+    if(!row) throw new Error("NO_LEDGER_ENTRY_TO_TAMPER");
+    this.ctx.storage.sql.exec(
+      "UPDATE ledger_entries SET amount=?,balance_after=? WHERE id=?",
+      Number(row.amount)+delta,Number(row.balance_after)+delta,row.id
+    );
+    return {tampered:true};
+  }
+
   setFaultMode(mode) {
     if (!["none", "after-open-ledger", "after-close-ledger", "after-close-notification"].includes(mode))
       throw new Error("INVALID_TEST_FAULT_MODE");

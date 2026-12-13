@@ -672,6 +672,153 @@ test("same signal cannot open a second paper trade with a different idempotency 
 });
 
 
+test("daily report uses Tehran midnight boundaries rather than UTC dates", async () => {
+  const accountId="sqlite-tehran-daily-boundary";
+  const tokenHash="token-hash-tehran-daily-boundary";
+  const stub=namespace.get(namespace.idFromName(accountId));
+  await stub.createAccount(accountId,tokenHash,"USD",100000,"2026-11-25T08:00:00.000Z");
+  for (const [id,closedAt] of [
+    ["before-tehran-midnight","2026-11-25T20:15:00.000Z"],
+    ["after-tehran-midnight","2026-11-25T20:45:00.000Z"]
+  ]) {
+    await stub.createTrade(tokenHash,{trade_id:id,symbol:"AYAR",side:"BUY",quantity:1,
+      entry_price:100,stop_loss:90,take_profit:120,fee_bps:0,idempotency_key:id+"-idem"},
+      "2026-11-25T19:00:00.000Z");
+    await stub.closeTrade(tokenHash,id,110,0,closedAt);
+  }
+  const previousDay=await stub.getDailyReport(tokenHash,"2026-11-25");
+  const iranDay=await stub.getDailyReport(tokenHash,"2026-11-26");
+  assert.equal(previousDay.timezone,"Asia/Tehran");
+  assert.equal(previousDay.closed_trades,1);
+  assert.equal(previousDay.realized_pnl,10);
+  assert.equal(iranDay.closed_trades,1);
+  assert.equal(iranDay.realized_pnl,10);
+});
+
+test("performance report groups trades by Tehran date and labels realized-only drawdown", async () => {
+  const accountId="sqlite-tehran-performance-boundary";
+  const tokenHash="token-hash-tehran-performance-boundary";
+  const stub=namespace.get(namespace.idFromName(accountId));
+  await stub.createAccount(accountId,tokenHash,"USD",100000,"2026-11-20T08:00:00.000Z");
+  await stub.createTrade(tokenHash,{trade_id:"tehran-day-two",symbol:"AYAR",side:"BUY",quantity:1,
+    entry_price:100,stop_loss:90,take_profit:120,fee_bps:0,idempotency_key:"tehran-day-two-idem"},
+    "2026-11-25T19:00:00.000Z");
+  await stub.closeTrade(tokenHash,"tehran-day-two",110,0,"2026-11-25T20:45:00.000Z");
+  const report=await stub.getPerformanceReport(tokenHash,"week","2026-11-26");
+  assert.equal(report.timezone,"Asia/Tehran");
+  assert.equal(report.end_date,"2026-11-26");
+  assert.equal(report.closed_trades,1);
+  assert.equal(report.equity_curve.at(-1).date,"2026-11-26");
+  assert.equal(report.equity_curve.at(-1).daily_pnl,10);
+  assert.equal(report.drawdown_basis,"LEDGER_CASHFLOW");
+  assert.equal(report.unrealized_pnl_included,false);
+  assert.equal(report.execution_enabled,false);
+});
+
+test("performance report carries forward realized PnL from before the report window", async () => {
+  const accountId="sqlite-performance-carry-forward";
+  const tokenHash="token-hash-performance-carry-forward";
+  const stub=namespace.get(namespace.idFromName(accountId));
+  await stub.createAccount(accountId,tokenHash,"USD",100000,"2026-11-01T08:00:00.000Z");
+  await stub.createTrade(tokenHash,{
+    trade_id:"prior-loss",symbol:"XAUUSD",side:"BUY",quantity:1,
+    entry_price:100,stop_loss:90,take_profit:120,fee_bps:0,
+    idempotency_key:"prior-loss-idem"
+  },"2026-11-10T08:00:00.000Z");
+  await stub.closeTrade(tokenHash,"prior-loss",90,0,"2026-11-10T09:00:00.000Z");
+  await stub.createTrade(tokenHash,{
+    trade_id:"window-win",symbol:"XAUUSD",side:"BUY",quantity:1,
+    entry_price:100,stop_loss:90,take_profit:120,fee_bps:0,
+    idempotency_key:"window-win-idem"
+  },"2026-11-25T08:00:00.000Z");
+  await stub.closeTrade(tokenHash,"window-win",110,0,"2026-11-25T09:00:00.000Z");
+  const report=await stub.getPerformanceReport(tokenHash,"week","2026-11-25");
+  assert.equal(report.starting_balance,99990);
+  assert.equal(report.ending_balance,100000);
+  assert.equal(report.net_pnl,10);
+  assert.equal(report.closed_trades,1);
+  assert.equal(report.execution_enabled,false);
+});
+
+test("performance report settles a pre-window trade using only its in-window ledger cashflow", async () => {
+  const accountId="sqlite-performance-prior-open-close";
+  const tokenHash="token-hash-performance-prior-open-close";
+  const stub=namespace.get(namespace.idFromName(accountId));
+  await stub.createAccount(accountId,tokenHash,"USD",100000,"2026-11-17T08:00:00.000Z");
+  await stub.createTrade(tokenHash,{trade_id:"prior-open",symbol:"AYAR",side:"BUY",quantity:1,
+    entry_price:100,stop_loss:90,take_profit:120,fee_bps:5,idempotency_key:"prior-open-idem"},
+    "2026-11-18T08:00:00.000Z");
+  await stub.closeTrade(tokenHash,"prior-open",110,0,"2026-11-25T08:00:00.000Z");
+  const report=await stub.getPerformanceReport(tokenHash,"week","2026-11-25");
+  assert.ok(Math.abs(report.starting_balance-99999.95)<1e-8);
+  assert.ok(Math.abs(report.net_pnl-9.945)<1e-8,
+    "period cashflow must credit gross PnL less exit fee; entry fee was already debited before the window");
+  assert.ok(Math.abs(report.realized_trade_pnl-9.895)<1e-8,
+    "closed-trade realized PnL still includes both entry and exit fees");
+  assert.ok(Math.abs(report.ending_balance-100009.895)<1e-8);
+  assert.ok(Math.abs(report.equity_curve[6].daily_pnl-9.945)<1e-8);
+  assert.equal(report.drawdown_basis,"LEDGER_CASHFLOW");
+  assert.equal(report.ledger_verified,true);
+});
+
+test("performance report opening balance includes entry fees for positions still open at period start", async () => {
+  const accountId="sqlite-performance-open-position-carry";
+  const tokenHash="token-hash-performance-open-position-carry";
+  const stub=namespace.get(namespace.idFromName(accountId));
+  await stub.createAccount(accountId,tokenHash,"USD",100000,"2026-11-17T08:00:00.000Z");
+  await stub.createTrade(tokenHash,{trade_id:"still-open",symbol:"AYAR",side:"BUY",quantity:1,
+    entry_price:100,stop_loss:90,take_profit:120,fee_bps:5,idempotency_key:"still-open-idem"},
+    "2026-11-18T08:00:00.000Z");
+  const report=await stub.getPerformanceReport(tokenHash,"week","2026-11-25");
+  assert.ok(Math.abs(report.starting_balance-99999.95)<1e-8);
+  assert.ok(Math.abs(report.ending_balance-99999.95)<1e-8);
+  assert.equal(report.net_pnl,0);
+  assert.equal(report.closed_trades,0);
+  assert.equal(report.ledger_verified,true);
+});
+
+test("performance report counts both open and close ledger movements for an in-window trade", async () => {
+  const accountId="sqlite-performance-open-close-same-window";
+  const tokenHash="token-hash-performance-open-close-same-window";
+  const stub=namespace.get(namespace.idFromName(accountId));
+  await stub.createAccount(accountId,tokenHash,"USD",100000,"2026-11-19T08:00:00.000Z");
+  await stub.createTrade(tokenHash,{trade_id:"same-window",symbol:"AYAR",side:"BUY",quantity:1,
+    entry_price:100,stop_loss:90,take_profit:120,fee_bps:5,idempotency_key:"same-window-idem"},
+    "2026-11-25T07:00:00.000Z");
+  await stub.closeTrade(tokenHash,"same-window",110,0,"2026-11-25T08:00:00.000Z");
+  const report=await stub.getPerformanceReport(tokenHash,"week","2026-11-25");
+  assert.ok(Math.abs(report.starting_balance-100000)<1e-8);
+  assert.ok(Math.abs(report.net_pnl-9.895)<1e-8);
+  assert.ok(Math.abs(report.realized_trade_pnl-9.895)<1e-8);
+  assert.ok(Math.abs(report.ending_balance-100009.895)<1e-8);
+  assert.equal(report.ledger_verified,true);
+});
+
+test("integrity report detects a self-consistent ledger that disagrees with trade-derived balance", async () => {
+  const accountId="sqlite-trade-ledger-reconciliation";
+  const tokenHash="token-hash-trade-ledger-reconciliation";
+  const stub=namespace.get(namespace.idFromName(accountId));
+  await stub.createAccount(accountId,tokenHash,"USD",100000,"2026-11-25T08:00:00.000Z");
+  await stub.createTrade(tokenHash,{
+    trade_id:"reconcile-closed",symbol:"XAUUSD",side:"BUY",quantity:1,
+    entry_price:100,stop_loss:90,take_profit:120,fee_bps:5,
+    idempotency_key:"reconcile-closed-idem"
+  },"2026-11-25T08:01:00.000Z");
+  await stub.closeTrade(tokenHash,"reconcile-closed",110,999,
+    "2026-11-25T08:02:00.000Z");
+  const clean=await stub.getIntegrityReport(tokenHash);
+  assert.equal(clean.integrity_status,"CLEAN",JSON.stringify(clean.discrepancies));
+  assert.ok(Math.abs(clean.derived_balance-100009.895)<1e-8);
+  await stub.tamperLastLedgerEntry(1);
+  const corrupted=await stub.getIntegrityReport(tokenHash);
+  assert.equal(corrupted.integrity_status,"NEEDS_REVIEW");
+  assert.ok(corrupted.discrepancies.some(x=>x.code==="LEDGER_TRADE_BALANCE_MISMATCH"),
+    JSON.stringify(corrupted.discrepancies));
+  assert.ok(Math.abs(corrupted.ledger.recorded_running_balance-100010.895)<1e-8);
+  assert.ok(Math.abs(corrupted.trade_derived_balance-100009.895)<1e-8);
+  assert.equal(corrupted.execution_enabled,false);
+});
+
 test("manual paper close uses the fee rate persisted when the trade was opened", async () => {
   const {stub,tokenHash,tradeId}=await makeAccount();
   const closed=await stub.closeTrade(tokenHash,tradeId,110,1000,"2026-11-25T08:02:00.000Z");

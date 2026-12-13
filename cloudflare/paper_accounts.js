@@ -1,6 +1,18 @@
 import { DurableObject } from "cloudflare:workers";
 import { calculateLegacyPaperBalance, calculatePaperEntryFee, calculatePaperSettlement, ledgerEventReplayMatches } from "./ledger_math.mjs";
 
+// Iran has observed UTC+03:30 year-round since 2022. Reports use Tehran
+// calendar dates, converted to UTC query bounds; never label UTC dates as local.
+function tehranDayBounds(day) {
+  if(typeof day!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(day))
+    throw new Error("INVALID_REPORT_DATE");
+  const localMidnight=Date.parse(day+"T00:00:00.000+03:30");
+  if(!Number.isFinite(localMidnight)||new Date(localMidnight+210*60000).toISOString().slice(0,10)!==day)
+    throw new Error("INVALID_REPORT_DATE");
+  return {start:new Date(localMidnight).toISOString(),
+    end:new Date(localMidnight+86400000).toISOString()};
+}
+
 export class PaperAccount extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -369,12 +381,23 @@ export class PaperAccount extends DurableObject {
       discrepancies.push({code:"LEDGER_MIGRATION_INCOMPLETE"});
     if(!Number.isFinite(expectedBalance))
       discrepancies.push({code:"NON_FINITE_DERIVED_BALANCE"});
+    // Independently reconcile the ledger against trade records. A self-consistent
+    // running ledger can still be wrong if an amount was altered together with
+    // balance_after, so compare it with capital + realized PnL - open entry fees.
+    const tradeDerivedBalance=Number(account.starting_capital)+realizedPnl-openFees;
+    if(!Number.isFinite(tradeDerivedBalance))
+      discrepancies.push({code:"TRADE_DERIVED_BALANCE_OUT_OF_RANGE"});
+    else if((ledgerStatus==="READY"||ledgerStatus==="LEGACY_BACKFILLED")&&
+      !closeEnough(ledgerBalance,tradeDerivedBalance))
+      discrepancies.push({code:"LEDGER_TRADE_BALANCE_MISMATCH",
+        expected_trade_balance:tradeDerivedBalance,recorded_ledger_balance:ledgerBalance});
     const ledgerImplemented=ledgerStatus==="READY"||ledgerStatus==="LEGACY_BACKFILLED";
     return {account_id:account.account_id,currency:account.currency,
       integrity_status:discrepancies.length?"NEEDS_REVIEW":ledgerImplemented?"CLEAN":"PARTIAL",
       integrity_note:ledgerImplemented?null:"Ledger contains pre-existing entries without a verifiable migration marker; reconciliation remains partial.",
       discrepancy_count:discrepancies.length,discrepancies,starting_capital:Number(account.starting_capital),
       derived_balance:Number.isFinite(expectedBalance)?Number(expectedBalance.toFixed(8)):null,
+      trade_derived_balance:Number.isFinite(tradeDerivedBalance)?Number(tradeDerivedBalance.toFixed(8)):null,
       ledger:{events:ledgerRows.length,net_change:Number((ledgerChange-Number(account.starting_capital)).toFixed(8)),
         recorded_running_balance:Number(ledgerBalance.toFixed(8)),
         status:ledgerImplemented?"ACTIVE":"PARTIAL_UNKNOWN",migration_status:ledgerStatus,
@@ -554,8 +577,7 @@ export class PaperAccount extends DurableObject {
 
   getDailyReport(tokenHash,day) {
     if(!this.authorizedAccount(tokenHash)) return null;
-    const start=day+"T00:00:00.000Z";
-    const end=new Date(Date.parse(start)+86400000).toISOString();
+    const {start,end}=tehranDayBounds(day);
     const row=this.ctx.storage.sql.exec(
       `SELECT COUNT(*) AS closed_trades,
        SUM(CASE WHEN realized_pnl>0 THEN 1 ELSE 0 END) AS wins,
@@ -564,7 +586,7 @@ export class PaperAccount extends DurableObject {
        COALESCE(SUM(fees),0) AS fees
        FROM paper_trades WHERE status='CLOSED' AND closed_at>=? AND closed_at<?`,start,end
     ).toArray()[0]||{};
-    return {date:day,timezone:"UTC",closed_trades:Number(row.closed_trades||0),
+    return {date:day,timezone:"Asia/Tehran",closed_trades:Number(row.closed_trades||0),
       wins:Number(row.wins||0),losses:Number(row.losses||0),
       realized_pnl:Number(row.realized_pnl||0),fees:Number(row.fees||0),
       mode:"PAPER_ONLY",execution_enabled:false};
@@ -574,13 +596,12 @@ export class PaperAccount extends DurableObject {
     const account=this.authorizedAccount(tokenHash);
     if(!account) return null;
     const days=period==="month"?30:7;
-    const endDate=asOf||new Date().toISOString().slice(0,10);
-    const endMs=Date.parse(endDate+"T00:00:00.000Z");
-    if(!Number.isFinite(endMs)||new Date(endMs).toISOString().slice(0,10)!==endDate)
-      throw new Error("INVALID_REPORT_DATE");
-    const startDate=new Date(endMs-(days-1)*86400000).toISOString().slice(0,10);
+    const endDate=asOf||new Date(Date.now()+210*60000).toISOString().slice(0,10);
+    const endBounds=tehranDayBounds(endDate);
+    const startDate=new Date(Date.parse(endDate+"T00:00:00.000Z")-(days-1)*86400000).toISOString().slice(0,10);
+    const startBounds=tehranDayBounds(startDate);
     const daily=this.ctx.storage.sql.exec(
-      `SELECT substr(closed_at,1,10) AS day,COUNT(*) AS trades,
+      `SELECT date(closed_at,'+3 hours','+30 minutes') AS day,COUNT(*) AS trades,
        SUM(CASE WHEN realized_pnl>0 THEN 1 ELSE 0 END) AS wins,
        SUM(CASE WHEN realized_pnl<0 THEN 1 ELSE 0 END) AS losses,
        COALESCE(SUM(realized_pnl),0) AS pnl,
@@ -588,36 +609,84 @@ export class PaperAccount extends DurableObject {
        COALESCE(SUM(CASE WHEN realized_pnl>0 THEN realized_pnl ELSE 0 END),0) AS winning_pnl,
        COALESCE(SUM(CASE WHEN realized_pnl<0 THEN -realized_pnl ELSE 0 END),0) AS losing_pnl
        FROM paper_trades WHERE status='CLOSED' AND closed_at>=? AND closed_at<?
-       GROUP BY substr(closed_at,1,10) ORDER BY day ASC`,
-      startDate+"T00:00:00.000Z",new Date(endMs+86400000).toISOString()
+       GROUP BY date(closed_at,'+3 hours','+30 minutes') ORDER BY day ASC`,
+      startBounds.start,endBounds.end
     ).toArray();
     const byDay=new Map(daily.map(row=>[row.day,row]));
-    let balance=Number(account.starting_capital),peak=balance,maxDrawdown=0,maxDrawdownPct=0;
-    let trades=0,wins=0,losses=0,netPnl=0,fees=0,grossProfit=0,grossLoss=0;
+    const ledgerStatus=this.ctx.storage.sql.exec(
+      "SELECT status FROM ledger_state WHERE id=1"
+    ).toArray()[0]?.status||"PARTIAL_UNKNOWN";
+    const ledgerUsable=ledgerStatus==="READY"||ledgerStatus==="LEGACY_BACKFILLED";
+    let periodStartingBalance;
+    let cashflowByDay=new Map();
+    if(ledgerUsable) {
+      // Ledger movements are the source of truth for account cash: opening a
+      // position debits its entry fee; closing credits gross PnL less exit fee.
+      // This avoids counting an old entry fee again when a trade closes later.
+      // Starting capital is the account's baseline, not a trading profit.
+      // Exclude the one-time ACCOUNT_OPENED funding event from both sides of
+      // the reporting window, then carry forward only actual trading cashflows.
+      const priorMovements=this.ctx.storage.sql.exec(
+        "SELECT COALESCE(SUM(amount),0) AS movement FROM ledger_entries WHERE event_type<>'ACCOUNT_OPENED' AND created_at<?",
+        startBounds.start
+      ).toArray()[0]||{};
+      periodStartingBalance=Number(account.starting_capital)+Number(priorMovements.movement||0);
+      const movements=this.ctx.storage.sql.exec(
+        `SELECT date(created_at,'+3 hours','+30 minutes') AS day,
+         COALESCE(SUM(amount),0) AS movement
+         FROM ledger_entries WHERE event_type<>'ACCOUNT_OPENED' AND created_at>=? AND created_at<?
+         GROUP BY date(created_at,'+3 hours','+30 minutes') ORDER BY day ASC`,
+        startBounds.start,endBounds.end
+      ).toArray();
+      cashflowByDay=new Map(movements.map(row=>[row.day,Number(row.movement)]));
+    } else {
+      // Legacy/partial ledgers cannot support a verified cashflow curve.
+      // Retain the trade-derived fallback and label its narrower basis.
+      const prior=this.ctx.storage.sql.exec(
+        "SELECT COALESCE(SUM(realized_pnl),0) AS pnl FROM paper_trades WHERE status='CLOSED' AND closed_at<?",
+        startBounds.start
+      ).toArray()[0]||{};
+      const openFees=this.ctx.storage.sql.exec(
+        "SELECT COALESCE(SUM(fees),0) AS fees FROM paper_trades WHERE status='OPEN' AND opened_at<?",
+        startBounds.start
+      ).toArray()[0]||{};
+      periodStartingBalance=Number(account.starting_capital)+Number(prior.pnl||0)-Number(openFees.fees||0);
+      for(const row of daily) cashflowByDay.set(row.day,Number(row.pnl||0));
+    }
+    if(!Number.isFinite(periodStartingBalance)) throw new Error("INVALID_PERFORMANCE_STARTING_BALANCE");
+    let balance=periodStartingBalance,peak=balance,maxDrawdown=0,maxDrawdownPct=0;
+    let trades=0,wins=0,losses=0,netPnl=0,realizedTradePnl=0,fees=0,grossProfit=0,grossLoss=0;
     const equityCurve=[];
     for(let i=0;i<days;i++){
       const day=new Date(Date.parse(startDate+"T00:00:00.000Z")+i*86400000).toISOString().slice(0,10);
       const row=byDay.get(day);
-      const pnl=Number(row?.pnl||0);
-      balance+=pnl;trades+=Number(row?.trades||0);wins+=Number(row?.wins||0);
-      losses+=Number(row?.losses||0);netPnl+=pnl;fees+=Number(row?.fees||0);
+      const realized=Number(row?.pnl||0);
+      const movement=Number(cashflowByDay.get(day)||0);
+      balance+=movement;trades+=Number(row?.trades||0);wins+=Number(row?.wins||0);
+      losses+=Number(row?.losses||0);netPnl+=movement;realizedTradePnl+=realized;
+      fees+=Number(row?.fees||0);
       grossProfit+=Number(row?.winning_pnl||0);grossLoss+=Number(row?.losing_pnl||0);
       peak=Math.max(peak,balance);
       const drawdown=Math.max(0,peak-balance);
       maxDrawdown=Math.max(maxDrawdown,drawdown);
       maxDrawdownPct=Math.max(maxDrawdownPct,peak>0?drawdown/peak*100:0);
-      equityCurve.push({date:day,balance:Number(balance.toFixed(8)),daily_pnl:Number(pnl.toFixed(8))});
+      equityCurve.push({date:day,balance:Number(balance.toFixed(8)),daily_pnl:Number(movement.toFixed(8)),
+        realized_trade_pnl:Number(realized.toFixed(8))});
     }
     const avgWin=wins?grossProfit/wins:0,avgLoss=losses?grossLoss/losses:0;
-    return {period,timezone:"UTC",start_date:startDate,end_date:endDate,starting_balance:Number(account.starting_capital),
+    return {period,timezone:"Asia/Tehran",start_date:startDate,end_date:endDate,
+      starting_balance:Number(periodStartingBalance.toFixed(8)),
       ending_balance:Number(balance.toFixed(8)),closed_trades:trades,wins,losses,
       win_rate_pct:trades?Number((wins/trades*100).toFixed(2)):0,
-      net_pnl:Number(netPnl.toFixed(8)),fees:Number(fees.toFixed(8)),
+      net_pnl:Number(netPnl.toFixed(8)),realized_trade_pnl:Number(realizedTradePnl.toFixed(8)),
+      fees:Number(fees.toFixed(8)),
       winning_pnl:Number(grossProfit.toFixed(8)),losing_pnl:Number(grossLoss.toFixed(8)),
       profit_factor:grossLoss>0?Number((grossProfit/grossLoss).toFixed(4)):null,
       average_win:Number(avgWin.toFixed(8)),average_loss:Number(avgLoss.toFixed(8)),
-      expectancy:trades?Number((netPnl/trades).toFixed(8)):0,
+      expectancy:trades?Number((realizedTradePnl/trades).toFixed(8)):0,
       max_drawdown:Number(maxDrawdown.toFixed(8)),max_drawdown_pct:Number(maxDrawdownPct.toFixed(2)),
+      drawdown_basis:ledgerUsable?"LEDGER_CASHFLOW":"DAILY_CLOSED_TRADE_NET_PNL",
+      unrealized_pnl_included:false,ledger_verified:ledgerUsable,
       equity_curve:equityCurve,mode:"PAPER_ONLY",execution_enabled:false};
   }
 
