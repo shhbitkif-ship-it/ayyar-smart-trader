@@ -744,10 +744,10 @@ test("performance report settles a pre-window trade using only its in-window led
   const accountId="sqlite-performance-prior-open-close";
   const tokenHash="token-hash-performance-prior-open-close";
   const stub=namespace.get(namespace.idFromName(accountId));
-  await stub.createAccount(accountId,tokenHash,"USD",100000,"2026-11-19T08:00:00.000Z");
+  await stub.createAccount(accountId,tokenHash,"USD",100000,"2026-11-17T08:00:00.000Z");
   await stub.createTrade(tokenHash,{trade_id:"prior-open",symbol:"AYAR",side:"BUY",quantity:1,
     entry_price:100,stop_loss:90,take_profit:120,fee_bps:5,idempotency_key:"prior-open-idem"},
-    "2026-11-20T08:00:00.000Z");
+    "2026-11-18T08:00:00.000Z");
   await stub.closeTrade(tokenHash,"prior-open",110,0,"2026-11-25T08:00:00.000Z");
   const report=await stub.getPerformanceReport(tokenHash,"week","2026-11-25");
   assert.ok(Math.abs(report.starting_balance-99999.95)<1e-8);
@@ -756,7 +756,7 @@ test("performance report settles a pre-window trade using only its in-window led
   assert.ok(Math.abs(report.realized_trade_pnl-9.895)<1e-8,
     "closed-trade realized PnL still includes both entry and exit fees");
   assert.ok(Math.abs(report.ending_balance-100009.895)<1e-8);
-  assert.ok(Math.abs(report.equity_curve[4].daily_pnl-9.945)<1e-8);
+  assert.ok(Math.abs(report.equity_curve[6].daily_pnl-9.945)<1e-8);
   assert.equal(report.drawdown_basis,"LEDGER_CASHFLOW");
   assert.equal(report.ledger_verified,true);
 });
@@ -765,10 +765,10 @@ test("performance report opening balance includes entry fees for positions still
   const accountId="sqlite-performance-open-position-carry";
   const tokenHash="token-hash-performance-open-position-carry";
   const stub=namespace.get(namespace.idFromName(accountId));
-  await stub.createAccount(accountId,tokenHash,"USD",100000,"2026-11-19T08:00:00.000Z");
+  await stub.createAccount(accountId,tokenHash,"USD",100000,"2026-11-17T08:00:00.000Z");
   await stub.createTrade(tokenHash,{trade_id:"still-open",symbol:"AYAR",side:"BUY",quantity:1,
     entry_price:100,stop_loss:90,take_profit:120,fee_bps:5,idempotency_key:"still-open-idem"},
-    "2026-11-20T08:00:00.000Z");
+    "2026-11-18T08:00:00.000Z");
   const report=await stub.getPerformanceReport(tokenHash,"week","2026-11-25");
   assert.ok(Math.abs(report.starting_balance-99999.95)<1e-8);
   assert.ok(Math.abs(report.ending_balance-99999.95)<1e-8);
