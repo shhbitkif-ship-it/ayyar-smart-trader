@@ -4,7 +4,7 @@ import { calculateLegacyPaperBalance, calculatePaperEntryFee, calculatePaperSett
 // Iran has observed UTC+03:30 year-round since 2022. Reports use Tehran
 // calendar dates, converted to UTC query bounds; never label UTC dates as local.
 function tehranDayBounds(day) {
-  if(typeof day!=="string"||!/^\\d{4}-\\d{2}-\\d{2}$/.test(day))
+  if(typeof day!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(day))
     throw new Error("INVALID_REPORT_DATE");
   const localMidnight=Date.parse(day+"T00:00:00.000+03:30");
   if(!Number.isFinite(localMidnight)||new Date(localMidnight+210*60000).toISOString().slice(0,10)!==day)
