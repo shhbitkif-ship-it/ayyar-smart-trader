@@ -682,7 +682,7 @@ test("performance report carries forward realized PnL from before the report win
     entry_price:100,stop_loss:90,take_profit:120,fee_bps:0,
     idempotency_key:"prior-loss-idem"
   },"2026-11-10T08:00:00.000Z");
-  await stub.closeTrade(tokenHash,"prior-loss",0,0,"2026-11-10T09:00:00.000Z");
+  await stub.closeTrade(tokenHash,"prior-loss",90,0,"2026-11-10T09:00:00.000Z");
   await stub.createTrade(tokenHash,{
     trade_id:"window-win",symbol:"XAUUSD",side:"BUY",quantity:1,
     entry_price:100,stop_loss:90,take_profit:120,fee_bps:0,
@@ -690,8 +690,8 @@ test("performance report carries forward realized PnL from before the report win
   },"2026-11-25T08:00:00.000Z");
   await stub.closeTrade(tokenHash,"window-win",110,0,"2026-11-25T09:00:00.000Z");
   const report=await stub.getPerformanceReport(tokenHash,"week","2026-11-25");
-  assert.equal(report.starting_balance,99900);
-  assert.equal(report.ending_balance,99910);
+  assert.equal(report.starting_balance,99990);
+  assert.equal(report.ending_balance,100000);
   assert.equal(report.net_pnl,10);
   assert.equal(report.closed_trades,1);
   assert.equal(report.execution_enabled,false);
