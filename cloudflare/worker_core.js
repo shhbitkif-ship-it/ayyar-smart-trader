@@ -2286,7 +2286,8 @@ async function discoverAyarInstrument() {
     return {status:"UNAVAILABLE",symbol:"AYAR",source:"TSETMC",
       reason,failure_class:timeout?"UPSTREAM_TIMEOUT_OR_NETWORK_ROUTE_BLOCKED":"UPSTREAM_REQUEST_FAILED",
       endpoint_host:"cdn.tsetmc.com",attempts,elapsed_ms:Date.now()-started,
-      retrieved_at:new Date().toISOString(),execution_enabled:false,
+      retrieved_at:new Date().toISOString(),signal_eligible:false,execution_enabled:false,
+      market_status:"UNAVAILABLE",market_data_role:"DISPLAY_ONLY",
       note:"No instrument code or market price is guessed when TSETMC discovery is unavailable."};
   }
 }

@@ -3891,7 +3891,7 @@ test("Ayar discovery only accepts one exact TSETMC ticker match and never guesse
   const isolatedWorker=(await import("./worker_core.js?ayar-discovery-exact-match-test")).default;
   const originalFetch=globalThis.fetch;
   globalThis.fetch=async url=>{
-    assert.match(String(url),/Instrument\/GetInstrumentSearch/);
+    assert.ok(String(url).includes("https://cdn.tsetmc.com/api/Instrument/GetInstrumentSearch/"));
     return new Response(JSON.stringify({instrumentSearch:[
       {lVal18AFC:"عیار",lVal30:"صندوق سرمایه‌گذاری طلا",insCode:"12345678901234567"},
       {lVal18AFC:"طلا",lVal30:"نماد دیگر",insCode:"12345678901234568"}
@@ -5323,4 +5323,34 @@ test("cached near-expiry NerkhAra and XAUS quotes are invalidated before their c
     globalThis.fetch=originalFetch;
     Date.now=originalNow;
   }
+});
+
+
+test("AYAR discovery timeout fails closed with explicit display-only safety metadata",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?ayar-discovery-timeout-safety-test")).default;
+  const originalFetch=globalThis.fetch;
+  let calls=0;
+  globalThis.fetch=async url=>{
+    calls++;
+    assert.ok(String(url).includes("https://cdn.tsetmc.com/api/Instrument/GetInstrumentSearch/"));
+    const error=new Error("upstream operation timed out");
+    error.name="TimeoutError";
+    throw error;
+  };
+  try{
+    const response=await isolatedWorker.fetch(
+      new Request("https://unit.test/v1/market/ayar/discovery"));
+    assert.equal(response.status,200);
+    const body=await response.json();
+    assert.equal(calls,2);
+    assert.equal(body.status,"UNAVAILABLE");
+    assert.equal(body.symbol,"AYAR");
+    assert.equal(body.failure_class,"UPSTREAM_TIMEOUT_OR_NETWORK_ROUTE_BLOCKED");
+    assert.equal(body.market_status,"UNAVAILABLE");
+    assert.equal(body.market_data_role,"DISPLAY_ONLY");
+    assert.equal(body.signal_eligible,false);
+    assert.equal(body.execution_enabled,false);
+    assert.equal(body.ins_code,undefined);
+    assert.equal(body.price,undefined);
+  }finally{globalThis.fetch=originalFetch;}
 });
