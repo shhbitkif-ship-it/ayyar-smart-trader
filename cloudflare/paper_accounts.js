@@ -623,15 +623,18 @@ export class PaperAccount extends DurableObject {
       // Ledger movements are the source of truth for account cash: opening a
       // position debits its entry fee; closing credits gross PnL less exit fee.
       // This avoids counting an old entry fee again when a trade closes later.
-      const opening=this.ctx.storage.sql.exec(
-        "SELECT balance_after FROM ledger_entries WHERE created_at<? ORDER BY id DESC LIMIT 1",
+      // Starting capital is the account's baseline, not a trading profit.
+      // Exclude the one-time ACCOUNT_OPENED funding event from both sides of
+      // the reporting window, then carry forward only actual trading cashflows.
+      const priorMovements=this.ctx.storage.sql.exec(
+        "SELECT COALESCE(SUM(amount),0) AS movement FROM ledger_entries WHERE event_type<>'ACCOUNT_OPENED' AND created_at<?",
         startBounds.start
-      ).toArray()[0];
-      periodStartingBalance=opening?Number(opening.balance_after):0;
+      ).toArray()[0]||{};
+      periodStartingBalance=Number(account.starting_capital)+Number(priorMovements.movement||0);
       const movements=this.ctx.storage.sql.exec(
         `SELECT date(created_at,'+3 hours','+30 minutes') AS day,
          COALESCE(SUM(amount),0) AS movement
-         FROM ledger_entries WHERE created_at>=? AND created_at<?
+         FROM ledger_entries WHERE event_type<>'ACCOUNT_OPENED' AND created_at>=? AND created_at<?
          GROUP BY date(created_at,'+3 hours','+30 minutes') ORDER BY day ASC`,
         startBounds.start,endBounds.end
       ).toArray();
