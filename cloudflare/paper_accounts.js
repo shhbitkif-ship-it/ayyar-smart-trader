@@ -1,6 +1,18 @@
 import { DurableObject } from "cloudflare:workers";
 import { calculateLegacyPaperBalance, calculatePaperEntryFee, calculatePaperSettlement, ledgerEventReplayMatches } from "./ledger_math.mjs";
 
+// Iran has observed UTC+03:30 year-round since 2022. Reports use Tehran
+// calendar dates, converted to UTC query bounds; never label UTC dates as local.
+function tehranDayBounds(day) {
+  if(typeof day!=="string"||!/^\\d{4}-\\d{2}-\\d{2}$/.test(day))
+    throw new Error("INVALID_REPORT_DATE");
+  const localMidnight=Date.parse(day+"T00:00:00.000+03:30");
+  if(!Number.isFinite(localMidnight)||new Date(localMidnight+210*60000).toISOString().slice(0,10)!==day)
+    throw new Error("INVALID_REPORT_DATE");
+  return {start:new Date(localMidnight).toISOString(),
+    end:new Date(localMidnight+86400000).toISOString()};
+}
+
 export class PaperAccount extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -565,8 +577,7 @@ export class PaperAccount extends DurableObject {
 
   getDailyReport(tokenHash,day) {
     if(!this.authorizedAccount(tokenHash)) return null;
-    const start=day+"T00:00:00.000Z";
-    const end=new Date(Date.parse(start)+86400000).toISOString();
+    const {start,end}=tehranDayBounds(day);
     const row=this.ctx.storage.sql.exec(
       `SELECT COUNT(*) AS closed_trades,
        SUM(CASE WHEN realized_pnl>0 THEN 1 ELSE 0 END) AS wins,
@@ -575,7 +586,7 @@ export class PaperAccount extends DurableObject {
        COALESCE(SUM(fees),0) AS fees
        FROM paper_trades WHERE status='CLOSED' AND closed_at>=? AND closed_at<?`,start,end
     ).toArray()[0]||{};
-    return {date:day,timezone:"UTC",closed_trades:Number(row.closed_trades||0),
+    return {date:day,timezone:"Asia/Tehran",closed_trades:Number(row.closed_trades||0),
       wins:Number(row.wins||0),losses:Number(row.losses||0),
       realized_pnl:Number(row.realized_pnl||0),fees:Number(row.fees||0),
       mode:"PAPER_ONLY",execution_enabled:false};
@@ -585,13 +596,12 @@ export class PaperAccount extends DurableObject {
     const account=this.authorizedAccount(tokenHash);
     if(!account) return null;
     const days=period==="month"?30:7;
-    const endDate=asOf||new Date().toISOString().slice(0,10);
-    const endMs=Date.parse(endDate+"T00:00:00.000Z");
-    if(!Number.isFinite(endMs)||new Date(endMs).toISOString().slice(0,10)!==endDate)
-      throw new Error("INVALID_REPORT_DATE");
-    const startDate=new Date(endMs-(days-1)*86400000).toISOString().slice(0,10);
+    const endDate=asOf||new Date(Date.now()+210*60000).toISOString().slice(0,10);
+    const endBounds=tehranDayBounds(endDate);
+    const startDate=new Date(Date.parse(endDate+"T00:00:00.000Z")-(days-1)*86400000).toISOString().slice(0,10);
+    const startBounds=tehranDayBounds(startDate);
     const daily=this.ctx.storage.sql.exec(
-      `SELECT substr(closed_at,1,10) AS day,COUNT(*) AS trades,
+      `SELECT date(closed_at,'+3 hours','+30 minutes') AS day,COUNT(*) AS trades,
        SUM(CASE WHEN realized_pnl>0 THEN 1 ELSE 0 END) AS wins,
        SUM(CASE WHEN realized_pnl<0 THEN 1 ELSE 0 END) AS losses,
        COALESCE(SUM(realized_pnl),0) AS pnl,
@@ -599,8 +609,8 @@ export class PaperAccount extends DurableObject {
        COALESCE(SUM(CASE WHEN realized_pnl>0 THEN realized_pnl ELSE 0 END),0) AS winning_pnl,
        COALESCE(SUM(CASE WHEN realized_pnl<0 THEN -realized_pnl ELSE 0 END),0) AS losing_pnl
        FROM paper_trades WHERE status='CLOSED' AND closed_at>=? AND closed_at<?
-       GROUP BY substr(closed_at,1,10) ORDER BY day ASC`,
-      startDate+"T00:00:00.000Z",new Date(endMs+86400000).toISOString()
+       GROUP BY date(closed_at,'+3 hours','+30 minutes') ORDER BY day ASC`,
+      startBounds.start,endBounds.end
     ).toArray();
     const byDay=new Map(daily.map(row=>[row.day,row]));
     // The report's opening equity must include realized results before its
@@ -629,7 +639,7 @@ export class PaperAccount extends DurableObject {
       equityCurve.push({date:day,balance:Number(balance.toFixed(8)),daily_pnl:Number(pnl.toFixed(8))});
     }
     const avgWin=wins?grossProfit/wins:0,avgLoss=losses?grossLoss/losses:0;
-    return {period,timezone:"UTC",start_date:startDate,end_date:endDate,starting_balance:Number(periodStartingBalance.toFixed(8)),
+    return {period,timezone:"Asia/Tehran",start_date:startDate,end_date:endDate,starting_balance:Number(periodStartingBalance.toFixed(8)),
       ending_balance:Number(balance.toFixed(8)),closed_trades:trades,wins,losses,
       win_rate_pct:trades?Number((wins/trades*100).toFixed(2)):0,
       net_pnl:Number(netPnl.toFixed(8)),fees:Number(fees.toFixed(8)),
