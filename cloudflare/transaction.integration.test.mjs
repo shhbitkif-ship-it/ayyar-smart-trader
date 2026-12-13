@@ -740,6 +740,60 @@ test("performance report carries forward realized PnL from before the report win
   assert.equal(report.execution_enabled,false);
 });
 
+test("performance report settles a pre-window trade using only its in-window ledger cashflow", async () => {
+  const accountId="sqlite-performance-prior-open-close";
+  const tokenHash="token-hash-performance-prior-open-close";
+  const stub=namespace.get(namespace.idFromName(accountId));
+  await stub.createAccount(accountId,tokenHash,"USD",100000,"2026-11-19T08:00:00.000Z");
+  await stub.createTrade(tokenHash,{trade_id:"prior-open",symbol:"AYAR",side:"BUY",quantity:1,
+    entry_price:100,stop_loss:90,take_profit:120,fee_bps:5,idempotency_key:"prior-open-idem"},
+    "2026-11-20T08:00:00.000Z");
+  await stub.closeTrade(tokenHash,"prior-open",110,0,"2026-11-25T08:00:00.000Z");
+  const report=await stub.getPerformanceReport(tokenHash,"week","2026-11-25");
+  assert.ok(Math.abs(report.starting_balance-99999.95)<1e-8);
+  assert.ok(Math.abs(report.net_pnl-9.945)<1e-8,
+    "period cashflow must credit gross PnL less exit fee; entry fee was already debited before the window");
+  assert.ok(Math.abs(report.realized_trade_pnl-9.895)<1e-8,
+    "closed-trade realized PnL still includes both entry and exit fees");
+  assert.ok(Math.abs(report.ending_balance-100009.895)<1e-8);
+  assert.ok(Math.abs(report.equity_curve[4].daily_pnl-9.945)<1e-8);
+  assert.equal(report.drawdown_basis,"LEDGER_CASHFLOW");
+  assert.equal(report.ledger_verified,true);
+});
+
+test("performance report opening balance includes entry fees for positions still open at period start", async () => {
+  const accountId="sqlite-performance-open-position-carry";
+  const tokenHash="token-hash-performance-open-position-carry";
+  const stub=namespace.get(namespace.idFromName(accountId));
+  await stub.createAccount(accountId,tokenHash,"USD",100000,"2026-11-19T08:00:00.000Z");
+  await stub.createTrade(tokenHash,{trade_id:"still-open",symbol:"AYAR",side:"BUY",quantity:1,
+    entry_price:100,stop_loss:90,take_profit:120,fee_bps:5,idempotency_key:"still-open-idem"},
+    "2026-11-20T08:00:00.000Z");
+  const report=await stub.getPerformanceReport(tokenHash,"week","2026-11-25");
+  assert.ok(Math.abs(report.starting_balance-99999.95)<1e-8);
+  assert.ok(Math.abs(report.ending_balance-99999.95)<1e-8);
+  assert.equal(report.net_pnl,0);
+  assert.equal(report.closed_trades,0);
+  assert.equal(report.ledger_verified,true);
+});
+
+test("performance report counts both open and close ledger movements for an in-window trade", async () => {
+  const accountId="sqlite-performance-open-close-same-window";
+  const tokenHash="token-hash-performance-open-close-same-window";
+  const stub=namespace.get(namespace.idFromName(accountId));
+  await stub.createAccount(accountId,tokenHash,"USD",100000,"2026-11-19T08:00:00.000Z");
+  await stub.createTrade(tokenHash,{trade_id:"same-window",symbol:"AYAR",side:"BUY",quantity:1,
+    entry_price:100,stop_loss:90,take_profit:120,fee_bps:5,idempotency_key:"same-window-idem"},
+    "2026-11-25T07:00:00.000Z");
+  await stub.closeTrade(tokenHash,"same-window",110,0,"2026-11-25T08:00:00.000Z");
+  const report=await stub.getPerformanceReport(tokenHash,"week","2026-11-25");
+  assert.ok(Math.abs(report.starting_balance-100000)<1e-8);
+  assert.ok(Math.abs(report.net_pnl-9.895)<1e-8);
+  assert.ok(Math.abs(report.realized_trade_pnl-9.895)<1e-8);
+  assert.ok(Math.abs(report.ending_balance-100009.895)<1e-8);
+  assert.equal(report.ledger_verified,true);
+});
+
 test("integrity report detects a self-consistent ledger that disagrees with trade-derived balance", async () => {
   const accountId="sqlite-trade-ledger-reconciliation";
   const tokenHash="token-hash-trade-ledger-reconciliation";
