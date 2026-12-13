@@ -3891,7 +3891,7 @@ test("Ayar discovery only accepts one exact TSETMC ticker match and never guesse
   const isolatedWorker=(await import("./worker_core.js?ayar-discovery-exact-match-test")).default;
   const originalFetch=globalThis.fetch;
   globalThis.fetch=async url=>{
-    assert.match(String(url),/Instrument\/GetInstrumentSearch/);
+    assert.ok(String(url).includes("https://cdn.tsetmc.com/api/Instrument/GetInstrumentSearch/"));
     return new Response(JSON.stringify({instrumentSearch:[
       {lVal18AFC:"عیار",lVal30:"صندوق سرمایه‌گذاری طلا",insCode:"12345678901234567"},
       {lVal18AFC:"طلا",lVal30:"نماد دیگر",insCode:"12345678901234568"}
