@@ -5332,7 +5332,7 @@ test("AYAR discovery timeout fails closed with explicit display-only safety meta
   let calls=0;
   globalThis.fetch=async url=>{
     calls++;
-    assert.match(String(url),/cdn\\.tsetmc\\.com\\/api\\/Instrument\\/GetInstrumentSearch/);
+    assert.ok(String(url).includes("https://cdn.tsetmc.com/api/Instrument/GetInstrumentSearch/"));
     const error=new Error("upstream operation timed out");
     error.name="TimeoutError";
     throw error;
