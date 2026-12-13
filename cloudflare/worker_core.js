@@ -2228,7 +2228,8 @@ async function discoverAyarInstrument() {
       attempts=attempt;
       try {
         response=await fetch(endpoint,{
-          headers:{accept:"application/json","user-agent":"Mozilla/5.0 AyyarSmartTrader/1.0"},
+          headers:{accept:"application/json","user-agent":"Mozilla/5.0 AyyarSmartTrader/1.0",
+            "referer":"https://www.tsetmc.com/","origin":"https://www.tsetmc.com"},
           signal:AbortSignal.timeout(10000)
         });
         if(response.ok) break;
