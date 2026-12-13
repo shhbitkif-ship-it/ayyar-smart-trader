@@ -5326,7 +5326,7 @@ test("cached near-expiry NerkhAra and XAUS quotes are invalidated before their c
 });
 
 
-test("AYAR discovery timeout is explicitly unavailable, display-only, and never signal eligible",async()=>{
+test("AYAR discovery timeout fails closed with explicit display-only safety metadata",async()=>{
   const isolatedWorker=(await import("./worker_core.js?ayar-discovery-timeout-safety-test")).default;
   const originalFetch=globalThis.fetch;
   let calls=0;
