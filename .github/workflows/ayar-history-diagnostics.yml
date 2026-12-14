@@ -151,11 +151,10 @@ jobs:
                   "close": close
               })
 
-          valid_daily.sort(key=lambda item: item["date"])
           dates = [item["date"] for item in valid_daily]
           monotonic = all(left < right for left, right in zip(dates, dates[1:]))
           daily_ready = daily_status == 200 and len(valid_daily) >= 60 and invalid_daily == 0 and duplicate_dates == 0 and monotonic
-          latest_date = dates[-1] if dates else None
+          latest_date = max(dates) if dates else None
           print("AYAR_DAILY_HISTORY", json.dumps({
               "http_status": daily_status,
               "status": "DAILY_HISTORY_READY_FOR_REVIEW" if daily_ready else (
@@ -168,7 +167,7 @@ jobs:
               "invalid_rows": invalid_daily,
               "duplicate_dates": duplicate_dates,
               "strictly_increasing_dates": monotonic,
-              "first_date": dates[0] if dates else None,
+              "first_date": min(dates) if dates else None,
               "latest_date": latest_date,
               "price_unit": "RIAL",
               "source": "TSETMC",
@@ -193,7 +192,9 @@ jobs:
           valid_intraday = []
           invalid_intraday = 0
           duplicate_intraday_times = 0
+          out_of_order_intraday_times = 0
           seen_intraday_times = set()
+          previous_intraday_time = None
           for row in intraday_rows:
               if not isinstance(row, dict):
                   invalid_intraday += 1
@@ -211,20 +212,24 @@ jobs:
               if clock in seen_intraday_times:
                   duplicate_intraday_times += 1
                   continue
+              if previous_intraday_time is not None and clock < previous_intraday_time:
+                  out_of_order_intraday_times += 1
               seen_intraday_times.add(clock)
               valid_intraday.append(clock)
+              previous_intraday_time = clock
 
-          valid_intraday.sort()
+          intraday_strictly_increasing = out_of_order_intraday_times == 0
           intraday_ready = (
               intraday_status == 200
               and bool(valid_intraday)
               and invalid_intraday == 0
               and duplicate_intraday_times == 0
+              and intraday_strictly_increasing
           )
           intraday_result_status = (
               "AVAILABLE_FOR_INTERVAL_RESEARCH" if intraday_ready else (
                   "UNAVAILABLE" if intraday_status != 200 else (
-                      "EMPTY" if not intraday_rows else "INVALID_OR_DUPLICATE"
+                      "EMPTY" if not intraday_rows else "INVALID_DUPLICATE_OR_OUT_OF_ORDER"
                   )
               )
           )
@@ -235,6 +240,8 @@ jobs:
               "valid_timestamped_rows": len(valid_intraday),
               "invalid_rows": invalid_intraday,
               "duplicate_timestamps": duplicate_intraday_times,
+              "out_of_order_timestamps": out_of_order_intraday_times,
+              "strictly_increasing_times": intraday_strictly_increasing,
               "first_time": valid_intraday[0] if valid_intraday else None,
               "last_time": valid_intraday[-1] if valid_intraday else None,
               "source": "TSETMC",
