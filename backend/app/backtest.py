@@ -348,6 +348,13 @@ def run_walk_forward_backtest(
     if isinstance(test_size, bool) or not isinstance(test_size, int) or test_size < 20:
         raise ValueError("test_size must be an integer of at least 20.")
     ordered = list(candles)
+    # Validate the entire input, including any trailing candles that do not
+    # fill a complete test window. Otherwise malformed tail data can be
+    # silently ignored by the final fold loop.
+    if any(c.timestamp.tzinfo is None or c.timestamp.utcoffset() is None for c in ordered):
+        raise ValueError("Candle timestamps must be timezone-aware.")
+    if any(ordered[i].timestamp >= ordered[i + 1].timestamp for i in range(len(ordered) - 1)):
+        raise ValueError("Candle timestamps must be unique and strictly increasing in input order.")
     if len(ordered) < initial_train_size + 2 * test_size:
         raise ValueError("At least two complete test windows are required after the initial training history.")
     folds = []
