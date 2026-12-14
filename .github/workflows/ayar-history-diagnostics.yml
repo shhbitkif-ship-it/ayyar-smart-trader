@@ -49,6 +49,8 @@ jobs:
                       last = "HTTP_" + str(error.code)
                       if error.code not in (429, 500, 502, 503, 504):
                           break
+                  except (json.JSONDecodeError, UnicodeDecodeError):
+                      last = "INVALID_JSON"
                   except (TimeoutError, urllib.error.URLError, OSError) as error:
                       last = type(error).__name__
                   if attempt < 3:
