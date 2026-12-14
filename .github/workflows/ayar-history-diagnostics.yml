@@ -56,7 +56,7 @@ jobs:
               return None, {"diagnostic_error": last or "UNKNOWN"}
 
           def normalize(value):
-              return re.sub(r"\\s+", "", str(value or "").replace("ي", "ی").replace("ى", "ی").replace("ك", "ک"))
+              return re.sub(r"\s+", "", str(value or "").replace("ي", "ی").replace("ى", "ی").replace("ك", "ک"))
 
           def positive_number(value):
               try:
@@ -89,7 +89,7 @@ jobs:
               raise SystemExit(0)
 
           ins_code = str(matches[0].get("insCode") or "")
-          if not re.fullmatch(r"\\d{8,20}", ins_code):
+          if not re.fullmatch(r"\d{8,20}", ins_code):
               print("AYAR_HISTORY_IDENTITY", json.dumps({
                   "status": "INVALID_INSTRUMENT_CODE",
                   "signal_eligible": False,
@@ -122,7 +122,7 @@ jobs:
                   invalid_daily += 1
                   continue
               raw_date = str(row.get("dEven") or "")
-              if not re.fullmatch(r"\\d{8}", raw_date):
+              if not re.fullmatch(r"\d{8}", raw_date):
                   invalid_daily += 1
                   continue
               try:
@@ -194,7 +194,7 @@ jobs:
                   continue
               clock = str(row.get("hEven") or "").zfill(6)
               price = positive_number(row.get("pClosing")) or positive_number(row.get("pDrCotVal"))
-              if not re.fullmatch(r"\\d{6}", clock) or price is None:
+              if not re.fullmatch(r"\d{6}", clock) or price is None:
                   invalid_intraday += 1
                   continue
               try:
