@@ -1,0 +1,261 @@
+name: AYAR historical data diagnostics
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Tehran market opens at 09:00 IRST; probe daily history at 09:05.
+    - cron: "35 5 * * 0-3,6"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ayar-history-diagnostics
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Probe AYAR daily and intraday history (read-only)
+        run: |
+          python - <<'PY'
+          import json
+          import re
+          import time
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+          from datetime import datetime
+
+          BASE = "https://cdn.tsetmc.com/api/"
+          HEADERS = {
+              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36",
+              "Accept": "application/json,text/plain,*/*",
+              "Referer": "https://www.tsetmc.com/",
+              "Origin": "https://www.tsetmc.com",
+          }
+
+          def get_json(path, timeout=20):
+              last = None
+              for attempt in range(4):
+                  try:
+                      req = urllib.request.Request(BASE + path, headers=HEADERS)
+                      with urllib.request.urlopen(req, timeout=timeout) as response:
+                          raw = response.read(8_000_000)
+                          return response.status, json.loads(raw.decode("utf-8"))
+                  except urllib.error.HTTPError as error:
+                      last = "HTTP_" + str(error.code)
+                      if error.code not in (429, 500, 502, 503, 504):
+                          break
+                  except (json.JSONDecodeError, UnicodeDecodeError):
+                      last = "INVALID_JSON"
+                  except (TimeoutError, urllib.error.URLError, OSError) as error:
+                      last = type(error).__name__
+                  if attempt < 3:
+                      time.sleep(1.0 * (2 ** attempt))
+              return None, {"diagnostic_error": last or "UNKNOWN"}
+
+          def normalize(value):
+              return re.sub(r"\s+", "", str(value or "").replace("ي", "ی").replace("ى", "ی").replace("ك", "ک"))
+
+          def positive_number(value):
+              try:
+                  number = float(value)
+                  return number if number > 0 and number < 1e15 else None
+              except (TypeError, ValueError):
+                  return None
+
+          started = time.monotonic()
+          search_path = "Instrument/GetInstrumentSearch/" + urllib.parse.quote("عیار")
+          search_status, search = get_json(search_path, timeout=25)
+          rows = search if isinstance(search, list) else (
+              search.get("instrumentSearch") or search.get("instrumentsearch") or []
+          ) if isinstance(search, dict) else []
+          matches = [
+              row for row in rows
+              if isinstance(row, dict)
+              and normalize(row.get("lVal18AFC") or row.get("symbol")) == "عیار"
+              and "صندوق" in str(row.get("lVal30") or "")
+          ]
+          if search_status != 200 or len(matches) != 1:
+              print("AYAR_HISTORY_IDENTITY", json.dumps({
+                  "status": "UNAVAILABLE_OR_AMBIGUOUS",
+                  "http_status": search_status,
+                  "result_count": len(rows),
+                  "exact_fund_matches": len(matches),
+                  "signal_eligible": False,
+                  "execution_enabled": False
+              }, ensure_ascii=False))
+              raise SystemExit(0)
+
+          ins_code = str(matches[0].get("insCode") or "")
+          if not re.fullmatch(r"\d{8,20}", ins_code):
+              print("AYAR_HISTORY_IDENTITY", json.dumps({
+                  "status": "INVALID_INSTRUMENT_CODE",
+                  "signal_eligible": False,
+                  "execution_enabled": False
+              }))
+              raise SystemExit(0)
+
+          print("AYAR_HISTORY_IDENTITY", json.dumps({
+              "status": "IDENTIFIED", "symbol": "AYAR",
+              "instrument_name": matches[0].get("lVal30"),
+              "source": "TSETMC"
+          }, ensure_ascii=False))
+
+          daily_status, daily_payload = get_json(
+              "ClosingPrice/GetClosingPriceDailyList/" + ins_code + "/0", timeout=30
+          )
+          daily_rows = (
+              daily_payload.get("closingPriceDaily", [])
+              if isinstance(daily_payload, dict) else []
+          )
+          if not isinstance(daily_rows, list):
+              daily_rows = []
+
+          valid_daily = []
+          invalid_daily = 0
+          duplicate_dates = 0
+          seen_dates = set()
+          for row in daily_rows:
+              if not isinstance(row, dict):
+                  invalid_daily += 1
+                  continue
+              raw_date = str(row.get("dEven") or "")
+              if not re.fullmatch(r"\d{8}", raw_date):
+                  invalid_daily += 1
+                  continue
+              try:
+                  datetime.strptime(raw_date, "%Y%m%d")
+              except ValueError:
+                  invalid_daily += 1
+                  continue
+              if raw_date in seen_dates:
+                  duplicate_dates += 1
+                  continue
+              seen_dates.add(raw_date)
+              opened = positive_number(row.get("priceFirst"))
+              high = positive_number(row.get("priceMax"))
+              low = positive_number(row.get("priceMin"))
+              close = positive_number(row.get("pClosing"))
+              if None in (opened, high, low, close) or high < max(opened, low, close) or low > min(opened, high, close):
+                  invalid_daily += 1
+                  continue
+              valid_daily.append({
+                  "date": raw_date,
+                  "open": opened,
+                  "high": high,
+                  "low": low,
+                  "close": close
+              })
+
+          dates = [item["date"] for item in valid_daily]
+          monotonic = all(left < right for left, right in zip(dates, dates[1:]))
+          daily_ready = daily_status == 200 and len(valid_daily) >= 60 and invalid_daily == 0 and duplicate_dates == 0 and monotonic
+          latest_date = max(dates) if dates else None
+          print("AYAR_DAILY_HISTORY", json.dumps({
+              "http_status": daily_status,
+              "status": "DAILY_HISTORY_READY_FOR_REVIEW" if daily_ready else (
+                  "UNAVAILABLE" if daily_status != 200 else (
+                      "EMPTY" if not daily_rows else "INSUFFICIENT_OR_INVALID"
+                  )
+              ),
+              "raw_rows": len(daily_rows),
+              "valid_ohlc_rows": len(valid_daily),
+              "invalid_rows": invalid_daily,
+              "duplicate_dates": duplicate_dates,
+              "strictly_increasing_dates": monotonic,
+              "first_date": min(dates) if dates else None,
+              "latest_date": latest_date,
+              "price_unit": "RIAL",
+              "source": "TSETMC",
+              "signal_eligible": False,
+              "execution_enabled": False
+          }, ensure_ascii=False))
+
+          intraday_status = None
+          intraday_rows = []
+          if latest_date:
+              intraday_status, intraday_payload = get_json(
+                  "ClosingPrice/GetClosingPriceHistory/" + ins_code + "/" + latest_date,
+                  timeout=25
+              )
+              intraday_rows = (
+                  intraday_payload.get("closingPriceHistory", [])
+                  if isinstance(intraday_payload, dict) else []
+              )
+              if not isinstance(intraday_rows, list):
+                  intraday_rows = []
+
+          valid_intraday = []
+          invalid_intraday = 0
+          duplicate_intraday_times = 0
+          out_of_order_intraday_times = 0
+          seen_intraday_times = set()
+          previous_intraday_time = None
+          for row in intraday_rows:
+              if not isinstance(row, dict):
+                  invalid_intraday += 1
+                  continue
+              clock = str(row.get("hEven") or "").zfill(6)
+              price = positive_number(row.get("pClosing")) or positive_number(row.get("pDrCotVal"))
+              if not re.fullmatch(r"\d{6}", clock) or price is None:
+                  invalid_intraday += 1
+                  continue
+              try:
+                  datetime.strptime(clock, "%H%M%S")
+              except ValueError:
+                  invalid_intraday += 1
+                  continue
+              if clock in seen_intraday_times:
+                  duplicate_intraday_times += 1
+                  continue
+              if previous_intraday_time is not None and clock < previous_intraday_time:
+                  out_of_order_intraday_times += 1
+              seen_intraday_times.add(clock)
+              valid_intraday.append(clock)
+              previous_intraday_time = clock
+
+          intraday_strictly_increasing = out_of_order_intraday_times == 0
+          intraday_ready = (
+              intraday_status == 200
+              and bool(valid_intraday)
+              and invalid_intraday == 0
+              and duplicate_intraday_times == 0
+              and intraday_strictly_increasing
+          )
+          intraday_result_status = (
+              "AVAILABLE_FOR_INTERVAL_RESEARCH" if intraday_ready else (
+                  "UNAVAILABLE" if intraday_status != 200 else (
+                      "EMPTY" if not intraday_rows else "INVALID_DUPLICATE_OR_OUT_OF_ORDER"
+                  )
+              )
+          )
+          print("AYAR_INTRADAY_HISTORY", json.dumps({
+              "http_status": intraday_status,
+              "status": intraday_result_status,
+              "raw_rows": len(intraday_rows),
+              "valid_timestamped_rows": len(valid_intraday),
+              "invalid_rows": invalid_intraday,
+              "duplicate_timestamps": duplicate_intraday_times,
+              "out_of_order_timestamps": out_of_order_intraday_times,
+              "strictly_increasing_times": intraday_strictly_increasing,
+              "first_time": valid_intraday[0] if valid_intraday else None,
+              "last_time": valid_intraday[-1] if valid_intraday else None,
+              "source": "TSETMC",
+              "note": "Intraday records are raw observations, not validated 1m/5m/15m OHLC candles.",
+              "signal_eligible": False,
+              "execution_enabled": False
+          }, ensure_ascii=False))
+
+          print("AYAR_HISTORY_DIAGNOSTIC_COMPLETE", json.dumps({
+              "elapsed_ms": round((time.monotonic() - started) * 1000),
+              "daily_history_ready_for_review": daily_ready,
+              "intraday_interval_candles_validated": False,
+              "no_price_interpolation": True,
+              "signal_eligible": False,
+              "execution_enabled": False
+          }, ensure_ascii=False))
+          PY
