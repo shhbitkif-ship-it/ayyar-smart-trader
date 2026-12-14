@@ -151,10 +151,31 @@ jobs:
                   "close": close
               })
 
+          source_dates = [item["date"] for item in valid_daily]
+          source_ascending = all(left < right for left, right in zip(source_dates, source_dates[1:]))
+          source_descending = all(left > right for left, right in zip(source_dates, source_dates[1:]))
+          if not source_dates:
+              source_ordering = "EMPTY"
+          elif source_ascending:
+              source_ordering = "ASCENDING"
+          elif source_descending:
+              source_ordering = "DESCENDING"
+          else:
+              source_ordering = "MIXED_OR_UNORDERED"
+
+          # TSETMC may return historical rows newest-first. Normalize only the
+          # ordering by the validated trading date; never synthesize missing rows.
+          valid_daily.sort(key=lambda item: item["date"])
           dates = [item["date"] for item in valid_daily]
-          monotonic = all(left < right for left, right in zip(dates, dates[1:]))
-          daily_ready = daily_status == 200 and len(valid_daily) >= 60 and invalid_daily == 0 and duplicate_dates == 0 and monotonic
-          latest_date = max(dates) if dates else None
+          chronological = all(left < right for left, right in zip(dates, dates[1:]))
+          daily_ready = (
+              daily_status == 200
+              and len(valid_daily) >= 60
+              and invalid_daily == 0
+              and duplicate_dates == 0
+              and chronological
+          )
+          latest_date = dates[-1] if dates else None
           print("AYAR_DAILY_HISTORY", json.dumps({
               "http_status": daily_status,
               "status": "DAILY_HISTORY_READY_FOR_REVIEW" if daily_ready else (
@@ -166,7 +187,8 @@ jobs:
               "valid_ohlc_rows": len(valid_daily),
               "invalid_rows": invalid_daily,
               "duplicate_dates": duplicate_dates,
-              "strictly_increasing_dates": monotonic,
+              "source_ordering": source_ordering,
+              "strictly_increasing_dates_after_date_sort": chronological,
               "first_date": min(dates) if dates else None,
               "latest_date": latest_date,
               "price_unit": "RIAL",
