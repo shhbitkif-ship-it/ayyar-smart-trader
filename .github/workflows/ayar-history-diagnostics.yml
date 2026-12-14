@@ -27,7 +27,7 @@ jobs:
           import urllib.error
           import urllib.parse
           import urllib.request
-          from datetime import datetime, timezone
+          from datetime import datetime
 
           BASE = "https://cdn.tsetmc.com/api/"
           HEADERS = {
@@ -157,7 +157,9 @@ jobs:
           print("AYAR_DAILY_HISTORY", json.dumps({
               "http_status": daily_status,
               "status": "DAILY_HISTORY_READY_FOR_REVIEW" if daily_ready else (
-                  "EMPTY" if not daily_rows else "INSUFFICIENT_OR_INVALID"
+                  "UNAVAILABLE" if daily_status != 200 else (
+                      "EMPTY" if not daily_rows else "INSUFFICIENT_OR_INVALID"
+                  )
               ),
               "raw_rows": len(daily_rows),
               "valid_ohlc_rows": len(valid_daily),
@@ -188,6 +190,8 @@ jobs:
 
           valid_intraday = []
           invalid_intraday = 0
+          duplicate_intraday_times = 0
+          seen_intraday_times = set()
           for row in intraday_rows:
               if not isinstance(row, dict):
                   invalid_intraday += 1
@@ -202,15 +206,33 @@ jobs:
               except ValueError:
                   invalid_intraday += 1
                   continue
+              if clock in seen_intraday_times:
+                  duplicate_intraday_times += 1
+                  continue
+              seen_intraday_times.add(clock)
               valid_intraday.append(clock)
 
           valid_intraday.sort()
+          intraday_ready = (
+              intraday_status == 200
+              and bool(valid_intraday)
+              and invalid_intraday == 0
+              and duplicate_intraday_times == 0
+          )
+          intraday_result_status = (
+              "AVAILABLE_FOR_INTERVAL_RESEARCH" if intraday_ready else (
+                  "UNAVAILABLE" if intraday_status != 200 else (
+                      "EMPTY" if not intraday_rows else "INVALID_OR_DUPLICATE"
+                  )
+              )
+          )
           print("AYAR_INTRADAY_HISTORY", json.dumps({
               "http_status": intraday_status,
-              "status": "AVAILABLE_FOR_INTERVAL_RESEARCH" if valid_intraday else "UNAVAILABLE_OR_EMPTY",
+              "status": intraday_result_status,
               "raw_rows": len(intraday_rows),
               "valid_timestamped_rows": len(valid_intraday),
               "invalid_rows": invalid_intraday,
+              "duplicate_timestamps": duplicate_intraday_times,
               "first_time": valid_intraday[0] if valid_intraday else None,
               "last_time": valid_intraday[-1] if valid_intraday else None,
               "source": "TSETMC",
