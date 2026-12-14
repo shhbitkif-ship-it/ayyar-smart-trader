@@ -20,7 +20,7 @@ jobs:
     steps:
       - name: Probe AYAR daily and intraday history (read-only)
         run: |
-          python - <<'PY'
+          python - <<'PY' | tee ayar-history-diagnostics.log
           import json
           import re
           import time
@@ -259,3 +259,52 @@ jobs:
               "execution_enabled": False
           }, ensure_ascii=False))
           PY
+
+      - name: Build structured diagnostic report
+        if: always()
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          source = Path("ayar-history-diagnostics.log")
+          records = {}
+          if source.exists():
+              for line in source.read_text(encoding="utf-8", errors="replace").splitlines():
+                  if not line.startswith("AYAR_") or " " not in line:
+                      continue
+                  key, payload = line.split(" ", 1)
+                  try:
+                      records[key] = json.loads(payload)
+                  except json.JSONDecodeError:
+                      records[key] = {"status": "INVALID_DIAGNOSTIC_OUTPUT"}
+          report = {
+              "report_schema": "ayar-history-diagnostics/v1",
+              "records": records,
+              "complete": "AYAR_HISTORY_DIAGNOSTIC_COMPLETE" in records,
+              "signal_eligible": False,
+              "execution_enabled": False
+          }
+          Path("ayar-history-diagnostics.json").write_text(
+              json.dumps(report, ensure_ascii=False, indent=2) + "\\n",
+              encoding="utf-8"
+          )
+          print(json.dumps({
+              "report_created": True,
+              "record_count": len(records),
+              "complete": report["complete"],
+              "signal_eligible": False,
+              "execution_enabled": False
+          }, ensure_ascii=False))
+          PY
+
+      - name: Upload read-only diagnostic report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ayar-history-diagnostics
+          path: |
+            ayar-history-diagnostics.json
+            ayar-history-diagnostics.log
+          if-no-files-found: warn
+          retention-days: 14
