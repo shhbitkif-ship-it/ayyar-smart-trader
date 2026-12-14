@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   schedule:
     # Tehran market opens at 09:00 IRST; probe daily history at 09:05.
-    - cron: "5 5 * * 0-3,6"
+    - cron: "35 5 * * 0-3,6"
 
 permissions:
   contents: read
