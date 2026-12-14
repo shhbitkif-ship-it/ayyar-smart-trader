@@ -346,3 +346,21 @@ def test_walk_forward_request_validates_minimum_history_and_costs():
             test_size=60,
             fee_bps=float("inf"),
         )
+
+
+def test_walk_forward_rejects_out_of_order_unused_trailing_candles():
+    from app.backtest import run_walk_forward_backtest
+    candles = _walk_forward_candles(310)
+    candles[-1], candles[-2] = candles[-2], candles[-1]
+    with pytest.raises(ValueError, match="strictly increasing"):
+        run_walk_forward_backtest(candles, initial_train_size=120, test_size=60)
+
+
+def test_walk_forward_rejects_timezone_naive_unused_trailing_candles():
+    from app.backtest import run_walk_forward_backtest
+    candles = _walk_forward_candles(310)
+    candles[-1] = candles[-1].model_copy(update={
+        "timestamp": candles[-1].timestamp.replace(tzinfo=None)
+    })
+    with pytest.raises(ValueError, match="timezone-aware"):
+        run_walk_forward_backtest(candles, initial_train_size=120, test_size=60)
