@@ -77,7 +77,7 @@ def _summarize_trade_schema(rows):
     """Report only field names, JSON types, and cancellation-value categories."""
     from collections import Counter
 
-    fields = ("hEven", "pTran", "qTitTran", "canceled")
+    fields = ("hEven", "pTran", "qTitTran", "qTitNgJ", "canceled")
     key_presence = Counter()
     field_types = {field: Counter() for field in fields}
     canceled_values = Counter()
