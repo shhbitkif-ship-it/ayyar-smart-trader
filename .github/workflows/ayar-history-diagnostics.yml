@@ -123,19 +123,29 @@ jobs:
           valid_daily = []
           invalid_daily = 0
           duplicate_dates = 0
+          daily_invalid_reasons = {
+              "NON_OBJECT_ROW": 0,
+              "INVALID_DATE_FORMAT": 0,
+              "INVALID_DATE_VALUE": 0,
+              "MISSING_OR_NONPOSITIVE_OHLC": 0,
+              "INCONSISTENT_OHLC": 0
+          }
           seen_dates = set()
           for row in daily_rows:
               if not isinstance(row, dict):
                   invalid_daily += 1
+                  daily_invalid_reasons["NON_OBJECT_ROW"] += 1
                   continue
               raw_date = str(row.get("dEven") or "")
               if not re.fullmatch(r"\d{8}", raw_date):
                   invalid_daily += 1
+                  daily_invalid_reasons["INVALID_DATE_FORMAT"] += 1
                   continue
               try:
                   datetime.strptime(raw_date, "%Y%m%d")
               except ValueError:
                   invalid_daily += 1
+                  daily_invalid_reasons["INVALID_DATE_VALUE"] += 1
                   continue
               if raw_date in seen_dates:
                   duplicate_dates += 1
@@ -145,8 +155,13 @@ jobs:
               high = positive_number(row.get("priceMax"))
               low = positive_number(row.get("priceMin"))
               close = positive_number(row.get("pClosing"))
-              if None in (opened, high, low, close) or high < max(opened, low, close) or low > min(opened, high, close):
+              if None in (opened, high, low, close):
                   invalid_daily += 1
+                  daily_invalid_reasons["MISSING_OR_NONPOSITIVE_OHLC"] += 1
+                  continue
+              if high < max(opened, low, close) or low > min(opened, high, close):
+                  invalid_daily += 1
+                  daily_invalid_reasons["INCONSISTENT_OHLC"] += 1
                   continue
               valid_daily.append({
                   "date": raw_date,
@@ -192,6 +207,7 @@ jobs:
               "raw_rows": len(daily_rows),
               "valid_ohlc_rows": len(valid_daily),
               "invalid_rows": invalid_daily,
+              "invalid_row_reasons": daily_invalid_reasons,
               "duplicate_dates": duplicate_dates,
               "source_ordering": source_ordering,
               "strictly_increasing_dates_after_date_sort": chronological,
