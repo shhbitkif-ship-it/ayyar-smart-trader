@@ -81,6 +81,43 @@ def test_cancelled_trades_are_excluded_and_unknown_cancellation_is_rejected():
     }
 
 
+def test_daily_volume_reconciliation_matches_executed_trade_quantity_sum():
+    from app.tsetmc_trade_candles import _reconcile_daily_volume
+
+    trades = [
+        {"qTitTran": 120, "canceled": 0},
+        {"qTitTran": 80, "canceled": 0},
+        {"qTitTran": 500, "canceled": 1},
+    ]
+    result = _reconcile_daily_volume(
+        {"qTotTran5J": 200, "zTotTran": 2},
+        trades,
+    )
+    assert result["status"] == "MATCH"
+    assert result["executed_trade_quantity_sum"] == 200
+    assert result["volume_match"] is True
+    assert result["trade_count_match"] is True
+
+
+def test_daily_volume_reconciliation_reports_mismatch_and_fails_closed_on_unknown_rows():
+    from app.tsetmc_trade_candles import _reconcile_daily_volume
+
+    mismatch = _reconcile_daily_volume(
+        {"qTotTran5J": 201, "zTotTran": 1},
+        [{"qTitTran": 200, "canceled": 0}],
+    )
+    assert mismatch["status"] == "MISMATCH"
+    assert mismatch["volume_match"] is False
+
+    unknown = _reconcile_daily_volume(
+        {"qTotTran5J": 200, "zTotTran": 1},
+        [{"qTitTran": 200, "canceled": "0"}],
+    )
+    assert unknown["status"] == "UNAVAILABLE"
+    assert unknown["executed_trade_quantity_sum"] is None
+    assert unknown["unknown_cancellation_rows"] == 1
+
+
 def test_clock_rejects_float_and_bool_but_accepts_integer_and_digit_string():
     from app.tsetmc_trade_candles import _clock
 
