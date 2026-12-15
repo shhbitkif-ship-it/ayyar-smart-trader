@@ -214,16 +214,14 @@ jobs:
           valid_intraday = []
           invalid_intraday = 0
           duplicate_intraday_times = 0
-          out_of_order_intraday_times = 0
           seen_intraday_times = set()
-          previous_intraday_time = None
           for row in intraday_rows:
               if not isinstance(row, dict):
                   invalid_intraday += 1
                   continue
               clock = str(row.get("hEven") or "").zfill(6)
               price = positive_number(row.get("pClosing")) or positive_number(row.get("pDrCotVal"))
-              if not re.fullmatch(r"\d{6}", clock) or price is None:
+              if not re.fullmatch(r"\\d{6}", clock) or price is None:
                   invalid_intraday += 1
                   continue
               try:
@@ -234,18 +232,38 @@ jobs:
               if clock in seen_intraday_times:
                   duplicate_intraday_times += 1
                   continue
-              if previous_intraday_time is not None and clock < previous_intraday_time:
-                  out_of_order_intraday_times += 1
               seen_intraday_times.add(clock)
-              valid_intraday.append(clock)
-              previous_intraday_time = clock
+              valid_intraday.append({"time": clock, "price": price})
 
-          intraday_strictly_increasing = out_of_order_intraday_times == 0
+          source_times = [item["time"] for item in valid_intraday]
+          source_ascending = all(left < right for left, right in zip(source_times, source_times[1:]))
+          source_descending = all(left > right for left, right in zip(source_times, source_times[1:]))
+          if not source_times:
+              intraday_source_ordering = "EMPTY"
+          elif source_ascending:
+              intraday_source_ordering = "ASCENDING"
+          elif source_descending:
+              intraday_source_ordering = "DESCENDING"
+          else:
+              intraday_source_ordering = "MIXED_OR_UNORDERED"
+
+          # Normalize only a fully monotonic source sequence. Mixed ordering is
+          # rejected; prices remain attached to their original timestamps.
+          if intraday_source_ordering in ("ASCENDING", "DESCENDING"):
+              valid_intraday.sort(key=lambda item: item["time"])
+          normalized_times = [item["time"] for item in valid_intraday]
+          intraday_strictly_increasing = all(
+              left < right for left, right in zip(normalized_times, normalized_times[1:])
+          )
+          out_of_order_intraday_times = sum(
+              1 for left, right in zip(source_times, source_times[1:]) if right < left
+          )
           intraday_ready = (
               intraday_status == 200
               and bool(valid_intraday)
               and invalid_intraday == 0
               and duplicate_intraday_times == 0
+              and intraday_source_ordering in ("ASCENDING", "DESCENDING")
               and intraday_strictly_increasing
           )
           intraday_result_status = (
@@ -262,10 +280,11 @@ jobs:
               "valid_timestamped_rows": len(valid_intraday),
               "invalid_rows": invalid_intraday,
               "duplicate_timestamps": duplicate_intraday_times,
-              "out_of_order_timestamps": out_of_order_intraday_times,
-              "strictly_increasing_times": intraday_strictly_increasing,
-              "first_time": valid_intraday[0] if valid_intraday else None,
-              "last_time": valid_intraday[-1] if valid_intraday else None,
+              "source_ordering": intraday_source_ordering,
+              "out_of_order_timestamps_in_source": out_of_order_intraday_times,
+              "strictly_increasing_times_after_sort": intraday_strictly_increasing,
+              "first_time_after_sort": normalized_times[0] if normalized_times else None,
+              "last_time_after_sort": normalized_times[-1] if normalized_times else None,
               "source": "TSETMC",
               "note": "Intraday records are raw observations, not validated 1m/5m/15m OHLC candles.",
               "signal_eligible": False,
