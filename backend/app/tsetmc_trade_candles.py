@@ -115,7 +115,7 @@ def aggregate_trade_candles(rows, date_yyyymmdd, interval_minutes):
     }
 
 
-def _get_json(path, timeout=20):
+def _get_json(path, timeout=8):
     request = urllib.request.Request(BASE + path, headers=HEADERS)
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return json.loads(response.read(12_000_000).decode("utf-8"))
@@ -161,7 +161,7 @@ def run_probe():
     results = []
     for date in dates:
         try:
-            payload = _get_json(f"Trade/GetTradeHistory/{ins_code}/{date}/false", timeout=25)
+            payload = _get_json(f"Trade/GetTradeHistory/{ins_code}/{date}/false", timeout=8)
             trades = payload.get("tradeHistory", []) if isinstance(payload, dict) else []
             date_result = {"date": date, "source": "TSETMC_TRADE_HISTORY"}
             for interval in (1, 5, 15):
