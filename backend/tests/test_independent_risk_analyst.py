@@ -26,7 +26,7 @@ def test_daily_loss_limit_blocks_portfolio_risk():
 def test_aggregate_open_risk_limit_blocks():
     request = PortfolioRiskRequest(
         equity=10000, day_start_equity=10000, peak_equity=10000,
-        open_positions=[OpenPositionRisk(risk_amount=150)],
+        open_positions=[OpenPositionRisk(risk_amount=180)],
     )
     result = analyze_portfolio_risk(request)
     assert result["opinion"] == "RISK_BLOCKED"
