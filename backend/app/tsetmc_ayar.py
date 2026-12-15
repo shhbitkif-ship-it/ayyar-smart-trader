@@ -58,16 +58,17 @@ def _find_ayar_instrument(search_payload: dict) -> dict | None:
         ticker = row.get("lVal18AFC")
         name = row.get("lVal30")
         ins_code = row.get("insCode")
+        code = str(ins_code) if isinstance(ins_code, (str, int)) and not isinstance(ins_code, bool) else ""
         if (
             ticker == SYMBOL
             and isinstance(name, str)
             and EXPECTED_NAME_PART in name
             and "صندوق" in name
-            and isinstance(ins_code, (str, int))
-            and str(ins_code).isdigit()
+            and code.isdigit()
+            and 8 <= len(code) <= 20
         ):
             matches.append(row)
-    # Ambiguous symbol resolution is a hard failure; never guess among matches.
+    # Ambiguous or malformed symbol resolution is a hard failure; never guess.
     return matches[0] if len(matches) == 1 else None
 
 
