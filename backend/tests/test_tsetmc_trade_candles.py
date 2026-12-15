@@ -3,10 +3,10 @@ from app.tsetmc_trade_candles import aggregate_trade_candles
 
 def test_builds_ohlc_from_actual_trades_only():
     rows = [
-        {"hEven": 930010, "pTran": 100, "qTitTran": 2},
-        {"hEven": 930020, "pTran": 105, "qTitTran": 3},
-        {"hEven": 930059, "pTran": 98, "qTitTran": 4},
-        {"hEven": 930101, "pTran": 103, "qTitTran": 1},
+        {"hEven": 93010, "pTran": 100, "qTitTran": 2},
+        {"hEven": 93020, "pTran": 105, "qTitTran": 3},
+        {"hEven": 93059, "pTran": 98, "qTitTran": 4},
+        {"hEven": 93101, "pTran": 103, "qTitTran": 1},
     ]
     candles, quality = aggregate_trade_candles(rows, "20261215", 1)
     assert len(candles) == 2
@@ -21,9 +21,9 @@ def test_builds_ohlc_from_actual_trades_only():
 
 def test_five_and_fifteen_minute_bars_are_aggregated_from_trades():
     rows = [
-        {"hEven": 930010, "pTran": 100, "qTitTran": 2},
-        {"hEven": 934590, "pTran": 110, "qTitTran": 3},
-        {"hEven": 935010, "pTran": 90, "qTitTran": 4},
+        {"hEven": 93010, "pTran": 100, "qTitTran": 2},
+        {"hEven": 93459, "pTran": 110, "qTitTran": 3},
+        {"hEven": 93510, "pTran": 90, "qTitTran": 4},
     ]
     five, _ = aggregate_trade_candles(rows, "20261215", 5)
     fifteen, _ = aggregate_trade_candles(rows, "20261215", 15)
@@ -36,9 +36,9 @@ def test_five_and_fifteen_minute_bars_are_aggregated_from_trades():
 
 def test_invalid_trade_rows_are_rejected_and_no_empty_bars_are_fabricated():
     rows = [
-        {"hEven": 930010, "pTran": 100, "qTitTran": 2},
-        {"hEven": 930020, "pTran": float("nan"), "qTitTran": 3},
-        {"hEven": 930030, "pTran": 102, "qTitTran": 0},
+        {"hEven": 93010, "pTran": 100, "qTitTran": 2},
+        {"hEven": 93020, "pTran": float("nan"), "qTitTran": 3},
+        {"hEven": 93030, "pTran": 102, "qTitTran": 0},
         {"hEven": "bad", "pTran": 103, "qTitTran": 1},
     ]
     candles, quality = aggregate_trade_candles(rows, "20261215", 5)
