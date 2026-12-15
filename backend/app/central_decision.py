@@ -74,8 +74,12 @@ def evaluate_research_decision(
     if by_name["volume"].get("opinion") not in {"NORMAL", "ABOVE_AVERAGE", "BELOW_AVERAGE"}:
         return _wait("Volume confirmation is unavailable.", list(analysts))
 
-    if risk_report.get("status") != "READY" or risk_report.get("allowed_by_limits") is not True:
-        return _wait("Portfolio risk is unavailable or a portfolio limit is breached.", list(analysts))
+    if (
+        risk_report.get("status") != "READY"
+        or risk_report.get("allowed_by_limits") is not True
+        or risk_report.get("portfolio_inputs_verified") is not True
+    ):
+        return _wait("Portfolio risk is unavailable, unverified or a portfolio limit is breached.", list(analysts))
 
     classification = "WATCH_LONG" if trend == "BULLISH" else "WATCH_SHORT"
     return {
@@ -86,7 +90,7 @@ def evaluate_research_decision(
         "portfolio_risk": {
             "status": risk_report.get("status"),
             "opinion": risk_report.get("opinion"),
-            "portfolio_inputs_verified": risk_report.get("portfolio_inputs_verified") is True,
+            "portfolio_inputs_verified": True,
         },
         "data_validation": {
             "symbol": "AYAR",
