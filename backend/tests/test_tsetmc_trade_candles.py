@@ -95,3 +95,17 @@ def test_unknown_cancellation_status_is_rejected():
     assert candles == []
     assert quality["unknown_cancellation_rows"] == 1
     assert quality["accepted_trades"] == 0
+
+
+def test_nullable_or_non_boolean_cancellation_status_is_rejected():
+    rows = [
+        {"hEven": 93010, "pTran": 100, "qTitTran": 2, "canceled": None},
+        {"hEven": 93020, "pTran": 101, "qTitTran": 2, "canceled": 0},
+        {"hEven": 93030, "pTran": 102, "qTitTran": 2, "canceled": "false"},
+        {"hEven": 93040, "pTran": 103, "qTitTran": 2, "canceled": "true"},
+    ]
+    candles, quality = aggregate_trade_candles(rows, "20261215", 1)
+    assert candles == []
+    assert quality["unknown_cancellation_rows"] == 4
+    assert quality["invalid_rows"] == 4
+    assert quality["accepted_trades"] == 0
