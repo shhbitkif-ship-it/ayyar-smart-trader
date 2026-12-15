@@ -30,6 +30,14 @@ def test_ayar_quote_requires_exact_unique_instrument_identity():
     }]}) is None
 
 
+def test_ayar_instrument_code_must_be_8_to_20_digits():
+    for bad_code in ("123", "1234567", "123456789012345678901", "12A456789", True):
+        payload = {"instrumentSearch": [{
+            **SEARCH["instrumentSearch"][0], "insCode": bad_code
+        }]}
+        assert _find_ayar_instrument(payload) is None
+
+
 def test_tsetmc_exchange_timestamp_is_parsed_as_tehran_time():
     stamp = _date_time_stamp(20261202, 113000)
     assert stamp is not None
