@@ -57,13 +57,25 @@ def aggregate_trade_candles(rows, date_yyyymmdd, interval_minutes):
         raise ValueError("date must be YYYYMMDD")
     datetime.strptime(date_yyyymmdd, "%Y%m%d")
     if not isinstance(rows, list):
-        return [], {"raw_rows": 0, "invalid_rows": 0, "accepted_trades": 0}
+        return [], {"raw_rows": 0, "invalid_rows": 0, "cancelled_rows": 0, "unknown_cancellation_rows": 0, "accepted_trades": 0}
 
     accepted = []
     invalid = 0
+    cancelled_rows = 0
+    unknown_cancellation_rows = 0
     for index, row in enumerate(rows):
         if not isinstance(row, dict):
             invalid += 1
+            continue
+        cancelled = row.get("canceled")
+        # TSETMC JSON examples encode this flag as integer 0/1. Accept only
+        # exact integers; bool is a Python int subclass and must be rejected.
+        if type(cancelled) is int and cancelled == 1:
+            cancelled_rows += 1
+            continue
+        if type(cancelled) is not int or cancelled != 0:
+            invalid += 1
+            unknown_cancellation_rows += 1
             continue
         clock = _clock(row.get("hEven"))
         price = _number(row.get("pTran"))
@@ -109,6 +121,8 @@ def aggregate_trade_candles(rows, date_yyyymmdd, interval_minutes):
     return candles, {
         "raw_rows": len(rows),
         "invalid_rows": invalid,
+        "cancelled_rows": cancelled_rows,
+        "unknown_cancellation_rows": unknown_cancellation_rows,
         "accepted_trades": len(accepted),
     }
 
