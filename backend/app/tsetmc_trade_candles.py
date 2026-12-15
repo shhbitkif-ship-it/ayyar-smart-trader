@@ -57,13 +57,23 @@ def aggregate_trade_candles(rows, date_yyyymmdd, interval_minutes):
         raise ValueError("date must be YYYYMMDD")
     datetime.strptime(date_yyyymmdd, "%Y%m%d")
     if not isinstance(rows, list):
-        return [], {"raw_rows": 0, "invalid_rows": 0, "accepted_trades": 0}
+        return [], {"raw_rows": 0, "invalid_rows": 0, "cancelled_rows": 0, "unknown_cancellation_rows": 0, "accepted_trades": 0}
 
     accepted = []
     invalid = 0
+    cancelled_rows = 0
+    unknown_cancellation_rows = 0
     for index, row in enumerate(rows):
         if not isinstance(row, dict):
             invalid += 1
+            continue
+        cancelled = row.get("canceled")
+        if cancelled is True:
+            cancelled_rows += 1
+            continue
+        if cancelled is not False:
+            invalid += 1
+            unknown_cancellation_rows += 1
             continue
         clock = _clock(row.get("hEven"))
         price = _number(row.get("pTran"))
@@ -109,6 +119,8 @@ def aggregate_trade_candles(rows, date_yyyymmdd, interval_minutes):
     return candles, {
         "raw_rows": len(rows),
         "invalid_rows": invalid,
+        "cancelled_rows": cancelled_rows,
+        "unknown_cancellation_rows": unknown_cancellation_rows,
         "accepted_trades": len(accepted),
     }
 
