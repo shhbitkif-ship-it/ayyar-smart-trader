@@ -2,6 +2,11 @@ name: AYAR historical data diagnostics
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - chore/ayar-diagnostic-artifact
+    paths:
+      - .github/workflows/ayar-history-diagnostics.yml
   schedule:
     # Tehran market opens at 09:00 IRST; probe daily history at 09:05.
     - cron: "35 5 * * 0-3,6"
