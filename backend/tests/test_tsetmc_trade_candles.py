@@ -70,6 +70,7 @@ def test_non_json_response_has_sanitized_diagnostics():
         assert error.diagnostic["kind"] == "INVALID_JSON"
         assert error.diagnostic["looks_like_html"] is True
         assert error.diagnostic["content_type"] == "text/html"
-        assert "Access denied" in error.diagnostic["body_prefix"]
+        assert "body_prefix" not in error.diagnostic
+        assert "Access denied" not in str(error.diagnostic)
         return
     raise AssertionError("non-JSON response must be classified")
