@@ -3,6 +3,7 @@ from app.central_decision import evaluate_research_decision
 
 def market_report(trend="BULLISH", momentum="BULLISH", volatility="RISK_NORMAL"):
     return {
+        "status": "RESEARCH_ONLY",
         "analysts": [
             {"analyst": "trend", "status": "READY", "opinion": trend},
             {"analyst": "momentum", "status": "READY", "opinion": momentum},
@@ -69,6 +70,20 @@ def test_high_volatility_blocks_watch():
 def test_missing_analyst_blocks_watch():
     report = market_report()
     report["analysts"].pop()
+    result = evaluate_research_decision(report, risk_report(), verified_data())
+    assert result["classification"] == "WAIT"
+
+
+def test_duplicate_analyst_blocks_watch():
+    report = market_report()
+    report["analysts"].append(dict(report["analysts"][0]))
+    result = evaluate_research_decision(report, risk_report(), verified_data())
+    assert result["classification"] == "WAIT"
+
+
+def test_non_research_ready_market_report_blocks_watch():
+    report = market_report()
+    report["status"] = "INSUFFICIENT_OR_UNAVAILABLE"
     result = evaluate_research_decision(report, risk_report(), verified_data())
     assert result["classification"] == "WAIT"
 
