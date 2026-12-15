@@ -77,10 +77,13 @@ def _summarize_trade_schema(rows):
     """Report only field names, JSON types, and cancellation-value categories."""
     from collections import Counter
 
-    fields = ("hEven", "pTran", "qTitTran", "qTitNgJ", "canceled")
+    fields = ("hEven", "pTran", "qTitTran", "qTitNgJ", "nTran", "canceled")
     key_presence = Counter()
     field_types = {field: Counter() for field in fields}
     canceled_values = Counter()
+    q_tit_ngj_categories = Counter()
+    transaction_numbers = []
+    invalid_transaction_numbers = 0
 
     def type_label(value):
         if value is None:
@@ -119,6 +122,18 @@ def _summarize_trade_schema(rows):
             if field in row:
                 field_types[field][type_label(row[field])] += 1
         canceled_values[canceled_label(row)] += 1
+        alternate = row.get("qTitNgJ")
+        if type(alternate) is int:
+            q_tit_ngj_categories["int:zero" if alternate == 0 else "int:positive" if alternate > 0 else "int:negative"] += 1
+        else:
+            q_tit_ngj_categories[type_label(alternate)] += 1
+        transaction_number = row.get("nTran")
+        if type(transaction_number) is int:
+            transaction_numbers.append(("int", transaction_number))
+        elif isinstance(transaction_number, str) and transaction_number.isdigit():
+            transaction_numbers.append(("string", transaction_number))
+        else:
+            invalid_transaction_numbers += 1
 
     return {
         "keys": sorted(key_presence),
@@ -128,6 +143,10 @@ def _summarize_trade_schema(rows):
             for field, counts in field_types.items()
         },
         "canceled_value_categories": dict(sorted(canceled_values.items())),
+        "qTitNgJ_value_categories": dict(sorted(q_tit_ngj_categories.items())),
+        "nTran_distinct_count": len(set(transaction_numbers)),
+        "nTran_duplicate_rows": len(transaction_numbers) - len(set(transaction_numbers)),
+        "nTran_invalid_rows": invalid_transaction_numbers,
     }
 
 
