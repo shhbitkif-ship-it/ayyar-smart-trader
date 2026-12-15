@@ -1,0 +1,195 @@
+"""Read-only diagnostics for building AYAR interval candles from executed trades.
+
+Only actual TSETMC trade prints are aggregated. No interpolation or synthetic
+OHLC values are created. Output is research/diagnostic data only.
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+import json
+import math
+import urllib.error
+import urllib.parse
+import urllib.request
+
+BASE = "https://cdn.tsetmc.com/api/"
+TEHRAN = ZoneInfo("Asia/Tehran")
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36",
+    "Accept": "application/json,text/plain,*/*",
+    "Referer": "https://www.tsetmc.com/",
+    "Origin": "https://www.tsetmc.com",
+}
+
+
+def _number(value):
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) and number > 0 and number < 1e18 else None
+
+
+def _clock(value):
+    if isinstance(value, bool):
+        return None
+    try:
+        number = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    text = str(number).zfill(6)
+    if len(text) != 6 or not text.isdigit():
+        return None
+    try:
+        datetime.strptime(text, "%H%M%S")
+    except ValueError:
+        return None
+    return text
+
+
+def aggregate_trade_candles(rows, date_yyyymmdd, interval_minutes):
+    """Build OHLCV only from actual executions; return candles and rejection counts."""
+    if interval_minutes not in (1, 5, 15):
+        raise ValueError("interval_minutes must be 1, 5, or 15")
+    if not isinstance(date_yyyymmdd, str) or len(date_yyyymmdd) != 8 or not date_yyyymmdd.isdigit():
+        raise ValueError("date must be YYYYMMDD")
+    datetime.strptime(date_yyyymmdd, "%Y%m%d")
+    if not isinstance(rows, list):
+        return [], {"raw_rows": 0, "invalid_rows": 0, "accepted_trades": 0}
+
+    accepted = []
+    invalid = 0
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            invalid += 1
+            continue
+        clock = _clock(row.get("hEven"))
+        price = _number(row.get("pTran"))
+        volume = _number(row.get("qTitTran"))
+        if clock is None or price is None or volume is None:
+            invalid += 1
+            continue
+        accepted.append((clock, index, price, volume))
+
+    # Preserve exchange order for executions sharing the same second.
+    accepted.sort(key=lambda item: (item[0], item[1]))
+    buckets = defaultdict(list)
+    for clock, index, price, volume in accepted:
+        minute_of_day = int(clock[:2]) * 60 + int(clock[2:4])
+        bucket_start = (minute_of_day // interval_minutes) * interval_minutes
+        hour, minute = divmod(bucket_start, 60)
+        bucket_clock = f"{hour:02d}{minute:02d}"
+        buckets[bucket_clock].append((clock, index, price, volume))
+
+    candles = []
+    for bucket_clock in sorted(buckets):
+        trades = buckets[bucket_clock]
+        prices = [trade[2] for trade in trades]
+        total_volume = sum(trade[3] for trade in trades)
+        hour, minute = int(bucket_clock[:2]), int(bucket_clock[2:])
+        local_stamp = datetime.strptime(
+            f"{date_yyyymmdd}{hour:02d}{minute:02d}00", "%Y%m%d%H%M%S"
+        ).replace(tzinfo=TEHRAN)
+        candles.append({
+            "timestamp": local_stamp.astimezone(timezone.utc).isoformat(),
+            "open": prices[0],
+            "high": max(prices),
+            "low": min(prices),
+            "close": prices[-1],
+            "volume": total_volume,
+            "trade_count": len(trades),
+            "first_trade_time": trades[0][0],
+            "last_trade_time": trades[-1][0],
+            "interval_minutes": interval_minutes,
+            "price_unit": "RIAL_PER_UNIT",
+            "volume_unit": "TSETMC_QTITTRAN",
+        })
+    return candles, {
+        "raw_rows": len(rows),
+        "invalid_rows": invalid,
+        "accepted_trades": len(accepted),
+    }
+
+
+def _get_json(path, timeout=20):
+    request = urllib.request.Request(BASE + path, headers=HEADERS)
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return json.loads(response.read(12_000_000).decode("utf-8"))
+
+
+def _normalize(value):
+    return "".join(str(value or "").replace("ي", "ی").replace("ى", "ی").replace("ك", "ک").split())
+
+
+def run_probe():
+    search = _get_json("Instrument/GetInstrumentSearch/" + urllib.parse.quote("عیار"))
+    rows = search if isinstance(search, list) else (
+        search.get("instrumentSearch") or search.get("instrumentsearch") or []
+    ) if isinstance(search, dict) else []
+    matches = [
+        row for row in rows
+        if isinstance(row, dict)
+        and _normalize(row.get("lVal18AFC")) == "عیار"
+        and "صندوق" in str(row.get("lVal30") or "")
+        and str(row.get("insCode") or "").isdigit()
+        and 8 <= len(str(row.get("insCode") or "")) <= 20
+    ]
+    if len(matches) != 1:
+        print(json.dumps({
+            "status": "IDENTITY_UNAVAILABLE_OR_AMBIGUOUS",
+            "match_count": len(matches),
+            "signal_eligible": False,
+            "execution_enabled": False,
+        }, ensure_ascii=False))
+        return
+
+    instrument = matches[0]
+    ins_code = str(instrument["insCode"])
+    daily = _get_json(f"ClosingPrice/GetClosingPriceDailyList/{ins_code}/0")
+    daily_rows = daily.get("closingPriceDaily", []) if isinstance(daily, dict) else []
+    dates = sorted({
+        str(row.get("dEven")) for row in daily_rows
+        if isinstance(row, dict)
+        and str(row.get("dEven") or "").isdigit()
+        and len(str(row.get("dEven"))) == 8
+    })[-5:]
+
+    results = []
+    for date in dates:
+        try:
+            payload = _get_json(f"Trade/GetTradeHistory/{ins_code}/{date}/false", timeout=25)
+            trades = payload.get("tradeHistory", []) if isinstance(payload, dict) else []
+            date_result = {"date": date, "source": "TSETMC_TRADE_HISTORY"}
+            for interval in (1, 5, 15):
+                candles, quality = aggregate_trade_candles(trades, date, interval)
+                date_result[f"{interval}m"] = {
+                    "candle_count": len(candles),
+                    "quality": quality,
+                    "latest_candles": candles[-3:],
+                    "gaps_not_filled": True,
+                    "ohlc_from_executed_trades_only": True,
+                }
+            results.append(date_result)
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError, json.JSONDecodeError) as error:
+            results.append({"date": date, "status": "UNAVAILABLE", "error_type": type(error).__name__})
+
+    print(json.dumps({
+        "status": "PROBE_COMPLETE",
+        "symbol": "AYAR",
+        "instrument_name": instrument.get("lVal30"),
+        "source": "TSETMC",
+        "dates_probed": len(dates),
+        "results": results,
+        "price_unit": "RIAL_PER_UNIT",
+        "signal_eligible": False,
+        "execution_enabled": False,
+        "notice": "Diagnostic only. Candle availability and data quality must be reviewed before any strategy use.",
+    }, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    run_probe()
