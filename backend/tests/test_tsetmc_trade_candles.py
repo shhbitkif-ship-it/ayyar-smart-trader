@@ -1,6 +1,11 @@
+from io import BytesIO
+from unittest.mock import patch
+import urllib.error
+
 from app.tsetmc_trade_candles import (
     TsetmcResponseError,
     _decode_json_response,
+    _get_json,
     aggregate_trade_candles,
 )
 
@@ -74,3 +79,26 @@ def test_non_json_response_has_sanitized_diagnostics():
         assert "Access denied" not in str(error.diagnostic)
         return
     raise AssertionError("non-JSON response must be classified")
+
+
+
+def test_http_error_diagnostics_never_include_response_body():
+    secret_body = b"<html><body>private upstream response</body></html>"
+    error = urllib.error.HTTPError(
+        "https://cdn.tsetmc.com/api/test",
+        403,
+        "Forbidden",
+        {"Content-Type": "text/html"},
+        BytesIO(secret_body),
+    )
+    with patch("app.tsetmc_trade_candles.urllib.request.urlopen", side_effect=error):
+        try:
+            _get_json("test")
+        except TsetmcResponseError as caught:
+            assert caught.diagnostic["kind"] == "HTTP_ERROR"
+            assert caught.diagnostic["http_status"] == 403
+            assert caught.diagnostic["looks_like_html"] is True
+            assert "body_prefix" not in caught.diagnostic
+            assert "private upstream response" not in str(caught.diagnostic)
+        else:
+            raise AssertionError("HTTP errors must be classified")
