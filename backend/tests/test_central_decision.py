@@ -12,11 +12,11 @@ def market_report(trend="BULLISH", momentum="BULLISH", volatility="RISK_NORMAL")
     }
 
 
-def risk_report(allowed=True):
+def risk_report(allowed=True, verified=True):
     return {
         "status": "READY",
         "allowed_by_limits": allowed,
-        "portfolio_inputs_verified": False,
+        "portfolio_inputs_verified": verified,
         "execution_enabled": False,
     }
 
@@ -76,6 +76,13 @@ def test_missing_analyst_blocks_watch():
 def test_portfolio_risk_block_blocks_watch():
     result = evaluate_research_decision(
         market_report(), risk_report(allowed=False), verified_data()
+    )
+    assert result["classification"] == "WAIT"
+
+
+def test_unverified_portfolio_inputs_block_watch():
+    result = evaluate_research_decision(
+        market_report(), risk_report(verified=False), verified_data()
     )
     assert result["classification"] == "WAIT"
 
