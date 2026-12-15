@@ -53,3 +53,24 @@ def test_invalid_interval_is_rejected():
     except ValueError:
         return
     raise AssertionError("unsupported interval must be rejected")
+
+
+def test_trade_clock_rejects_float_boolean_and_malformed_values():
+    rows = [
+        {"hEven": 93010.9, "pTran": 100, "qTitTran": 1},
+        {"hEven": True, "pTran": 101, "qTitTran": 1},
+        {"hEven": "93010.9", "pTran": 102, "qTitTran": 1},
+        {"hEven": "1234567", "pTran": 103, "qTitTran": 1},
+        {"hEven": "93011", "pTran": 104, "qTitTran": 1},
+    ]
+    candles, quality = aggregate_trade_candles(rows, "20261215", 1)
+    assert quality == {"raw_rows": 5, "invalid_rows": 4, "accepted_trades": 1}
+    assert len(candles) == 1
+    assert candles[0]["open"] == candles[0]["close"] == 104
+
+
+def test_trade_clock_accepts_zero_padded_exchange_time_string():
+    rows = [{"hEven": "093012", "pTran": 100, "qTitTran": 1}]
+    candles, quality = aggregate_trade_candles(rows, "20261215", 1)
+    assert quality["accepted_trades"] == 1
+    assert candles[0]["first_trade_time"] == "093012"
