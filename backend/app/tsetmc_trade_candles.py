@@ -273,12 +273,21 @@ def _reconcile_daily_volume(daily_row, trades):
     daily_trade_count = daily_row.get("zTotTran")
     if type(daily_volume) not in (int, float) or not math.isfinite(daily_volume) or daily_volume < 0:
         daily_volume = None
-    if type(daily_trade_count) is not int or daily_trade_count < 0:
+    if (
+        type(daily_trade_count) not in (int, float)
+        or not math.isfinite(daily_trade_count)
+        or daily_trade_count < 0
+        or not float(daily_trade_count).is_integer()
+    ):
         daily_trade_count = None
+    elif type(daily_trade_count) is float:
+        daily_trade_count = int(daily_trade_count)
 
     executed_quantities = []
+    alternate_quantities = []
     accepted_trade_count = 0
     invalid_quantity_count = 0
+    invalid_alternate_quantity_count = 0
     unknown_cancellation_count = 0
     for row in trades:
         if not isinstance(row, dict):
@@ -293,11 +302,21 @@ def _reconcile_daily_volume(daily_row, trades):
         quantity = row.get("qTitTran")
         if type(quantity) is not int or quantity <= 0:
             invalid_quantity_count += 1
-            continue
-        executed_quantities.append(quantity)
+        else:
+            executed_quantities.append(quantity)
+        alternate_quantity = row.get("qTitNgJ")
+        if type(alternate_quantity) is int and alternate_quantity > 0:
+            alternate_quantities.append(alternate_quantity)
+        else:
+            invalid_alternate_quantity_count += 1
         accepted_trade_count += 1
 
     trade_volume_sum = sum(executed_quantities) if not invalid_quantity_count and not unknown_cancellation_count else None
+    alternate_volume_sum = (
+        sum(alternate_quantities)
+        if not invalid_alternate_quantity_count and not unknown_cancellation_count
+        else None
+    )
     volume_match = (
         trade_volume_sum == daily_volume
         if trade_volume_sum is not None and daily_volume is not None
@@ -313,6 +332,13 @@ def _reconcile_daily_volume(daily_row, trades):
         "daily_volume_field": "qTotTran5J",
         "daily_volume": daily_volume,
         "executed_trade_quantity_sum": trade_volume_sum,
+        "alternate_qTitNgJ_quantity_sum": alternate_volume_sum,
+        "alternate_qTitNgJ_matches_daily": (
+            alternate_volume_sum == daily_volume
+            if alternate_volume_sum is not None and daily_volume is not None
+            else None
+        ),
+        "invalid_alternate_quantity_rows": invalid_alternate_quantity_count,
         "volume_match": volume_match,
         "daily_trade_count_field": "zTotTran",
         "daily_trade_count": daily_trade_count,
