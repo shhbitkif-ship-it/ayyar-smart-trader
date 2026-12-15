@@ -57,11 +57,11 @@ def _number(value):
 
 
 def _clock(value):
-    if isinstance(value, bool):
-        return None
-    try:
+    if type(value) is int:
+        number = value
+    elif isinstance(value, str) and value.isdigit():
         number = int(value)
-    except (TypeError, ValueError, OverflowError):
+    else:
         return None
     text = str(number).zfill(6)
     if len(text) != 6 or not text.isdigit():
@@ -71,6 +71,64 @@ def _clock(value):
     except ValueError:
         return None
     return text
+
+
+def _summarize_trade_schema(rows):
+    """Report only field names, JSON types, and cancellation-value categories."""
+    from collections import Counter
+
+    fields = ("hEven", "pTran", "qTitTran", "canceled")
+    key_presence = Counter()
+    field_types = {field: Counter() for field in fields}
+    canceled_values = Counter()
+
+    def type_label(value):
+        if value is None:
+            return "null"
+        if type(value) is bool:
+            return "bool"
+        if type(value) is int:
+            return "int"
+        if type(value) is float:
+            return "float"
+        if isinstance(value, str):
+            return "string"
+        return type(value).__name__
+
+    def canceled_label(row):
+        if "canceled" not in row:
+            return "missing"
+        value = row.get("canceled")
+        if value is None:
+            return "null"
+        if type(value) is bool:
+            return "bool"
+        if type(value) is int:
+            return f"int:{value}" if value in (0, 1) else "int:other"
+        if isinstance(value, str):
+            return f"string:{value}" if value in ("0", "1") else "string:other"
+        if type(value) is float:
+            return "float"
+        return "other"
+
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict):
+            continue
+        key_presence.update(row.keys())
+        for field in fields:
+            if field in row:
+                field_types[field][type_label(row[field])] += 1
+        canceled_values[canceled_label(row)] += 1
+
+    return {
+        "keys": sorted(key_presence),
+        "key_presence_counts": dict(sorted(key_presence.items())),
+        "field_types": {
+            field: dict(sorted(counts.items()))
+            for field, counts in field_types.items()
+        },
+        "canceled_value_categories": dict(sorted(canceled_values.items())),
+    }
 
 
 def aggregate_trade_candles(rows, date_yyyymmdd, interval_minutes):
@@ -219,6 +277,7 @@ def run_probe():
             payload = _get_json(f"Trade/GetTradeHistory/{ins_code}/{date}/false", timeout=8)
             trades = payload.get("tradeHistory", []) if isinstance(payload, dict) else []
             date_result = {"date": date, "source": "TSETMC_TRADE_HISTORY"}
+            date_result["schema_diagnostics"] = _summarize_trade_schema(trades)
             for interval in (1, 5, 15):
                 candles, quality = aggregate_trade_candles(trades, date, interval)
                 date_result[f"{interval}m"] = {
