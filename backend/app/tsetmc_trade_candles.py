@@ -24,6 +24,29 @@ HEADERS = {
 }
 
 
+class TsetmcResponseError(RuntimeError):
+    """Sanitized response diagnostics for non-JSON or HTTP error responses."""
+
+    def __init__(self, diagnostic):
+        super().__init__(diagnostic.get("kind", "TSETMC_RESPONSE_ERROR"))
+        self.diagnostic = diagnostic
+
+
+def _decode_json_response(raw, content_type=""):
+    try:
+        return json.loads(raw.decode("utf-8-sig"))
+    except (json.JSONDecodeError, UnicodeDecodeError) as error:
+        preview = raw[:160].decode("utf-8", errors="replace")
+        preview = " ".join("".join(ch for ch in preview if ch.isprintable()).split())
+        raise TsetmcResponseError({
+            "kind": "INVALID_JSON",
+            "content_type": str(content_type or "")[:100],
+            "body_bytes": len(raw),
+            "body_prefix": preview[:120],
+            "looks_like_html": "<html" in preview.lower() or "<!doctype" in preview.lower(),
+        }) from error
+
+
 def _number(value):
     if isinstance(value, bool):
         return None
@@ -117,8 +140,21 @@ def aggregate_trade_candles(rows, date_yyyymmdd, interval_minutes):
 
 def _get_json(path, timeout=20):
     request = urllib.request.Request(BASE + path, headers=HEADERS)
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return json.loads(response.read(12_000_000).decode("utf-8"))
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            raw = response.read(12_000_000)
+            content_type = response.headers.get("Content-Type", "")
+            return _decode_json_response(raw, content_type)
+    except urllib.error.HTTPError as error:
+        raw = error.read(512)
+        preview = raw.decode("utf-8", errors="replace")
+        preview = " ".join("".join(ch for ch in preview if ch.isprintable()).split())
+        raise TsetmcResponseError({
+            "kind": "HTTP_ERROR",
+            "http_status": error.code,
+            "content_type": str(error.headers.get("Content-Type", ""))[:100],
+            "body_prefix": preview[:120],
+        }) from error
 
 
 def _normalize(value):
@@ -174,6 +210,13 @@ def run_probe():
                     "ohlc_from_executed_trades_only": True,
                 }
             results.append(date_result)
+        except TsetmcResponseError as error:
+            results.append({
+                "date": date,
+                "status": "UNAVAILABLE",
+                "error_type": "TSETMC_RESPONSE_ERROR",
+                "diagnostic": error.diagnostic,
+            })
         except (urllib.error.URLError, TimeoutError, OSError, ValueError, json.JSONDecodeError) as error:
             results.append({"date": date, "status": "UNAVAILABLE", "error_type": type(error).__name__})
 
