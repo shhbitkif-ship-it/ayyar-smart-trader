@@ -252,7 +252,7 @@ def _normalize(value):
 
 
 def _reconcile_daily_volume(daily_row, trades):
-    """Compare summed non-cancelled trade quantities with TSETMC daily total."""
+    """Compare executed quantities and counts with TSETMC daily aggregates."""
     if not isinstance(daily_row, dict) or not isinstance(trades, list):
         return {"status": "UNAVAILABLE"}
     daily_volume = daily_row.get("qTotTran5J")
