@@ -36,6 +36,8 @@ def evaluate_research_decision(
         return _wait("Portfolio risk report is missing or invalid.")
     if not isinstance(data_validation, Mapping):
         return _wait("Independent market-data validation is missing.")
+    if market_report.get("status") != "RESEARCH_ONLY":
+        return _wait("Market analyst report is not marked research-ready.")
 
     # The validator, not the analysts, must certify every required property.
     required_data_checks = (
@@ -50,8 +52,12 @@ def evaluate_research_decision(
         return _wait("AYAR identity, source, freshness, price unit or OHLC validation is not fully verified.")
 
     analysts = market_report.get("analysts")
-    if not isinstance(analysts, Sequence) or isinstance(analysts, (str, bytes)):
-        return _wait("Market analyst results are missing or malformed.")
+    if (
+        not isinstance(analysts, Sequence)
+        or isinstance(analysts, (str, bytes))
+        or len(analysts) != len(REQUIRED_ANALYSTS)
+    ):
+        return _wait("Market analyst results are missing, duplicated or malformed.")
     by_name = {
         item.get("analyst"): item
         for item in analysts
