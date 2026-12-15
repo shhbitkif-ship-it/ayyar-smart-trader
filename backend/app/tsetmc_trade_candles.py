@@ -15,6 +15,7 @@ import urllib.parse
 import urllib.request
 
 BASE = "https://cdn.tsetmc.com/api/"
+MAX_RESPONSE_BYTES = 64_000_000
 TEHRAN = ZoneInfo("Asia/Tehran")
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36",
@@ -140,8 +141,28 @@ def _get_json(path, timeout=8):
     request = urllib.request.Request(BASE + path, headers=HEADERS)
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            raw = response.read(12_000_000)
             content_type = response.headers.get("Content-Type", "")
+            content_length = response.headers.get("Content-Length")
+            if content_length:
+                try:
+                    declared_length = int(content_length)
+                except (TypeError, ValueError):
+                    declared_length = None
+                if declared_length is not None and declared_length > MAX_RESPONSE_BYTES:
+                    raise TsetmcResponseError({
+                        "kind": "RESPONSE_TOO_LARGE",
+                        "max_response_bytes": MAX_RESPONSE_BYTES,
+                        "declared_response_bytes": declared_length,
+                        "content_type": str(content_type or "")[:100],
+                    })
+            raw = response.read(MAX_RESPONSE_BYTES + 1)
+            if len(raw) > MAX_RESPONSE_BYTES:
+                raise TsetmcResponseError({
+                    "kind": "RESPONSE_TOO_LARGE",
+                    "max_response_bytes": MAX_RESPONSE_BYTES,
+                    "observed_response_bytes_at_least": len(raw),
+                    "content_type": str(content_type or "")[:100],
+                })
             return _decode_json_response(raw, content_type)
     except urllib.error.HTTPError as error:
         raw = error.read(512)
