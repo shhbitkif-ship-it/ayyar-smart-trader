@@ -3,10 +3,10 @@ from app.tsetmc_trade_candles import aggregate_trade_candles
 
 def test_builds_ohlc_from_actual_trades_only():
     rows = [
-        {"hEven": 93010, "pTran": 100, "qTitTran": 2, "canceled": false},
-        {"hEven": 93020, "pTran": 105, "qTitTran": 3, "canceled": false},
-        {"hEven": 93059, "pTran": 98, "qTitTran": 4, "canceled": false},
-        {"hEven": 93101, "pTran": 103, "qTitTran": 1, "canceled": false},
+        {"hEven": 93010, "pTran": 100, "qTitTran": 2, "canceled": False},
+        {"hEven": 93020, "pTran": 105, "qTitTran": 3, "canceled": False},
+        {"hEven": 93059, "pTran": 98, "qTitTran": 4, "canceled": False},
+        {"hEven": 93101, "pTran": 103, "qTitTran": 1, "canceled": False},
     ]
     candles, quality = aggregate_trade_candles(rows, "20261215", 1)
     assert len(candles) == 2
@@ -21,9 +21,9 @@ def test_builds_ohlc_from_actual_trades_only():
 
 def test_five_and_fifteen_minute_bars_are_aggregated_from_trades():
     rows = [
-        {"hEven": 93010, "pTran": 100, "qTitTran": 2, "canceled": false},
-        {"hEven": 93459, "pTran": 110, "qTitTran": 3, "canceled": false},
-        {"hEven": 93510, "pTran": 90, "qTitTran": 4, "canceled": false},
+        {"hEven": 93010, "pTran": 100, "qTitTran": 2, "canceled": False},
+        {"hEven": 93459, "pTran": 110, "qTitTran": 3, "canceled": False},
+        {"hEven": 93510, "pTran": 90, "qTitTran": 4, "canceled": False},
     ]
     five, _ = aggregate_trade_candles(rows, "20261215", 5)
     fifteen, _ = aggregate_trade_candles(rows, "20261215", 15)
@@ -36,10 +36,10 @@ def test_five_and_fifteen_minute_bars_are_aggregated_from_trades():
 
 def test_invalid_trade_rows_are_rejected_and_no_empty_bars_are_fabricated():
     rows = [
-        {"hEven": 93010, "pTran": 100, "qTitTran": 2, "canceled": false},
-        {"hEven": 93020, "pTran": float("nan"), "qTitTran": 3, "canceled": false},
-        {"hEven": 93030, "pTran": 102, "qTitTran": 0, "canceled": false},
-        {"hEven": "bad", "pTran": 103, "qTitTran": 1, "canceled": false},
+        {"hEven": 93010, "pTran": 100, "qTitTran": 2, "canceled": False},
+        {"hEven": 93020, "pTran": float("nan"), "qTitTran": 3, "canceled": False},
+        {"hEven": 93030, "pTran": 102, "qTitTran": 0, "canceled": False},
+        {"hEven": "bad", "pTran": 103, "qTitTran": 1, "canceled": False},
     ]
     candles, quality = aggregate_trade_candles(rows, "20261215", 5)
     assert len(candles) == 1
@@ -57,11 +57,11 @@ def test_invalid_interval_is_rejected():
 
 def test_trade_clock_rejects_float_boolean_and_malformed_values():
     rows = [
-        {"hEven": 93010.9, "pTran": 100, "qTitTran": 1},
-        {"hEven": True, "pTran": 101, "qTitTran": 1},
-        {"hEven": "93010.9", "pTran": 102, "qTitTran": 1},
-        {"hEven": "1234567", "pTran": 103, "qTitTran": 1},
-        {"hEven": "93011", "pTran": 104, "qTitTran": 1},
+        {"hEven": 93010.9, "pTran": 100, "qTitTran": 1, "canceled": False},
+        {"hEven": True, "pTran": 101, "qTitTran": 1, "canceled": False},
+        {"hEven": "93010.9", "pTran": 102, "qTitTran": 1, "canceled": False},
+        {"hEven": "1234567", "pTran": 103, "qTitTran": 1, "canceled": False},
+        {"hEven": "93011", "pTran": 104, "qTitTran": 1, "canceled": False},
     ]
     candles, quality = aggregate_trade_candles(rows, "20261215", 1)
     assert quality == {"raw_rows": 5, "invalid_rows": 4, "cancelled_rows": 0, "unknown_cancellation_rows": 0, "accepted_trades": 1}
@@ -70,7 +70,7 @@ def test_trade_clock_rejects_float_boolean_and_malformed_values():
 
 
 def test_trade_clock_accepts_zero_padded_exchange_time_string():
-    rows = [{"hEven": "093012", "pTran": 100, "qTitTran": 1, "canceled": false}]
+    rows = [{"hEven": "093012", "pTran": 100, "qTitTran": 1, "canceled": False}]
     candles, quality = aggregate_trade_candles(rows, "20261215", 1)
     assert quality["accepted_trades"] == 1
     assert candles[0]["first_trade_time"] == "093012"
