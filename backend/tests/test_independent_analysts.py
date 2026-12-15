@@ -62,6 +62,14 @@ def test_invalid_ohlc_is_rejected():
         analyze_trend(rows)
 
 
+@pytest.mark.parametrize("bad_open", [float("nan"), float("inf"), 0.0, -1.0])
+def test_non_finite_or_non_positive_open_is_rejected(bad_open):
+    rows = candles()
+    rows[-1] = rows[-1].model_copy(update={"open": bad_open})
+    with pytest.raises(ValueError, match="finite positive OHLC"):
+        analyze_trend(rows)
+
+
 def test_directional_consensus_never_emits_trade_actions():
     result = analyze_market(candles())
     assert result["consensus"] in {"WAIT", "WATCH_LONG", "WATCH_SHORT"}
