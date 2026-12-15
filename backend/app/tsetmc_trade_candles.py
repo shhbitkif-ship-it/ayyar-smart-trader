@@ -36,14 +36,12 @@ def _decode_json_response(raw, content_type=""):
     try:
         return json.loads(raw.decode("utf-8-sig"))
     except (json.JSONDecodeError, UnicodeDecodeError) as error:
-        preview = raw[:160].decode("utf-8", errors="replace")
-        preview = " ".join("".join(ch for ch in preview if ch.isprintable()).split())
+        prefix = raw[:160].lstrip().lower()
         raise TsetmcResponseError({
             "kind": "INVALID_JSON",
             "content_type": str(content_type or "")[:100],
             "body_bytes": len(raw),
-            "body_prefix": preview[:120],
-            "looks_like_html": "<html" in preview.lower() or "<!doctype" in preview.lower(),
+            "looks_like_html": prefix.startswith(b"<html") or prefix.startswith(b"<!doctype"),
         }) from error
 
 
@@ -147,13 +145,13 @@ def _get_json(path, timeout=20):
             return _decode_json_response(raw, content_type)
     except urllib.error.HTTPError as error:
         raw = error.read(512)
-        preview = raw.decode("utf-8", errors="replace")
-        preview = " ".join("".join(ch for ch in preview if ch.isprintable()).split())
+        prefix = raw[:160].lstrip().lower()
         raise TsetmcResponseError({
             "kind": "HTTP_ERROR",
             "http_status": error.code,
             "content_type": str(error.headers.get("Content-Type", ""))[:100],
-            "body_prefix": preview[:120],
+            "body_bytes": len(raw),
+            "looks_like_html": prefix.startswith(b"<html") or prefix.startswith(b"<!doctype"),
         }) from error
 
 
