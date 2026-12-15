@@ -251,6 +251,20 @@ def _normalize(value):
     return "".join(str(value or "").replace("ي", "ی").replace("ى", "ی").replace("ك", "ک").split())
 
 
+def _summarize_daily_schema(daily_row):
+    """Report daily aggregate field names and JSON types without raw values."""
+    if not isinstance(daily_row, dict):
+        return {"available": False, "keys": []}
+    return {
+        "available": True,
+        "keys": sorted(str(key) for key in daily_row.keys()),
+        "field_types": {
+            str(key): type(value).__name__
+            for key, value in sorted(daily_row.items(), key=lambda item: str(item[0]))
+        },
+    }
+
+
 def _reconcile_daily_volume(daily_row, trades):
     """Compare executed quantities and counts with TSETMC daily aggregates."""
     if not isinstance(daily_row, dict) or not isinstance(trades, list):
@@ -354,6 +368,9 @@ def run_probe():
             trades = payload.get("tradeHistory", []) if isinstance(payload, dict) else []
             date_result = {"date": date, "source": "TSETMC_TRADE_HISTORY"}
             date_result["schema_diagnostics"] = _summarize_trade_schema(trades)
+            date_result["daily_schema_diagnostics"] = _summarize_daily_schema(
+                daily_rows_by_date.get(date)
+            )
             date_result["daily_volume_reconciliation"] = _reconcile_daily_volume(
                 daily_rows_by_date.get(date), trades
             )
