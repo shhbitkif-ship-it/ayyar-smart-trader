@@ -35,13 +35,11 @@ def _number(value):
 
 
 def _clock(value):
-    if isinstance(value, bool):
+    # Exchange time is an HHMMSS integer/string. Never truncate floats or
+    # coerce booleans into plausible-looking clock values.
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
         return None
-    try:
-        number = int(value)
-    except (TypeError, ValueError, OverflowError):
-        return None
-    text = str(number).zfill(6)
+    text = str(value).zfill(6)
     if len(text) != 6 or not text.isdigit():
         return None
     try:
