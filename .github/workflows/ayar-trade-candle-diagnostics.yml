@@ -1,0 +1,30 @@
+name: AYAR executed-trade candle diagnostics
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Tehran session probe shortly after the market opens, Saturday–Wednesday.
+    - cron: "40 5 * * 0-3,6"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ayar-trade-candle-diagnostics
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Probe executed-trade history and aggregate real OHLC bars
+        env:
+          PYTHONPATH: backend
+        run: python -m app.tsetmc_trade_candles
