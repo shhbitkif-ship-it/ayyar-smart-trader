@@ -2,6 +2,11 @@ name: AYAR historical data diagnostics
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - chore/ayar-diagnostic-artifact
+    paths:
+      - .github/workflows/ayar-history-diagnostics.yml
   schedule:
     # Tehran market opens at 09:00 IRST; probe daily history at 09:05.
     - cron: "35 5 * * 0-3,6"
@@ -20,7 +25,7 @@ jobs:
     steps:
       - name: Probe AYAR daily and intraday history (read-only)
         run: |
-          python - <<'PY'
+          python - <<'PY' | tee ayar-history-diagnostics.log
           import json
           import re
           import time
@@ -118,19 +123,29 @@ jobs:
           valid_daily = []
           invalid_daily = 0
           duplicate_dates = 0
+          daily_invalid_reasons = {
+              "NON_OBJECT_ROW": 0,
+              "INVALID_DATE_FORMAT": 0,
+              "INVALID_DATE_VALUE": 0,
+              "MISSING_OR_NONPOSITIVE_OHLC": 0,
+              "INCONSISTENT_OHLC": 0
+          }
           seen_dates = set()
           for row in daily_rows:
               if not isinstance(row, dict):
                   invalid_daily += 1
+                  daily_invalid_reasons["NON_OBJECT_ROW"] += 1
                   continue
               raw_date = str(row.get("dEven") or "")
               if not re.fullmatch(r"\d{8}", raw_date):
                   invalid_daily += 1
+                  daily_invalid_reasons["INVALID_DATE_FORMAT"] += 1
                   continue
               try:
                   datetime.strptime(raw_date, "%Y%m%d")
               except ValueError:
                   invalid_daily += 1
+                  daily_invalid_reasons["INVALID_DATE_VALUE"] += 1
                   continue
               if raw_date in seen_dates:
                   duplicate_dates += 1
@@ -140,8 +155,13 @@ jobs:
               high = positive_number(row.get("priceMax"))
               low = positive_number(row.get("priceMin"))
               close = positive_number(row.get("pClosing"))
-              if None in (opened, high, low, close) or high < max(opened, low, close) or low > min(opened, high, close):
+              if None in (opened, high, low, close):
                   invalid_daily += 1
+                  daily_invalid_reasons["MISSING_OR_NONPOSITIVE_OHLC"] += 1
+                  continue
+              if high < max(opened, low, close) or low > min(opened, high, close):
+                  invalid_daily += 1
+                  daily_invalid_reasons["INCONSISTENT_OHLC"] += 1
                   continue
               valid_daily.append({
                   "date": raw_date,
@@ -151,10 +171,32 @@ jobs:
                   "close": close
               })
 
+          source_dates = [item["date"] for item in valid_daily]
+          source_ascending = all(left < right for left, right in zip(source_dates, source_dates[1:]))
+          source_descending = all(left > right for left, right in zip(source_dates, source_dates[1:]))
+          if not source_dates:
+              source_ordering = "EMPTY"
+          elif source_ascending:
+              source_ordering = "ASCENDING"
+          elif source_descending:
+              source_ordering = "DESCENDING"
+          else:
+              source_ordering = "MIXED_OR_UNORDERED"
+
+          # TSETMC may return historical rows newest-first. Normalize only the
+          # ordering by the validated trading date; never synthesize missing rows.
+          valid_daily.sort(key=lambda item: item["date"])
           dates = [item["date"] for item in valid_daily]
-          monotonic = all(left < right for left, right in zip(dates, dates[1:]))
-          daily_ready = daily_status == 200 and len(valid_daily) >= 60 and invalid_daily == 0 and duplicate_dates == 0 and monotonic
-          latest_date = max(dates) if dates else None
+          chronological = all(left < right for left, right in zip(dates, dates[1:]))
+          daily_ready = (
+              daily_status == 200
+              and len(valid_daily) >= 60
+              and invalid_daily == 0
+              and duplicate_dates == 0
+              and source_ordering in ("ASCENDING", "DESCENDING")
+              and chronological
+          )
+          latest_date = dates[-1] if dates else None
           print("AYAR_DAILY_HISTORY", json.dumps({
               "http_status": daily_status,
               "status": "DAILY_HISTORY_READY_FOR_REVIEW" if daily_ready else (
@@ -165,11 +207,13 @@ jobs:
               "raw_rows": len(daily_rows),
               "valid_ohlc_rows": len(valid_daily),
               "invalid_rows": invalid_daily,
+              "invalid_row_reasons": daily_invalid_reasons,
               "duplicate_dates": duplicate_dates,
-              "strictly_increasing_dates": monotonic,
+              "source_ordering": source_ordering,
+              "strictly_increasing_dates_after_date_sort": chronological,
               "first_date": min(dates) if dates else None,
               "latest_date": latest_date,
-              "price_unit": "RIAL",
+              "price_unit": "UNVERIFIED_SOURCE_NATIVE",
               "source": "TSETMC",
               "signal_eligible": False,
               "execution_enabled": False
@@ -192,9 +236,7 @@ jobs:
           valid_intraday = []
           invalid_intraday = 0
           duplicate_intraday_times = 0
-          out_of_order_intraday_times = 0
           seen_intraday_times = set()
-          previous_intraday_time = None
           for row in intraday_rows:
               if not isinstance(row, dict):
                   invalid_intraday += 1
@@ -212,18 +254,38 @@ jobs:
               if clock in seen_intraday_times:
                   duplicate_intraday_times += 1
                   continue
-              if previous_intraday_time is not None and clock < previous_intraday_time:
-                  out_of_order_intraday_times += 1
               seen_intraday_times.add(clock)
-              valid_intraday.append(clock)
-              previous_intraday_time = clock
+              valid_intraday.append({"time": clock, "price": price})
 
-          intraday_strictly_increasing = out_of_order_intraday_times == 0
+          source_times = [item["time"] for item in valid_intraday]
+          source_ascending = all(left < right for left, right in zip(source_times, source_times[1:]))
+          source_descending = all(left > right for left, right in zip(source_times, source_times[1:]))
+          if not source_times:
+              intraday_source_ordering = "EMPTY"
+          elif source_ascending:
+              intraday_source_ordering = "ASCENDING"
+          elif source_descending:
+              intraday_source_ordering = "DESCENDING"
+          else:
+              intraday_source_ordering = "MIXED_OR_UNORDERED"
+
+          # Normalize only a fully monotonic source sequence. Mixed ordering is
+          # rejected; prices remain attached to their original timestamps.
+          if intraday_source_ordering in ("ASCENDING", "DESCENDING"):
+              valid_intraday.sort(key=lambda item: item["time"])
+          normalized_times = [item["time"] for item in valid_intraday]
+          intraday_strictly_increasing = all(
+              left < right for left, right in zip(normalized_times, normalized_times[1:])
+          )
+          out_of_order_intraday_times = sum(
+              1 for left, right in zip(source_times, source_times[1:]) if right < left
+          )
           intraday_ready = (
               intraday_status == 200
               and bool(valid_intraday)
               and invalid_intraday == 0
               and duplicate_intraday_times == 0
+              and intraday_source_ordering in ("ASCENDING", "DESCENDING")
               and intraday_strictly_increasing
           )
           intraday_result_status = (
@@ -240,10 +302,11 @@ jobs:
               "valid_timestamped_rows": len(valid_intraday),
               "invalid_rows": invalid_intraday,
               "duplicate_timestamps": duplicate_intraday_times,
-              "out_of_order_timestamps": out_of_order_intraday_times,
-              "strictly_increasing_times": intraday_strictly_increasing,
-              "first_time": valid_intraday[0] if valid_intraday else None,
-              "last_time": valid_intraday[-1] if valid_intraday else None,
+              "source_ordering": intraday_source_ordering,
+              "out_of_order_timestamps_in_source": out_of_order_intraday_times,
+              "strictly_increasing_times_after_sort": intraday_strictly_increasing,
+              "first_time_after_sort": normalized_times[0] if normalized_times else None,
+              "last_time_after_sort": normalized_times[-1] if normalized_times else None,
               "source": "TSETMC",
               "note": "Intraday records are raw observations, not validated 1m/5m/15m OHLC candles.",
               "signal_eligible": False,
@@ -259,3 +322,52 @@ jobs:
               "execution_enabled": False
           }, ensure_ascii=False))
           PY
+
+      - name: Build structured diagnostic report
+        if: always()
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          source = Path("ayar-history-diagnostics.log")
+          records = {}
+          if source.exists():
+              for line in source.read_text(encoding="utf-8", errors="replace").splitlines():
+                  if not line.startswith("AYAR_") or " " not in line:
+                      continue
+                  key, payload = line.split(" ", 1)
+                  try:
+                      records[key] = json.loads(payload)
+                  except json.JSONDecodeError:
+                      records[key] = {"status": "INVALID_DIAGNOSTIC_OUTPUT"}
+          report = {
+              "report_schema": "ayar-history-diagnostics/v1",
+              "records": records,
+              "complete": "AYAR_HISTORY_DIAGNOSTIC_COMPLETE" in records,
+              "signal_eligible": False,
+              "execution_enabled": False
+          }
+          Path("ayar-history-diagnostics.json").write_text(
+              json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8"
+          )
+          print(json.dumps({
+              "report_created": True,
+              "record_count": len(records),
+              "complete": report["complete"],
+              "signal_eligible": False,
+              "execution_enabled": False
+          }, ensure_ascii=False))
+          PY
+
+      - name: Upload read-only diagnostic report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ayar-history-diagnostics
+          path: |
+            ayar-history-diagnostics.json
+            ayar-history-diagnostics.log
+          if-no-files-found: warn
+          retention-days: 14
