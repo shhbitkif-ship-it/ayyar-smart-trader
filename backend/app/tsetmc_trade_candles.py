@@ -143,9 +143,20 @@ def aggregate_trade_candles(rows, date_yyyymmdd, interval_minutes):
 
     accepted = []
     invalid = 0
+    cancelled = 0
+    unknown_cancellation = 0
     for index, row in enumerate(rows):
         if not isinstance(row, dict):
             invalid += 1
+            unknown_cancellation += 1
+            continue
+        cancellation = row.get("canceled")
+        if type(cancellation) is not int or cancellation not in (0, 1):
+            invalid += 1
+            unknown_cancellation += 1
+            continue
+        if cancellation == 1:
+            cancelled += 1
             continue
         clock = _clock(row.get("hEven"))
         price = _number(row.get("pTran"))
@@ -191,6 +202,8 @@ def aggregate_trade_candles(rows, date_yyyymmdd, interval_minutes):
     return candles, {
         "raw_rows": len(rows),
         "invalid_rows": invalid,
+        "cancelled_rows": cancelled,
+        "unknown_cancellation_rows": unknown_cancellation,
         "accepted_trades": len(accepted),
     }
 
