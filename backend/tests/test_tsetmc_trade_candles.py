@@ -57,6 +57,40 @@ def test_invalid_trade_rows_are_rejected_and_no_empty_bars_are_fabricated():
     assert candles[0]["open"] == candles[0]["high"] == candles[0]["low"] == candles[0]["close"] == 100
 
 
+def test_clock_rejects_float_and_bool_but_accepts_integer_and_digit_string():
+    from app.tsetmc_trade_candles import _clock
+
+    assert _clock(93010) == "093010"
+    assert _clock("093010") == "093010"
+    assert _clock(93010.0) is None
+    assert _clock(True) is None
+
+
+def test_trade_schema_summary_reports_cancellation_categories_without_raw_values():
+    from app.tsetmc_trade_candles import _summarize_trade_schema
+
+    summary = _summarize_trade_schema([
+        {"hEven": 93000, "pTran": 100, "qTitTran": 2, "canceled": 0},
+        {"hEven": "093001", "pTran": 101, "qTitTran": 3, "canceled": 1},
+        {"hEven": 93002, "pTran": 102, "qTitTran": 4, "canceled": "0"},
+        {"hEven": 93003, "pTran": 103, "qTitTran": 5},
+        {"hEven": 93004, "pTran": 104, "qTitTran": 6, "canceled": None},
+    ])
+    assert summary["canceled_value_categories"] == {
+        "int:0": 1,
+        "int:1": 1,
+        "missing": 1,
+        "null": 1,
+        "string:0": 1,
+    }
+    assert summary["field_types"]["canceled"] == {
+        "int": 2,
+        "null": 1,
+        "string": 1,
+    }
+    assert "canceled" in summary["keys"]
+
+
 def test_invalid_interval_is_rejected():
     try:
         aggregate_trade_candles([], "20261215", 3)
