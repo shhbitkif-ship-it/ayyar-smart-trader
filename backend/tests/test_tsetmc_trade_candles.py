@@ -1,4 +1,8 @@
-from app.tsetmc_trade_candles import aggregate_trade_candles
+from app.tsetmc_trade_candles import (
+    TsetmcResponseError,
+    _decode_json_response,
+    aggregate_trade_candles,
+)
 
 
 def test_builds_ohlc_from_actual_trades_only():
@@ -53,3 +57,19 @@ def test_invalid_interval_is_rejected():
     except ValueError:
         return
     raise AssertionError("unsupported interval must be rejected")
+
+
+def test_json_response_decoder_accepts_utf8_bom():
+    assert _decode_json_response(b'\xef\xbb\xbf{"ok":true}', "application/json") == {"ok": True}
+
+
+def test_non_json_response_has_sanitized_diagnostics():
+    try:
+        _decode_json_response(b'<html><body>Access denied</body></html>', "text/html")
+    except TsetmcResponseError as error:
+        assert error.diagnostic["kind"] == "INVALID_JSON"
+        assert error.diagnostic["looks_like_html"] is True
+        assert error.diagnostic["content_type"] == "text/html"
+        assert "Access denied" in error.diagnostic["body_prefix"]
+        return
+    raise AssertionError("non-JSON response must be classified")
