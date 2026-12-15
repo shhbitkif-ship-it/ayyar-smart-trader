@@ -6,6 +6,7 @@ from app.tsetmc_trade_candles import (
     TsetmcResponseError,
     _decode_json_response,
     _get_json,
+    MAX_RESPONSE_BYTES,
     aggregate_trade_candles,
 )
 
@@ -102,3 +103,48 @@ def test_http_error_diagnostics_never_include_response_body():
             assert "private upstream response" not in str(caught.diagnostic)
         else:
             raise AssertionError("HTTP errors must be classified")
+
+
+
+class _FakeResponse:
+    def __init__(self, body, headers=None):
+        self.body = body
+        self.headers = headers or {}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self, size=-1):
+        return self.body[:size]
+
+
+def test_oversized_response_is_rejected_without_decoding_or_body_leak():
+    body = b"x" * (MAX_RESPONSE_BYTES + 1)
+    with patch("app.tsetmc_trade_candles.urllib.request.urlopen", return_value=_FakeResponse(body, {"Content-Type": "application/json"})):
+        try:
+            _get_json("test")
+        except TsetmcResponseError as error:
+            assert error.diagnostic["kind"] == "RESPONSE_TOO_LARGE"
+            assert error.diagnostic["max_response_bytes"] == MAX_RESPONSE_BYTES
+            assert error.diagnostic["observed_response_bytes_at_least"] == MAX_RESPONSE_BYTES + 1
+            assert "body" not in str(error.diagnostic).lower()
+        else:
+            raise AssertionError("oversized response must be rejected")
+
+
+def test_declared_oversized_response_is_rejected_before_reading():
+    response = _FakeResponse(b'{"ok":true}', {
+        "Content-Type": "application/json",
+        "Content-Length": str(MAX_RESPONSE_BYTES + 1),
+    })
+    with patch("app.tsetmc_trade_candles.urllib.request.urlopen", return_value=response):
+        try:
+            _get_json("test")
+        except TsetmcResponseError as error:
+            assert error.diagnostic["kind"] == "RESPONSE_TOO_LARGE"
+            assert error.diagnostic["declared_response_bytes"] == MAX_RESPONSE_BYTES + 1
+        else:
+            raise AssertionError("declared oversized response must be rejected")
