@@ -178,6 +178,7 @@ jobs:
               and len(valid_daily) >= 60
               and invalid_daily == 0
               and duplicate_dates == 0
+              and source_ordering in ("ASCENDING", "DESCENDING")
               and chronological
           )
           latest_date = dates[-1] if dates else None
@@ -196,7 +197,7 @@ jobs:
               "strictly_increasing_dates_after_date_sort": chronological,
               "first_date": min(dates) if dates else None,
               "latest_date": latest_date,
-              "price_unit": "RIAL",
+              "price_unit": "UNVERIFIED_SOURCE_NATIVE",
               "source": "TSETMC",
               "signal_eligible": False,
               "execution_enabled": False
@@ -226,7 +227,7 @@ jobs:
                   continue
               clock = str(row.get("hEven") or "").zfill(6)
               price = positive_number(row.get("pClosing")) or positive_number(row.get("pDrCotVal"))
-              if not re.fullmatch(r"\\d{6}", clock) or price is None:
+              if not re.fullmatch(r"\d{6}", clock) or price is None:
                   invalid_intraday += 1
                   continue
               try:
