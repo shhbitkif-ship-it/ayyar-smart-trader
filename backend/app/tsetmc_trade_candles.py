@@ -68,10 +68,12 @@ def aggregate_trade_candles(rows, date_yyyymmdd, interval_minutes):
             invalid += 1
             continue
         cancelled = row.get("canceled")
-        if cancelled is True:
+        # TSETMC JSON examples encode this flag as integer 0/1. Accept only
+        # exact integers; bool is a Python int subclass and must be rejected.
+        if type(cancelled) is int and cancelled == 1:
             cancelled_rows += 1
             continue
-        if cancelled is not False:
+        if type(cancelled) is not int or cancelled != 0:
             invalid += 1
             unknown_cancellation_rows += 1
             continue
