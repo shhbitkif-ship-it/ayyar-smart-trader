@@ -18,15 +18,18 @@ MIN_VOLUME_CANDLES = 20
 
 
 def _series(candles):
+    opens = [float(c.open) for c in candles]
     closes = [float(c.close) for c in candles]
     highs = [float(c.high) for c in candles]
     lows = [float(c.low) for c in candles]
     volumes = [c.volume for c in candles]
-    if not closes or any(not math.isfinite(v) or v <= 0 for v in closes + highs + lows):
+    ohlc = opens + highs + lows + closes
+    if not closes or any(not math.isfinite(v) or v <= 0 for v in ohlc):
         raise ValueError("Candles must contain finite positive OHLC values.")
-    if any(h < max(o, c, l) or l > min(o, c, h)
-           for h, l, c, o in zip(highs, lows, closes,
-                                 [float(c.open) for c in candles])):
+    if any(
+        h < max(o, c, l) or l > min(o, c, h)
+        for h, l, c, o in zip(highs, lows, closes, opens, strict=True)
+    ):
         raise ValueError("Candles contain inconsistent OHLC values.")
     return closes, highs, lows, volumes
 
@@ -73,7 +76,7 @@ def analyze_volume(candles: Sequence) -> dict:
         return {"analyst": "volume", "status": "INSUFFICIENT_DATA", "opinion": "UNKNOWN"}
     _, _, _, volumes = _series(candles)
     window = volumes[-MIN_VOLUME_CANDLES:]
-    if any(v is None or not math.isfinite(float(v)) or v < 0 for v in window):
+    if any(v is None or not math.isfinite(float(v)) or float(v) < 0 for v in window):
         return {"analyst": "volume", "status": "UNAVAILABLE", "opinion": "UNKNOWN"}
     baseline = sum(float(v) for v in window[:-1]) / (len(window) - 1)
     current = float(window[-1])
