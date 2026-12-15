@@ -251,6 +251,64 @@ def _normalize(value):
     return "".join(str(value or "").replace("ي", "ی").replace("ى", "ی").replace("ك", "ک").split())
 
 
+def _reconcile_daily_volume(daily_row, trades):
+    """Compare summed non-cancelled trade quantities with TSETMC daily total."""
+    if not isinstance(daily_row, dict) or not isinstance(trades, list):
+        return {"status": "UNAVAILABLE"}
+    daily_volume = daily_row.get("qTotTran5J")
+    daily_trade_count = daily_row.get("zTotTran")
+    if type(daily_volume) not in (int, float) or not math.isfinite(daily_volume) or daily_volume < 0:
+        daily_volume = None
+    if type(daily_trade_count) is not int or daily_trade_count < 0:
+        daily_trade_count = None
+
+    executed_quantities = []
+    accepted_trade_count = 0
+    invalid_quantity_count = 0
+    unknown_cancellation_count = 0
+    for row in trades:
+        if not isinstance(row, dict):
+            unknown_cancellation_count += 1
+            continue
+        cancellation = row.get("canceled")
+        if type(cancellation) is not int or cancellation not in (0, 1):
+            unknown_cancellation_count += 1
+            continue
+        if cancellation == 1:
+            continue
+        quantity = row.get("qTitTran")
+        if type(quantity) is not int or quantity <= 0:
+            invalid_quantity_count += 1
+            continue
+        executed_quantities.append(quantity)
+        accepted_trade_count += 1
+
+    trade_volume_sum = sum(executed_quantities) if not invalid_quantity_count and not unknown_cancellation_count else None
+    volume_match = (
+        trade_volume_sum == daily_volume
+        if trade_volume_sum is not None and daily_volume is not None
+        else None
+    )
+    trade_count_match = (
+        accepted_trade_count == daily_trade_count
+        if daily_trade_count is not None and not unknown_cancellation_count
+        else None
+    )
+    return {
+        "status": "MATCH" if volume_match is True else "MISMATCH" if volume_match is False else "UNAVAILABLE",
+        "daily_volume_field": "qTotTran5J",
+        "daily_volume": daily_volume,
+        "executed_trade_quantity_sum": trade_volume_sum,
+        "volume_match": volume_match,
+        "daily_trade_count_field": "zTotTran",
+        "daily_trade_count": daily_trade_count,
+        "executed_trade_count": accepted_trade_count if not unknown_cancellation_count else None,
+        "trade_count_match": trade_count_match,
+        "invalid_quantity_rows": invalid_quantity_count,
+        "unknown_cancellation_rows": unknown_cancellation_count,
+    }
+
+
 def run_probe():
     search = _get_json("Instrument/GetInstrumentSearch/" + urllib.parse.quote("عیار"))
     rows = search if isinstance(search, list) else (
@@ -285,12 +343,20 @@ def run_probe():
     })[-5:]
 
     results = []
+    daily_rows_by_date = {
+        str(row.get("dEven")): row
+        for row in daily_rows
+        if isinstance(row, dict) and str(row.get("dEven") or "").isdigit()
+    }
     for date in dates:
         try:
             payload = _get_json(f"Trade/GetTradeHistory/{ins_code}/{date}/false", timeout=8)
             trades = payload.get("tradeHistory", []) if isinstance(payload, dict) else []
             date_result = {"date": date, "source": "TSETMC_TRADE_HISTORY"}
             date_result["schema_diagnostics"] = _summarize_trade_schema(trades)
+            date_result["daily_volume_reconciliation"] = _reconcile_daily_volume(
+                daily_rows_by_date.get(date), trades
+            )
             for interval in (1, 5, 15):
                 candles, quality = aggregate_trade_candles(trades, date, interval)
                 date_result[f"{interval}m"] = {
