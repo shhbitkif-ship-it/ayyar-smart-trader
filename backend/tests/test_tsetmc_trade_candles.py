@@ -243,3 +243,32 @@ def test_declared_oversized_response_is_rejected_before_reading():
             assert error.diagnostic["declared_response_bytes"] == MAX_RESPONSE_BYTES + 1
         else:
             raise AssertionError("declared oversized response must be rejected")
+
+
+def test_ayar_session_diagnostics_use_noon_to_six_and_report_conflict_fields():
+    from app.tsetmc_trade_candles import _summarize_trade_timing_and_duplicates
+
+    rows = [
+        {"nTran": 10, "hEven": 120000, "pTran": 100, "qTitTran": 2, "canceled": 0},
+        {"nTran": 10, "hEven": 120000, "pTran": 100, "qTitTran": 2, "canceled": 0},
+        {"nTran": 20, "hEven": 130000, "pTran": 101, "qTitTran": 3, "canceled": 0},
+        {"nTran": 20, "hEven": 130000, "pTran": 102, "qTitTran": 3, "canceled": 0},
+        {"nTran": 30, "hEven": 180000, "pTran": 103, "qTitTran": 4, "canceled": 0},
+        {"nTran": 40, "hEven": 115959, "pTran": 99, "qTitTran": 1, "canceled": 0},
+        {"nTran": 50, "hEven": 180001, "pTran": 104, "qTitTran": 1, "canceled": 0},
+    ]
+
+    result = _summarize_trade_timing_and_duplicates(rows)
+    assert result["candidate_12_00_to_18_00_rows"] == 5
+    assert result["before_candidate_session_rows"] == 1
+    assert result["after_candidate_session_rows"] == 1
+    assert result["candidate_session_is_diagnostic_only"] is True
+    assert result["duplicate_nTran_groups"] == 2
+    assert result["duplicate_groups_with_identical_trade_fields"] == 1
+    assert result["duplicate_groups_with_conflicting_trade_fields"] == 1
+    assert result["conflicting_duplicate_groups_by_field"] == {
+        "hEven": 0,
+        "pTran": 1,
+        "qTitTran": 0,
+        "canceled": 0,
+    }
