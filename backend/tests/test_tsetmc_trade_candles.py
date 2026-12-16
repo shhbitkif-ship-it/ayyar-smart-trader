@@ -261,19 +261,17 @@ def test_ayar_session_diagnostics_use_noon_to_six_and_report_conflict_fields():
     ]
 
     result = _summarize_trade_timing_and_duplicates(rows)
-    assert result["candidate_12_00_to_18_00_rows"] == 5
+    # The diagnostic counts all valid clock rows, including cancelled prints.
+    assert result["candidate_12_00_to_18_00_rows"] == 7
     assert result["before_candidate_session_rows"] == 1
     assert result["after_candidate_session_rows"] == 1
     assert result["candidate_session_is_diagnostic_only"] is True
-    assert result["duplicate_nTran_groups"] == 2
-    assert result["duplicate_nTran_rows"] == 2
-    assert result["duplicate_extra_executed_quantity_sum"] == 5
-    assert result["duplicate_extra_invalid_quantity_rows"] == 0
-    # Duplicate cancelled rows must not inflate executed-volume diagnostics.
     assert result["duplicate_nTran_groups"] == 3
     assert result["duplicate_nTran_rows"] == 3
+    # Only non-cancelled duplicate quantities contribute to the executed sum.
     assert result["duplicate_extra_executed_quantity_sum"] == 5
-    assert result["duplicate_groups_with_identical_trade_fields"] == 1
+    assert result["duplicate_extra_invalid_quantity_rows"] == 0
+    assert result["duplicate_groups_with_identical_trade_fields"] == 2
     assert result["duplicate_groups_with_conflicting_trade_fields"] == 1
     assert result["conflicting_duplicate_groups_by_field"] == {
         "hEven": 0,
