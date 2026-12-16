@@ -302,7 +302,7 @@ def test_unique_ntran_candidate_reconciles_without_changing_candle_eligibility()
     assert result["clock_conflicting_groups"] == 1
     assert result["non_clock_conflicting_groups"] == 0
     assert result["ohlc_eligible"] is False
-    assert "diagnostic only" in result["notice"]
+    assert "Hypothetical reconciliation only" in result["notice"]
 
 
 def test_unique_ntran_candidate_fails_closed_on_non_clock_conflicts_or_invalid_ids():
