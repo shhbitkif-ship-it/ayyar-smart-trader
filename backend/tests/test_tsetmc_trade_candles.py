@@ -264,6 +264,9 @@ def test_ayar_session_diagnostics_use_noon_to_six_and_report_conflict_fields():
     assert result["after_candidate_session_rows"] == 1
     assert result["candidate_session_is_diagnostic_only"] is True
     assert result["duplicate_nTran_groups"] == 2
+    assert result["duplicate_nTran_rows"] == 2
+    assert result["duplicate_extra_executed_quantity_sum"] == 5
+    assert result["duplicate_extra_invalid_quantity_rows"] == 0
     assert result["duplicate_groups_with_identical_trade_fields"] == 1
     assert result["duplicate_groups_with_conflicting_trade_fields"] == 1
     assert result["conflicting_duplicate_groups_by_field"] == {
