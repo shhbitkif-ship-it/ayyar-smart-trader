@@ -256,6 +256,8 @@ def test_ayar_session_diagnostics_use_noon_to_six_and_report_conflict_fields():
         {"nTran": 30, "hEven": 180000, "pTran": 103, "qTitTran": 4, "canceled": 0},
         {"nTran": 40, "hEven": 115959, "pTran": 99, "qTitTran": 1, "canceled": 0},
         {"nTran": 50, "hEven": 180001, "pTran": 104, "qTitTran": 1, "canceled": 0},
+        {"nTran": 60, "hEven": 140000, "pTran": 105, "qTitTran": 7, "canceled": 1},
+        {"nTran": 60, "hEven": 140000, "pTran": 105, "qTitTran": 7, "canceled": 1},
     ]
 
     result = _summarize_trade_timing_and_duplicates(rows)
@@ -267,6 +269,10 @@ def test_ayar_session_diagnostics_use_noon_to_six_and_report_conflict_fields():
     assert result["duplicate_nTran_rows"] == 2
     assert result["duplicate_extra_executed_quantity_sum"] == 5
     assert result["duplicate_extra_invalid_quantity_rows"] == 0
+    # Duplicate cancelled rows must not inflate executed-volume diagnostics.
+    assert result["duplicate_nTran_groups"] == 3
+    assert result["duplicate_nTran_rows"] == 3
+    assert result["duplicate_extra_executed_quantity_sum"] == 5
     assert result["duplicate_groups_with_identical_trade_fields"] == 1
     assert result["duplicate_groups_with_conflicting_trade_fields"] == 1
     assert result["conflicting_duplicate_groups_by_field"] == {
