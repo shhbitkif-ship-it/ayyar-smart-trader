@@ -2,6 +2,12 @@ name: AYAR executed-trade candle diagnostics
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/ayar-trade-candle-diagnostics.yml"
+      - "backend/app/tsetmc_trade_candles.py"
   schedule:
     # Tehran session probe shortly after the market opens, Saturday–Wednesday.
     - cron: "40 5 * * 0-3,6"
@@ -16,7 +22,7 @@ concurrency:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 3
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -27,4 +33,5 @@ jobs:
       - name: Probe executed-trade history and aggregate real OHLC bars
         env:
           PYTHONPATH: backend
-        run: python -m app.tsetmc_trade_candles
+        # Bound the whole network probe even if a socket stalls during response reading.
+        run: timeout --signal=TERM --kill-after=10s 120s python -m app.tsetmc_trade_candles
