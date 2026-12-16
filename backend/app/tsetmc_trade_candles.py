@@ -552,7 +552,27 @@ def _reconcile_daily_volume(daily_row, trades):
 
 
 def run_probe():
-    search = _get_json("Instrument/GetInstrumentSearch/" + urllib.parse.quote("عیار"))
+    try:
+        search = _get_json("Instrument/GetInstrumentSearch/" + urllib.parse.quote("عیار"))
+    except TsetmcResponseError as error:
+        print(json.dumps({
+            "status": "SOURCE_UNAVAILABLE",
+            "stage": "INSTRUMENT_SEARCH",
+            "error_type": "TSETMC_RESPONSE_ERROR",
+            "diagnostic": error.diagnostic,
+            "signal_eligible": False,
+            "execution_enabled": False,
+        }, ensure_ascii=False))
+        return
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError, json.JSONDecodeError) as error:
+        print(json.dumps({
+            "status": "SOURCE_UNAVAILABLE",
+            "stage": "INSTRUMENT_SEARCH",
+            "error_type": type(error).__name__,
+            "signal_eligible": False,
+            "execution_enabled": False,
+        }, ensure_ascii=False))
+        return
     rows = search if isinstance(search, list) else (
         search.get("instrumentSearch") or search.get("instrumentsearch") or []
     ) if isinstance(search, dict) else []
@@ -575,7 +595,27 @@ def run_probe():
 
     instrument = matches[0]
     ins_code = str(instrument["insCode"])
-    daily = _get_json(f"ClosingPrice/GetClosingPriceDailyList/{ins_code}/0")
+    try:
+        daily = _get_json(f"ClosingPrice/GetClosingPriceDailyList/{ins_code}/0")
+    except TsetmcResponseError as error:
+        print(json.dumps({
+            "status": "SOURCE_UNAVAILABLE",
+            "stage": "DAILY_CLOSING_PRICES",
+            "error_type": "TSETMC_RESPONSE_ERROR",
+            "diagnostic": error.diagnostic,
+            "signal_eligible": False,
+            "execution_enabled": False,
+        }, ensure_ascii=False))
+        return
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError, json.JSONDecodeError) as error:
+        print(json.dumps({
+            "status": "SOURCE_UNAVAILABLE",
+            "stage": "DAILY_CLOSING_PRICES",
+            "error_type": type(error).__name__,
+            "signal_eligible": False,
+            "execution_enabled": False,
+        }, ensure_ascii=False))
+        return
     daily_rows = daily.get("closingPriceDaily", []) if isinstance(daily, dict) else []
     dates = sorted({
         str(row.get("dEven")) for row in daily_rows
