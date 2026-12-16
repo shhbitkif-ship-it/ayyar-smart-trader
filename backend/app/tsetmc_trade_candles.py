@@ -228,6 +228,111 @@ def _summarize_trade_timing_and_duplicates(rows):
     }
 
 
+
+def _reconcile_unique_transaction_numbers(daily_row, trades):
+    """Diagnostic-only nTran de-duplication candidate; never changes candle input."""
+    if not isinstance(daily_row, dict) or not isinstance(trades, list):
+        return {"status": "UNAVAILABLE", "reason": "MISSING_DAILY_OR_TRADE_DATA"}
+
+    groups = defaultdict(list)
+    invalid_id_rows = 0
+    for row in trades:
+        if not isinstance(row, dict):
+            invalid_id_rows += 1
+            continue
+        number = row.get("nTran")
+        if type(number) is int and number >= 0:
+            key = ("int", number)
+        elif isinstance(number, str) and number.isdigit():
+            key = ("string", number)
+        else:
+            invalid_id_rows += 1
+            continue
+        groups[key].append(row)
+
+    duplicate_groups = [items for items in groups.values() if len(items) > 1]
+    duplicate_rows = sum(len(items) - 1 for items in duplicate_groups)
+    clock_conflicts = 0
+    non_clock_conflicts = 0
+    invalid_quantity_rows = 0
+    unknown_cancellation_rows = 0
+    executed_count = 0
+    executed_volume = 0
+
+    for items in groups.values():
+        first = items[0]
+        non_clock_signatures = {
+            (row.get("pTran"), row.get("qTitTran"), row.get("canceled"))
+            for row in items
+        }
+        if len(non_clock_signatures) > 1:
+            non_clock_conflicts += 1
+            continue
+        if len({row.get("hEven") for row in items}) > 1:
+            clock_conflicts += 1
+
+        cancellation = first.get("canceled")
+        if type(cancellation) is not int or cancellation not in (0, 1):
+            unknown_cancellation_rows += 1
+            continue
+        if cancellation == 1:
+            continue
+        quantity = first.get("qTitTran")
+        if type(quantity) is not int or quantity <= 0:
+            invalid_quantity_rows += 1
+            continue
+        executed_count += 1
+        executed_volume += quantity
+
+    daily_volume = daily_row.get("qTotTran5J")
+    if type(daily_volume) not in (int, float) or not math.isfinite(daily_volume) or daily_volume < 0:
+        daily_volume = None
+    daily_count = daily_row.get("zTotTran")
+    if (
+        type(daily_count) not in (int, float)
+        or not math.isfinite(daily_count)
+        or daily_count < 0
+        or not float(daily_count).is_integer()
+    ):
+        daily_count = None
+    elif type(daily_count) is float:
+        daily_count = int(daily_count)
+
+    unavailable = (
+        invalid_id_rows > 0
+        or non_clock_conflicts > 0
+        or invalid_quantity_rows > 0
+        or unknown_cancellation_rows > 0
+        or daily_volume is None
+        or daily_count is None
+    )
+    volume_match = executed_volume == daily_volume if not unavailable else None
+    count_match = executed_count == daily_count if not unavailable else None
+    status = (
+        "UNAVAILABLE" if unavailable
+        else "MATCH" if volume_match is True and count_match is True
+        else "MISMATCH"
+    )
+    return {
+        "status": status,
+        "method": "ONE_ROW_PER_VALID_NTRAN_DIAGNOSTIC_ONLY",
+        "unique_transaction_groups": len(groups),
+        "duplicate_nTran_groups": len(duplicate_groups),
+        "duplicate_nTran_rows": duplicate_rows,
+        "invalid_nTran_rows": invalid_id_rows,
+        "non_clock_conflicting_groups": non_clock_conflicts,
+        "clock_conflicting_groups": clock_conflicts,
+        "candidate_executed_trade_count": executed_count if not unavailable else None,
+        "daily_trade_count": daily_count,
+        "trade_count_match": count_match,
+        "candidate_executed_quantity_sum": executed_volume if not unavailable else None,
+        "daily_volume": daily_volume,
+        "volume_match": volume_match,
+        "ohlc_eligible": not unavailable and clock_conflicts == 0,
+        "notice": "Hypothetical reconciliation only; no rows are removed from candle construction.",
+    }
+
+
 def aggregate_trade_candles(rows, date_yyyymmdd, interval_minutes):
     """Build OHLCV only from actual executions; return candles and rejection counts."""
     if interval_minutes not in (1, 5, 15):
@@ -496,6 +601,9 @@ def run_probe():
                 daily_rows_by_date.get(date)
             )
             date_result["daily_volume_reconciliation"] = _reconcile_daily_volume(
+                daily_rows_by_date.get(date), trades
+            )
+            date_result["unique_nTran_dedup_candidate"] = _reconcile_unique_transaction_numbers(
                 daily_rows_by_date.get(date), trades
             )
             for interval in (1, 5, 15):
