@@ -181,12 +181,20 @@ def _summarize_trade_timing_and_duplicates(rows):
             row.get("hEven"), row.get("pTran"), row.get("qTitTran"),
             row.get("canceled"),
         )
-        groups[key].append(signature)
+        groups[key].append((signature, row.get("canceled"), row.get("qTitTran")))
 
     duplicate_groups = [items for items in groups.values() if len(items) > 1]
-    same_signature_groups = sum(1 for items in duplicate_groups if len(set(items)) == 1)
+    same_signature_groups = sum(1 for items in duplicate_groups if len({item[0] for item in items}) == 1)
     conflicting_signature_groups = len(duplicate_groups) - same_signature_groups
     duplicate_rows = sum(len(items) - 1 for items in duplicate_groups)
+    duplicate_extra_executed_quantity = 0
+    duplicate_extra_invalid_quantity_rows = 0
+    for items in duplicate_groups:
+        for _, cancellation, quantity in items[1:]:
+            if cancellation == 0 and type(quantity) is int and quantity >= 0:
+                duplicate_extra_executed_quantity += quantity
+            elif cancellation == 0:
+                duplicate_extra_invalid_quantity_rows += 1
 
     # AYAR is a gold ETF traded in the commodity-market session. This window
     # is diagnostic only and never filters candle construction.
@@ -196,7 +204,7 @@ def _summarize_trade_timing_and_duplicates(rows):
     conflicting_groups_by_field = {
         field: sum(
             1 for items in duplicate_groups
-            if len({signature[index] for signature in items}) > 1
+            if len({item[0][index] for item in items}) > 1
         )
         for index, field in enumerate(("hEven", "pTran", "qTitTran", "canceled"))
     }
@@ -212,6 +220,8 @@ def _summarize_trade_timing_and_duplicates(rows):
         "candidate_session_is_diagnostic_only": True,
         "duplicate_nTran_groups": len(duplicate_groups),
         "duplicate_nTran_rows": duplicate_rows,
+        "duplicate_extra_executed_quantity_sum": duplicate_extra_executed_quantity,
+        "duplicate_extra_invalid_quantity_rows": duplicate_extra_invalid_quantity_rows,
         "duplicate_groups_with_identical_trade_fields": same_signature_groups,
         "duplicate_groups_with_conflicting_trade_fields": conflicting_signature_groups,
         "conflicting_duplicate_groups_by_field": conflicting_groups_by_field,
