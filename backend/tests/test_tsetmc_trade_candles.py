@@ -279,3 +279,49 @@ def test_ayar_session_diagnostics_use_noon_to_six_and_report_conflict_fields():
         "qTitTran": 0,
         "canceled": 0,
     }
+
+
+def test_unique_ntran_candidate_reconciles_without_changing_candle_eligibility():
+    from app.tsetmc_trade_candles import _reconcile_unique_transaction_numbers
+
+    trades = [
+        {"nTran": 10, "hEven": 120001, "pTran": 100, "qTitTran": 2, "canceled": 0},
+        {"nTran": 10, "hEven": 120001, "pTran": 100, "qTitTran": 2, "canceled": 0},
+        {"nTran": 20, "hEven": 120002, "pTran": 101, "qTitTran": 3, "canceled": 0},
+        {"nTran": 20, "hEven": 120003, "pTran": 101, "qTitTran": 3, "canceled": 0},
+        {"nTran": 30, "hEven": 120004, "pTran": 999, "qTitTran": 500, "canceled": 1},
+    ]
+    result = _reconcile_unique_transaction_numbers(
+        {"qTotTran5J": 5, "zTotTran": 2}, trades
+    )
+    assert result["status"] == "MATCH"
+    assert result["candidate_executed_trade_count"] == 2
+    assert result["candidate_executed_quantity_sum"] == 5
+    assert result["duplicate_nTran_groups"] == 2
+    assert result["duplicate_nTran_rows"] == 2
+    assert result["clock_conflicting_groups"] == 1
+    assert result["non_clock_conflicting_groups"] == 0
+    assert result["ohlc_eligible"] is False
+    assert "diagnostic only" in result["notice"]
+
+
+def test_unique_ntran_candidate_fails_closed_on_non_clock_conflicts_or_invalid_ids():
+    from app.tsetmc_trade_candles import _reconcile_unique_transaction_numbers
+
+    conflicting = _reconcile_unique_transaction_numbers(
+        {"qTotTran5J": 5, "zTotTran": 1},
+        [
+            {"nTran": 10, "hEven": 120001, "pTran": 100, "qTitTran": 2, "canceled": 0},
+            {"nTran": 10, "hEven": 120001, "pTran": 100, "qTitTran": 3, "canceled": 0},
+        ],
+    )
+    assert conflicting["status"] == "UNAVAILABLE"
+    assert conflicting["non_clock_conflicting_groups"] == 1
+    assert conflicting["candidate_executed_quantity_sum"] is None
+
+    invalid_id = _reconcile_unique_transaction_numbers(
+        {"qTotTran5J": 2, "zTotTran": 1},
+        [{"hEven": 120001, "pTran": 100, "qTitTran": 2, "canceled": 0}],
+    )
+    assert invalid_id["status"] == "UNAVAILABLE"
+    assert invalid_id["invalid_nTran_rows"] == 1
