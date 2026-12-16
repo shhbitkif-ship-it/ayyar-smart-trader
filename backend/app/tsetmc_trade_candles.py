@@ -150,6 +150,65 @@ def _summarize_trade_schema(rows):
     }
 
 
+
+def _summarize_trade_timing_and_duplicates(rows):
+    """Summarize clock coverage and duplicate nTran signatures without exposing IDs."""
+    from collections import Counter, defaultdict
+
+    hour_counts = Counter()
+    groups = defaultdict(list)
+    invalid_clocks = 0
+    valid_clocks = []
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict):
+            invalid_clocks += 1
+            continue
+        clock = _clock(row.get("hEven"))
+        if clock is None:
+            invalid_clocks += 1
+        else:
+            valid_clocks.append(clock)
+            hour_counts[clock[:2]] += 1
+
+        number = row.get("nTran")
+        if type(number) is int:
+            key = ("int", number)
+        elif isinstance(number, str) and number.isdigit():
+            key = ("string", number)
+        else:
+            continue
+        signature = (
+            row.get("hEven"), row.get("pTran"), row.get("qTitTran"),
+            row.get("canceled"),
+        )
+        groups[key].append(signature)
+
+    duplicate_groups = [items for items in groups.values() if len(items) > 1]
+    same_signature_groups = sum(1 for items in duplicate_groups if len(set(items)) == 1)
+    conflicting_signature_groups = len(duplicate_groups) - same_signature_groups
+    duplicate_rows = sum(len(items) - 1 for items in duplicate_groups)
+
+    # These are diagnostic candidate windows only; they do not filter candles.
+    in_candidate_session = sum(1 for clock in valid_clocks if "090000" <= clock <= "123000")
+    before_candidate_session = sum(1 for clock in valid_clocks if clock < "090000")
+    after_candidate_session = sum(1 for clock in valid_clocks if clock > "123000")
+    return {
+        "valid_clock_rows": len(valid_clocks),
+        "invalid_clock_rows": invalid_clocks,
+        "earliest_clock": min(valid_clocks) if valid_clocks else None,
+        "latest_clock": max(valid_clocks) if valid_clocks else None,
+        "hour_counts": dict(sorted(hour_counts.items())),
+        "candidate_09_00_to_12_30_rows": in_candidate_session,
+        "before_candidate_session_rows": before_candidate_session,
+        "after_candidate_session_rows": after_candidate_session,
+        "candidate_session_is_diagnostic_only": True,
+        "duplicate_nTran_groups": len(duplicate_groups),
+        "duplicate_nTran_rows": duplicate_rows,
+        "duplicate_groups_with_identical_trade_fields": same_signature_groups,
+        "duplicate_groups_with_conflicting_trade_fields": conflicting_signature_groups,
+    }
+
+
 def aggregate_trade_candles(rows, date_yyyymmdd, interval_minutes):
     """Build OHLCV only from actual executions; return candles and rejection counts."""
     if interval_minutes not in (1, 5, 15):
@@ -413,6 +472,7 @@ def run_probe():
             trades = payload.get("tradeHistory", []) if isinstance(payload, dict) else []
             date_result = {"date": date, "source": "TSETMC_TRADE_HISTORY"}
             date_result["schema_diagnostics"] = _summarize_trade_schema(trades)
+            date_result["timing_and_duplicate_diagnostics"] = _summarize_trade_timing_and_duplicates(trades)
             date_result["daily_schema_diagnostics"] = _summarize_daily_schema(
                 daily_rows_by_date.get(date)
             )
