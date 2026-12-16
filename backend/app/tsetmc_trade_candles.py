@@ -188,17 +188,25 @@ def _summarize_trade_timing_and_duplicates(rows):
     conflicting_signature_groups = len(duplicate_groups) - same_signature_groups
     duplicate_rows = sum(len(items) - 1 for items in duplicate_groups)
 
-    # These are diagnostic candidate windows only; they do not filter candles.
-    in_candidate_session = sum(1 for clock in valid_clocks if "090000" <= clock <= "123000")
-    before_candidate_session = sum(1 for clock in valid_clocks if clock < "090000")
-    after_candidate_session = sum(1 for clock in valid_clocks if clock > "123000")
+    # AYAR is a gold ETF traded in the commodity-market session. This window
+    # is diagnostic only and never filters candle construction.
+    in_candidate_session = sum(1 for clock in valid_clocks if "120000" <= clock <= "180000")
+    before_candidate_session = sum(1 for clock in valid_clocks if clock < "120000")
+    after_candidate_session = sum(1 for clock in valid_clocks if clock > "180000")
+    conflicting_groups_by_field = {
+        field: sum(
+            1 for items in duplicate_groups
+            if len({signature[index] for signature in items}) > 1
+        )
+        for index, field in enumerate(("hEven", "pTran", "qTitTran", "canceled"))
+    }
     return {
         "valid_clock_rows": len(valid_clocks),
         "invalid_clock_rows": invalid_clocks,
         "earliest_clock": min(valid_clocks) if valid_clocks else None,
         "latest_clock": max(valid_clocks) if valid_clocks else None,
         "hour_counts": dict(sorted(hour_counts.items())),
-        "candidate_09_00_to_12_30_rows": in_candidate_session,
+        "candidate_12_00_to_18_00_rows": in_candidate_session,
         "before_candidate_session_rows": before_candidate_session,
         "after_candidate_session_rows": after_candidate_session,
         "candidate_session_is_diagnostic_only": True,
@@ -206,6 +214,7 @@ def _summarize_trade_timing_and_duplicates(rows):
         "duplicate_nTran_rows": duplicate_rows,
         "duplicate_groups_with_identical_trade_fields": same_signature_groups,
         "duplicate_groups_with_conflicting_trade_fields": conflicting_signature_groups,
+        "conflicting_duplicate_groups_by_field": conflicting_groups_by_field,
     }
 
 
