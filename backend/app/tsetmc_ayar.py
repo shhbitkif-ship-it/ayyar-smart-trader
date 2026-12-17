@@ -15,7 +15,7 @@ import httpx
 API_BASE = "https://cdn.tsetmc.com/api"
 SYMBOL = "عیار"
 EXPECTED_NAME_PART = "عیار"
-MAX_AGE_SECONDS = 180
+MAX_AGE_SECONDS = 5
 MAX_FUTURE_SKEW_SECONDS = 30
 TEHRAN = ZoneInfo("Asia/Tehran")
 USER_AGENT = (

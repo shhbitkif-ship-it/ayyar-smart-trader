@@ -9,7 +9,7 @@ SEARCH = {"instrumentSearch": [{
 }]}
 
 
-def _quote(*, age_seconds=20, state="مجاز", price=700000):
+def _quote(*, age_seconds=2, state="مجاز", price=700000):
     stamp = NOW - timedelta(seconds=age_seconds)
     tehran = stamp.astimezone(__import__("zoneinfo").ZoneInfo("Asia/Tehran"))
     return {"closingPriceInfo": {
@@ -47,7 +47,7 @@ def test_fresh_tradable_ayar_quote_is_converted_from_rial_to_toman():
 
 
 def test_stale_or_future_dated_ayar_quote_is_not_displayed_as_live():
-    stale = normalize_ayar_quote(SEARCH, _quote(age_seconds=181), NOW)
+    stale = normalize_ayar_quote(SEARCH, _quote(age_seconds=6), NOW)
     future = normalize_ayar_quote(SEARCH, _quote(age_seconds=-45), NOW)
     assert stale["status"] == "STALE" and stale["price"] is None
     assert future["status"] == "STALE" and future["price"] is None
@@ -75,3 +75,11 @@ def test_invalid_price_and_missing_source_timestamp_fail_closed():
     assert bad_price["status"] == "UNAVAILABLE"
     assert missing_time["status"] == "STALE"
     assert missing_time["price"] is None
+
+
+def test_ayar_quote_at_five_seconds_is_fresh_but_six_seconds_is_stale():
+    fresh = normalize_ayar_quote(SEARCH, _quote(age_seconds=5), NOW)
+    stale = normalize_ayar_quote(SEARCH, _quote(age_seconds=6), NOW)
+    assert fresh["status"] == "LIVE"
+    assert stale["status"] == "STALE"
+    assert stale["price"] is None

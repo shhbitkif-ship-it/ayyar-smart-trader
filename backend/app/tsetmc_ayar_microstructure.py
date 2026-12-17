@@ -17,7 +17,7 @@ from .tsetmc_ayar import (
 )
 
 TEHRAN = ZoneInfo("Asia/Tehran")
-MAX_TRADE_AGE_SECONDS = 180
+MAX_TRADE_AGE_SECONDS = 5
 
 
 def _records(payload: dict, key: str) -> list[dict] | None:
