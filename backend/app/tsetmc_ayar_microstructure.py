@@ -219,9 +219,11 @@ async def fetch_ayar_microstructure() -> dict:
             tape = normalize_trade_tape(tape_payload, expected_ins_code=ins_code)
             book_stamp = datetime.fromisoformat(book["exchange_timestamp"]) if book.get("exchange_timestamp") else None
             tape_stamp = datetime.fromisoformat(tape["exchange_timestamp"]) if tape.get("exchange_timestamp") else None
+            book_received = datetime.fromisoformat(book_telemetry["response_received_at"])
+            tape_received = datetime.fromisoformat(tape_telemetry["response_received_at"])
             telemetry[-2:] = [
-                add_source_age(book_telemetry, book_stamp),
-                add_source_age(tape_telemetry, tape_stamp),
+                add_source_age(book_telemetry, book_stamp, response_received_at=book_received),
+                add_source_age(tape_telemetry, tape_stamp, response_received_at=tape_received),
             ]
             status = "LIVE" if book["status"] == "LIVE" and tape["status"] == "LIVE" else "PARTIAL"
             return {
