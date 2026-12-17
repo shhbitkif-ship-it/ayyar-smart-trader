@@ -82,7 +82,7 @@ def test_trade_tape_rejects_unknown_and_boolean_cancellation_flags():
         {"insCode": "123", "nTran": 4, "dEven": d_even, "hEven": h_even,
          "pTran": 703000, "qTitTran": 30},
     ]}, expected_ins_code="123", now=NOW)
-    assert result["status"] == "LIVE"
+    assert result["status"] == "UNVERIFIED"
     assert result["accepted_count"] == 1
     assert result["cancelled_count"] == 1
     assert result["unknown_cancel_state_count"] == 2
