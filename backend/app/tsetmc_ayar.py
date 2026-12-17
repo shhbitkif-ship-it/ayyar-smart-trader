@@ -12,6 +12,8 @@ from urllib.parse import quote
 
 import httpx
 
+from .tsetmc_request_telemetry import begin_request, finish_request, add_source_age, failed_request
+
 API_BASE = "https://cdn.tsetmc.com/api"
 SYMBOL = "عیار"
 EXPECTED_NAME_PART = "عیار"
@@ -155,28 +157,51 @@ async def fetch_ayar_shadow_quote() -> dict:
     """Resolve Ayar by exact ticker/name and fetch one read-only TSETMC snapshot."""
     headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
     timeout = httpx.Timeout(8.0, connect=4.0)
+    search_span = None
+    quote_span = None
+    telemetry = []
     try:
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+            search_span = begin_request("AYAR_INSTRUMENT_SEARCH")
             search_response = await client.get(
                 f"{API_BASE}/Instrument/GetInstrumentSearch/{quote(SYMBOL, safe='')}",
                 headers=headers,
             )
+            telemetry.append(finish_request(search_span, http_status=search_response.status_code))
             search_response.raise_for_status()
             search_payload = search_response.json()
             instrument = _find_ayar_instrument(search_payload)
             if instrument is None:
-                return normalize_ayar_quote(search_payload, {})
+                result = normalize_ayar_quote(search_payload, {})
+                result["telemetry"] = telemetry
+                return result
+            quote_span = begin_request("AYAR_CLOSING_PRICE")
             quote_response = await client.get(
                 f"{API_BASE}/ClosingPrice/GetClosingPriceInfo/{instrument['insCode']}",
                 headers=headers,
             )
+            telemetry.append(finish_request(quote_span, http_status=quote_response.status_code))
             quote_response.raise_for_status()
-            return normalize_ayar_quote(search_payload, quote_response.json())
-    except (httpx.HTTPError, ValueError, TypeError):
+            result = normalize_ayar_quote(search_payload, quote_response.json())
+            source_stamp = _date_time_stamp(
+                (quote_response.json().get("closingPriceInfo") or {}).get("finalLastDate")
+                or (quote_response.json().get("closingPriceInfo") or {}).get("dEven"),
+                (quote_response.json().get("closingPriceInfo") or {}).get("lastHEven")
+                or (quote_response.json().get("closingPriceInfo") or {}).get("hEven"),
+            )
+            quote_telemetry = add_source_age(telemetry[-1], source_stamp)
+            result["telemetry"] = [*telemetry[:-1], quote_telemetry]
+            return result
+    except (httpx.HTTPError, ValueError, TypeError) as exc:
+        if quote_span is not None and (not telemetry or telemetry[-1].get("endpoint") != "AYAR_CLOSING_PRICE"):
+            telemetry.append(failed_request(quote_span, exc))
+        elif search_span is not None and not telemetry:
+            telemetry.append(failed_request(search_span, exc))
         return {
             "symbol": "AYAR", "name": "صندوق طلای عیار مفید",
             "status": "UNAVAILABLE", "price": None, "unit": "تومان/واحد",
             "source": "TSETMC", "timestamp": None,
             "reason": "TSETMC_PROVIDER_UNREACHABLE_OR_INVALID_RESPONSE",
+            "telemetry": telemetry,
             "signal_eligible": False, "execution_enabled": False,
         }
