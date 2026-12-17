@@ -157,38 +157,55 @@ async def fetch_ayar_shadow_quote() -> dict:
     """Resolve Ayar by exact ticker/name and fetch one read-only TSETMC snapshot."""
     headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
     timeout = httpx.Timeout(8.0, connect=4.0)
-    search_span = None
-    quote_span = None
     telemetry = []
     try:
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
             search_span = begin_request("AYAR_INSTRUMENT_SEARCH")
-            search_response = await client.get(
-                f"{API_BASE}/Instrument/GetInstrumentSearch/{quote(SYMBOL, safe='')}",
-                headers=headers,
-            )
+            try:
+                search_response = await client.get(
+                    f"{API_BASE}/Instrument/GetInstrumentSearch/{quote(SYMBOL, safe='')}",
+                    headers=headers,
+                )
+            except httpx.HTTPError as exc:
+                telemetry.append(failed_request(search_span, exc))
+                raise
             search_event = finish_request(search_span, http_status=search_response.status_code)
             if search_response.status_code >= 400:
                 search_event["outcome"] = "HTTP_ERROR"
             telemetry.append(search_event)
             search_response.raise_for_status()
-            search_payload = search_response.json()
+            try:
+                search_payload = search_response.json()
+            except ValueError:
+                telemetry[-1]["outcome"] = "JSON_DECODE_ERROR"
+                raise
+
             instrument = _find_ayar_instrument(search_payload)
             if instrument is None:
                 result = normalize_ayar_quote(search_payload, {})
                 result["telemetry"] = telemetry
                 return result
+
             quote_span = begin_request("AYAR_CLOSING_PRICE")
-            quote_response = await client.get(
-                f"{API_BASE}/ClosingPrice/GetClosingPriceInfo/{instrument['insCode']}",
-                headers=headers,
-            )
+            try:
+                quote_response = await client.get(
+                    f"{API_BASE}/ClosingPrice/GetClosingPriceInfo/{instrument['insCode']}",
+                    headers=headers,
+                )
+            except httpx.HTTPError as exc:
+                telemetry.append(failed_request(quote_span, exc))
+                raise
             quote_event = finish_request(quote_span, http_status=quote_response.status_code)
             if quote_response.status_code >= 400:
                 quote_event["outcome"] = "HTTP_ERROR"
             telemetry.append(quote_event)
             quote_response.raise_for_status()
-            quote_payload = quote_response.json()
+            try:
+                quote_payload = quote_response.json()
+            except ValueError:
+                telemetry[-1]["outcome"] = "JSON_DECODE_ERROR"
+                raise
+
             result = normalize_ayar_quote(search_payload, quote_payload)
             quote_body = quote_payload.get("closingPriceInfo") or {}
             source_stamp = _date_time_stamp(
@@ -196,18 +213,12 @@ async def fetch_ayar_shadow_quote() -> dict:
                 quote_body.get("lastHEven") or quote_body.get("hEven"),
             )
             response_received = datetime.fromisoformat(telemetry[-1]["response_received_at"])
-            quote_telemetry = add_source_age(
+            telemetry[-1] = add_source_age(
                 telemetry[-1], source_stamp, response_received_at=response_received
             )
-            result["telemetry"] = [*telemetry[:-1], quote_telemetry]
+            result["telemetry"] = telemetry
             return result
-    except (httpx.HTTPError, ValueError, TypeError) as exc:
-        if isinstance(exc, ValueError) and telemetry:
-            telemetry[-1]["outcome"] = "JSON_DECODE_ERROR"
-        elif quote_span is not None and (not telemetry or telemetry[-1].get("endpoint") != "AYAR_CLOSING_PRICE"):
-            telemetry.append(failed_request(quote_span, exc))
-        elif search_span is not None and not telemetry:
-            telemetry.append(failed_request(search_span, exc))
+    except (httpx.HTTPError, ValueError, TypeError):
         return {
             "symbol": "AYAR", "name": "صندوق طلای عیار مفید",
             "status": "UNAVAILABLE", "price": None, "unit": "تومان/واحد",
