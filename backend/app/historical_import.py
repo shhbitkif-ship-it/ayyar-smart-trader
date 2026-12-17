@@ -27,11 +27,7 @@ def import_dukascopy_csv(
     price_side: Literal["bid", "ask"], source_url: str,
     retrieved_at: datetime | None = None,
 ) -> tuple[list[Candle], dict]:
-    """Parse Dukascopy-node CSV without sorting, filling, or shifting timestamps.
-
-    Source timestamps are Unix epoch milliseconds in UTC at candle open.
-    The returned manifest is research-only and never grants live eligibility.
-    """
+    """Parse Dukascopy-node CSV without sorting, filling, or shifting timestamps."""
     if timeframe not in INTERVAL_MS:
         raise HistoricalImportError("Only m15 and h1 pilot intervals are supported.")
     if not source_url.startswith("https://") or not source_url.strip():
@@ -66,7 +62,23 @@ def import_dukascopy_csv(
         raise HistoricalImportError("CSV contains no candle rows.")
     audit = inspect_candle_series(candles, "15m" if timeframe == "m15" else "1h") if candles else {"status": "INVALID"}
     status = "INVALID" if row_errors or audit["status"] == "INVALID" else audit["status"]
-    session_audit = audit_session_candles(candles, timeframe) if candles else audit_session_candles([], timeframe)
+
+    # The descriptive session annotator requires strictly increasing unique
+    # timestamps. Preserve invalid raw rows in the import manifest instead of
+    # letting this secondary annotation mask the primary quality audit.
+    if candles and status != "INVALID":
+        session_audit = audit_session_candles(candles, timeframe)
+    else:
+        session_audit = {
+            "status": "SKIPPED_INVALID_INPUT",
+            "candle_count": len(candles),
+            "candles_removed": 0,
+            "interpolation_applied": False,
+            "live_eligible": False,
+            "backtest_eligible": False,
+            "note": "Session annotation skipped because the primary import audit found invalid rows or timestamps.",
+        }
+
     interval_minutes = 15 if timeframe == "m15" else 60
     annotated_gap_windows = []
     for gap in audit.get("gap_windows", []):
@@ -122,9 +134,9 @@ def write_import_artifacts(raw_path: str, timeframe: str, price_side: str, sourc
     output.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return {"manifest_path": str(output), "manifest": manifest, "candles": len(candles)}
 
+
 def main() -> None:
     import argparse
-
     parser = argparse.ArgumentParser(description="Validate Dukascopy XAU/USD historical CSV (research only).")
     parser.add_argument("csv_path")
     parser.add_argument("--timeframe", choices=("m15", "h1"), required=True)
