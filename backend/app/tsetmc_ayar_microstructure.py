@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from .tsetmc_request_telemetry import begin_request, finish_request, add_source_age
+from .tsetmc_request_telemetry import begin_request, finish_request, add_source_age, failed_request
 
 from .tsetmc_ayar import (
     API_BASE, SYMBOL, USER_AGENT, _date_time_stamp, _find_ayar_instrument,
