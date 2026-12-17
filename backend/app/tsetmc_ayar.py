@@ -167,7 +167,10 @@ async def fetch_ayar_shadow_quote() -> dict:
                 f"{API_BASE}/Instrument/GetInstrumentSearch/{quote(SYMBOL, safe='')}",
                 headers=headers,
             )
-            telemetry.append(finish_request(search_span, http_status=search_response.status_code))
+            search_event = finish_request(search_span, http_status=search_response.status_code)
+            if search_response.status_code >= 400:
+                search_event["outcome"] = "HTTP_ERROR"
+            telemetry.append(search_event)
             search_response.raise_for_status()
             search_payload = search_response.json()
             instrument = _find_ayar_instrument(search_payload)
@@ -180,20 +183,25 @@ async def fetch_ayar_shadow_quote() -> dict:
                 f"{API_BASE}/ClosingPrice/GetClosingPriceInfo/{instrument['insCode']}",
                 headers=headers,
             )
-            telemetry.append(finish_request(quote_span, http_status=quote_response.status_code))
+            quote_event = finish_request(quote_span, http_status=quote_response.status_code)
+            if quote_response.status_code >= 400:
+                quote_event["outcome"] = "HTTP_ERROR"
+            telemetry.append(quote_event)
             quote_response.raise_for_status()
-            result = normalize_ayar_quote(search_payload, quote_response.json())
+            quote_payload = quote_response.json()
+            result = normalize_ayar_quote(search_payload, quote_payload)
+            quote_body = quote_payload.get("closingPriceInfo") or {}
             source_stamp = _date_time_stamp(
-                (quote_response.json().get("closingPriceInfo") or {}).get("finalLastDate")
-                or (quote_response.json().get("closingPriceInfo") or {}).get("dEven"),
-                (quote_response.json().get("closingPriceInfo") or {}).get("lastHEven")
-                or (quote_response.json().get("closingPriceInfo") or {}).get("hEven"),
+                quote_body.get("finalLastDate") or quote_body.get("dEven"),
+                quote_body.get("lastHEven") or quote_body.get("hEven"),
             )
             quote_telemetry = add_source_age(telemetry[-1], source_stamp)
             result["telemetry"] = [*telemetry[:-1], quote_telemetry]
             return result
     except (httpx.HTTPError, ValueError, TypeError) as exc:
-        if quote_span is not None and (not telemetry or telemetry[-1].get("endpoint") != "AYAR_CLOSING_PRICE"):
+        if isinstance(exc, ValueError) and telemetry:
+            telemetry[-1]["outcome"] = "JSON_DECODE_ERROR"
+        elif quote_span is not None and (not telemetry or telemetry[-1].get("endpoint") != "AYAR_CLOSING_PRICE"):
             telemetry.append(failed_request(quote_span, exc))
         elif search_span is not None and not telemetry:
             telemetry.append(failed_request(search_span, exc))
