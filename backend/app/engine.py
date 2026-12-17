@@ -112,10 +112,19 @@ def evaluate(request: EvaluateRequest, now: datetime | None = None) -> SignalRes
         return SignalResponse(**base,action="NO_TRADE",status="STALE",reason="Higher-timeframe confirmation data is stale or future-dated.")
     cc=[c.close for c in confirm]; cf,cs=ema(cc,20),ema(cc,50)
     if not cf or not cs: return SignalResponse(**base,action="NO_TRADE",status="INSUFFICIENT_DATA",reason="At least 50 confirmation candles are required.")
-    up=regime["trend"]=="BULLISH" and regime["signal_quality"]=="GOOD" and cf[-1]>cs[-1] and 50<=momentum[-1]<=68
-    down=regime["trend"]=="BEARISH" and regime["signal_quality"]=="GOOD" and cf[-1]<cs[-1] and 32<=momentum[-1]<=50
+    from .strategy_policy import POLICY_VERSION, determine_setup_direction
+    setup_direction = determine_setup_direction(
+        trend=regime["trend"],
+        signal_quality=regime["signal_quality"],
+        confirmation_fast=cf[-1],
+        confirmation_slow=cs[-1],
+        rsi_value=momentum[-1],
+    )
+    up = setup_direction == "LONG"
+    down = setup_direction == "SHORT"
     # A detected setup is informational only. Order execution remains disabled.
-    analysis["setup_direction"] = "LONG" if up else "SHORT" if down else "NONE"
+    analysis["setup_policy_version"] = POLICY_VERSION
+    analysis["setup_direction"] = setup_direction
     analysis["setup_detected"] = bool(up or down)
     signal_candle_values = (
         latest.open, latest.high, latest.low, latest.close, latest.volume,

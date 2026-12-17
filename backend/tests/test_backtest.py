@@ -346,3 +346,34 @@ def test_walk_forward_request_validates_minimum_history_and_costs():
             test_size=60,
             fee_bps=float("inf"),
         )
+
+
+@pytest.mark.parametrize(
+    "values, expected",
+    [
+        ((99, 100, 101, 100), "BUY"),
+        ((101, 100, 99, 100), "SELL"),
+        ((101, 100, 102, 100), "NONE"),
+        ((99, 100, 98, 100), "NONE"),
+        ((100, 100, 101, 100), "BUY"),
+        ((101, 100, 100, 100), "SELL"),
+    ],
+)
+def test_shared_ema_crossover_policy_detects_only_state_transitions(values, expected):
+    from app.strategy_policy import determine_ema_crossover_event
+    previous_fast, previous_slow, current_fast, current_slow = values
+    assert determine_ema_crossover_event(
+        previous_fast=previous_fast,
+        previous_slow=previous_slow,
+        current_fast=current_fast,
+        current_slow=current_slow,
+    ) == expected
+
+
+@pytest.mark.parametrize("bad_value", [None, float("nan"), float("inf"), True, "100"])
+def test_shared_ema_crossover_policy_fails_closed_on_invalid_values(bad_value):
+    from app.strategy_policy import determine_ema_crossover_event
+    assert determine_ema_crossover_event(
+        previous_fast=99, previous_slow=100,
+        current_fast=bad_value, current_slow=100,
+    ) == "NONE"
