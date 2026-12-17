@@ -183,7 +183,10 @@ async def fetch_ayar_microstructure() -> dict:
             search_response = await client.get(
                 f"{API_BASE}/Instrument/GetInstrumentSearch/{SYMBOL}", headers=headers
             )
-            telemetry.append(finish_request(search_span, http_status=search_response.status_code))
+            search_event = finish_request(search_span, http_status=search_response.status_code)
+            if search_response.status_code >= 400:
+                search_event["outcome"] = "HTTP_ERROR"
+            telemetry.append(search_event)
             search_response.raise_for_status()
             search_payload = search_response.json()
             instrument = _find_ayar_instrument(search_payload)
@@ -203,6 +206,11 @@ async def fetch_ayar_microstructure() -> dict:
             book_response, trades_response = await asyncio.gather(book_task, trades_task)
             book_telemetry = finish_request(book_span, http_status=book_response.status_code)
             tape_telemetry = finish_request(tape_span, http_status=trades_response.status_code)
+            if book_response.status_code >= 400:
+                book_telemetry["outcome"] = "HTTP_ERROR"
+            if trades_response.status_code >= 400:
+                tape_telemetry["outcome"] = "HTTP_ERROR"
+            telemetry.extend([book_telemetry, tape_telemetry])
             book_response.raise_for_status()
             trades_response.raise_for_status()
             book_payload = book_response.json()
@@ -211,10 +219,10 @@ async def fetch_ayar_microstructure() -> dict:
             tape = normalize_trade_tape(tape_payload, expected_ins_code=ins_code)
             book_stamp = datetime.fromisoformat(book["exchange_timestamp"]) if book.get("exchange_timestamp") else None
             tape_stamp = datetime.fromisoformat(tape["exchange_timestamp"]) if tape.get("exchange_timestamp") else None
-            telemetry.extend([
+            telemetry[-2:] = [
                 add_source_age(book_telemetry, book_stamp),
                 add_source_age(tape_telemetry, tape_stamp),
-            ])
+            ]
             status = "LIVE" if book["status"] == "LIVE" and tape["status"] == "LIVE" else "PARTIAL"
             return {
                 "status": status,
@@ -229,7 +237,9 @@ async def fetch_ayar_microstructure() -> dict:
                 "execution_enabled": False,
                 "notice": "زمان دریافت سرور، زمان ثبت بورس نیست. سن داده و زمان رفت‌وبرگشت درخواست جداگانه ثبت می‌شوند؛ داده بدون زمان معتبر فقط مشاهده‌ای است.",
             }
-    except (httpx.HTTPError, ValueError, TypeError):
+    except (httpx.HTTPError, ValueError, TypeError) as exc:
+        if isinstance(exc, ValueError) and telemetry:
+            telemetry[-1]["outcome"] = "JSON_DECODE_ERROR"
         return {
             "status": "UNAVAILABLE", "symbol": "عیار",
             "instrument_code": None, "order_book": None, "trade_tape": None,
