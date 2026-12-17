@@ -195,7 +195,10 @@ async def fetch_ayar_shadow_quote() -> dict:
                 quote_body.get("finalLastDate") or quote_body.get("dEven"),
                 quote_body.get("lastHEven") or quote_body.get("hEven"),
             )
-            quote_telemetry = add_source_age(telemetry[-1], source_stamp)
+            response_received = datetime.fromisoformat(telemetry[-1]["response_received_at"])
+            quote_telemetry = add_source_age(
+                telemetry[-1], source_stamp, response_received_at=response_received
+            )
             result["telemetry"] = [*telemetry[:-1], quote_telemetry]
             return result
     except (httpx.HTTPError, ValueError, TypeError) as exc:
