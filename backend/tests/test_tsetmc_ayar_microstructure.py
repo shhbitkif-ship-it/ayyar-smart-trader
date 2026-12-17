@@ -52,9 +52,9 @@ def test_trade_tape_filters_cancelled_and_checks_identity_and_freshness():
     d_even, h_even = exchange_parts()
     payload = {"trade": [
         {"insCode": "123", "nTran": 1, "dEven": d_even, "hEven": h_even,
-         "pTran": 700000, "qTitTran": 100, "canceled": False},
+         "pTran": 700000, "qTitTran": 100, "canceled": 0},
         {"insCode": "123", "nTran": 2, "dEven": d_even, "hEven": h_even,
-         "pTran": 701000, "qTitTran": 50, "canceled": True},
+         "pTran": 701000, "qTitTran": 50, "canceled": 1},
         {"insCode": "999", "nTran": 3, "dEven": d_even, "hEven": h_even,
          "pTran": 702000, "qTitTran": 20, "canceled": False},
     ]}
@@ -70,10 +70,30 @@ def test_trade_tape_filters_cancelled_and_checks_identity_and_freshness():
     assert result["execution_enabled"] is False
 
 
+def test_trade_tape_rejects_unknown_and_boolean_cancellation_flags():
+    d_even, h_even = exchange_parts()
+    result = normalize_trade_tape({"trade": [
+        {"insCode": "123", "nTran": 1, "dEven": d_even, "hEven": h_even,
+         "pTran": 700000, "qTitTran": 100, "canceled": 0},
+        {"insCode": "123", "nTran": 2, "dEven": d_even, "hEven": h_even,
+         "pTran": 701000, "qTitTran": 50, "canceled": 1},
+        {"insCode": "123", "nTran": 3, "dEven": d_even, "hEven": h_even,
+         "pTran": 702000, "qTitTran": 20, "canceled": False},
+        {"insCode": "123", "nTran": 4, "dEven": d_even, "hEven": h_even,
+         "pTran": 703000, "qTitTran": 30},
+    ]}, expected_ins_code="123", now=NOW)
+    assert result["status"] == "UNVERIFIED"
+    assert result["accepted_count"] == 1
+    assert result["cancelled_count"] == 1
+    assert result["unknown_cancel_state_count"] == 2
+    assert result["skipped_invalid_count"] == 2
+    assert result["trades"][0]["cancel_state"] == "NOT_CANCELLED"
+
+
 def test_trade_tape_without_date_is_unverified_not_live():
     result = normalize_trade_tape({"trade": [{
         "nTran": 1, "hEven": 110000, "pTran": 700000,
-        "qTitTran": 100, "canceled": False,
+        "qTitTran": 100, "canceled": 0,
     }]}, expected_ins_code="123", now=NOW)
     assert result["status"] == "UNVERIFIED"
     assert result["trades"][0]["timestamp"] is None
@@ -84,7 +104,7 @@ def test_trade_tape_stale_rows_are_not_live():
     d_even, h_even = exchange_parts(age_seconds=181)
     result = normalize_trade_tape({"trade": [{
         "insCode": "123", "nTran": 1, "dEven": d_even, "hEven": h_even,
-        "pTran": 700000, "qTitTran": 100, "canceled": False,
+        "pTran": 700000, "qTitTran": 100, "canceled": 0,
     }]}, expected_ins_code="123", now=NOW)
     assert result["status"] == "UNVERIFIED"
     assert result["reason"] == "TRADE_TAPE_TIMESTAMP_OR_IDENTITY_NOT_VERIFIED"
