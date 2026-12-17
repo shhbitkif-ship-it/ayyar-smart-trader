@@ -346,3 +346,107 @@ def test_walk_forward_request_validates_minimum_history_and_costs():
             test_size=60,
             fee_bps=float("inf"),
         )
+
+
+@pytest.mark.parametrize(
+    "values, expected",
+    [
+        ((99, 100, 101, 100), "BUY"),
+        ((101, 100, 99, 100), "SELL"),
+        ((101, 100, 102, 100), "NONE"),
+        ((99, 100, 98, 100), "NONE"),
+        ((100, 100, 101, 100), "BUY"),
+        ((101, 100, 100, 100), "SELL"),
+    ],
+)
+def test_shared_ema_crossover_policy_detects_only_state_transitions(values, expected):
+    from app.strategy_policy import determine_ema_crossover_event
+    previous_fast, previous_slow, current_fast, current_slow = values
+    assert determine_ema_crossover_event(
+        previous_fast=previous_fast,
+        previous_slow=previous_slow,
+        current_fast=current_fast,
+        current_slow=current_slow,
+    ) == expected
+
+
+@pytest.mark.parametrize("bad_value", [None, float("nan"), float("inf"), True, "100"])
+def test_shared_ema_crossover_policy_fails_closed_on_invalid_values(bad_value):
+    from app.strategy_policy import determine_ema_crossover_event
+    assert determine_ema_crossover_event(
+        previous_fast=99, previous_slow=100,
+        current_fast=bad_value, current_slow=100,
+    ) == "NONE"
+
+
+def test_confirmation_alignment_uses_only_fully_closed_higher_timeframe_candles():
+    from app.backtest import select_completed_confirmation_candle
+    signal = Candle(
+        timestamp=datetime(2025, 1, 1, 10, 0, tzinfo=timezone.utc),
+        open=100, high=102, low=99, close=101, volume=10,
+    )
+    confirmation = [
+        Candle(timestamp=datetime(2025, 1, 1, 9, 0, tzinfo=timezone.utc),
+               open=100, high=102, low=99, close=101, volume=10),
+        Candle(timestamp=datetime(2025, 1, 1, 9, 15, tzinfo=timezone.utc),
+               open=101, high=103, low=100, close=102, volume=10),
+        Candle(timestamp=datetime(2025, 1, 1, 10, 0, tzinfo=timezone.utc),
+               open=102, high=104, low=101, close=103, volume=10),
+    ]
+    selected = select_completed_confirmation_candle(
+        confirmation, signal_candle=signal,
+        signal_timeframe_minutes=15, confirmation_timeframe_minutes=60,
+    )
+    # The 09:15 candle closes exactly at 10:15; the 10:00 candle is still open.
+    assert selected is confirmation[1]
+
+
+def test_confirmation_alignment_is_invariant_to_appended_future_candles():
+    from app.backtest import select_completed_confirmation_candle
+    signal = Candle(
+        timestamp=datetime(2025, 1, 1, 10, 0, tzinfo=timezone.utc),
+        open=100, high=102, low=99, close=101, volume=10,
+    )
+    eligible = Candle(
+        timestamp=datetime(2025, 1, 1, 9, 15, tzinfo=timezone.utc),
+        open=101, high=103, low=100, close=102, volume=10,
+    )
+    future = Candle(
+        timestamp=datetime(2025, 1, 1, 10, 0, tzinfo=timezone.utc),
+        open=102, high=104, low=101, close=103, volume=10,
+    )
+    kwargs = dict(signal_candle=signal, signal_timeframe_minutes=15,
+                  confirmation_timeframe_minutes=60)
+    before = select_completed_confirmation_candle([eligible], **kwargs)
+    after = select_completed_confirmation_candle([eligible, future], **kwargs)
+    assert before == after == eligible
+
+
+def test_confirmation_alignment_rejects_naive_or_unsorted_timestamps():
+    from app.backtest import select_completed_confirmation_candle
+    signal = Candle(
+        timestamp=datetime(2025, 1, 1, 10, 0, tzinfo=timezone.utc),
+        open=100, high=102, low=99, close=101, volume=10,
+    )
+    valid = Candle(timestamp=datetime(2025, 1, 1, 9, 0, tzinfo=timezone.utc),
+                   open=100, high=102, low=99, close=101, volume=10)
+    naive = valid.model_copy(update={"timestamp": valid.timestamp.replace(tzinfo=None)})
+    kwargs = dict(signal_candle=signal, signal_timeframe_minutes=15,
+                  confirmation_timeframe_minutes=60)
+    with pytest.raises(ValueError, match="timezone-aware"):
+        select_completed_confirmation_candle([naive], **kwargs)
+    later = valid.model_copy(update={"timestamp": valid.timestamp + timedelta(hours=2)})
+    with pytest.raises(ValueError, match="strictly increasing"):
+        select_completed_confirmation_candle([later, valid], **kwargs)
+
+
+@pytest.mark.parametrize("base_minutes,confirm_minutes", [(0, 60), (15, 0), (True, 60), (15, False)])
+def test_confirmation_alignment_rejects_invalid_timeframe_lengths(base_minutes, confirm_minutes):
+    from app.backtest import select_completed_confirmation_candle
+    signal = sample_candles()[0]
+    with pytest.raises(ValueError, match="positive integer"):
+        select_completed_confirmation_candle(
+            [], signal_candle=signal,
+            signal_timeframe_minutes=base_minutes,
+            confirmation_timeframe_minutes=confirm_minutes,
+        )
