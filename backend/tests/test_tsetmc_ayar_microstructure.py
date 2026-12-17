@@ -93,7 +93,7 @@ def test_trade_tape_rejects_unknown_and_boolean_cancellation_flags():
 def test_trade_tape_without_date_is_unverified_not_live():
     result = normalize_trade_tape({"trade": [{
         "nTran": 1, "hEven": 110000, "pTran": 700000,
-        "qTitTran": 100, "canceled": False,
+        "qTitTran": 100, "canceled": 0,
     }]}, expected_ins_code="123", now=NOW)
     assert result["status"] == "UNVERIFIED"
     assert result["trades"][0]["timestamp"] is None
@@ -104,7 +104,7 @@ def test_trade_tape_stale_rows_are_not_live():
     d_even, h_even = exchange_parts(age_seconds=181)
     result = normalize_trade_tape({"trade": [{
         "insCode": "123", "nTran": 1, "dEven": d_even, "hEven": h_even,
-        "pTran": 700000, "qTitTran": 100, "canceled": False,
+        "pTran": 700000, "qTitTran": 100, "canceled": 0,
     }]}, expected_ins_code="123", now=NOW)
     assert result["status"] == "UNVERIFIED"
     assert result["reason"] == "TRADE_TAPE_TIMESTAMP_OR_IDENTITY_NOT_VERIFIED"
