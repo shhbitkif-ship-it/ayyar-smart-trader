@@ -101,7 +101,7 @@ def test_trade_tape_without_date_is_unverified_not_live():
 
 
 def test_trade_tape_stale_rows_are_not_live():
-    d_even, h_even = exchange_parts(age_seconds=181)
+    d_even, h_even = exchange_parts(age_seconds=6)
     result = normalize_trade_tape({"trade": [{
         "insCode": "123", "nTran": 1, "dEven": d_even, "hEven": h_even,
         "pTran": 700000, "qTitTran": 100, "canceled": 0,
