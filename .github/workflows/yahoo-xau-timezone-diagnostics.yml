@@ -1,4 +1,4 @@
-name: Yahoo XAU timezone metadata diagnostics
+name: Yahoo gold timezone metadata diagnostics
 
 on:
   workflow_dispatch:
@@ -13,21 +13,24 @@ permissions:
   contents: read
 
 jobs:
-  yahoo-xau-metadata:
+  yahoo-gold-metadata:
     runs-on: ubuntu-latest
     steps:
-      - name: Compare Yahoo chart metadata and raw candle boundaries
+      - name: Probe spot candidate and futures reference without mixing instruments
         env:
-          DIAGNOSTIC_USER_AGENT: AyyarSmartTrader-Diagnostics/1.0
+          DIAGNOSTIC_USER_AGENT: AyyarSmartTrader-Diagnostics/1.1
         run: |
           python - <<'PY'
           import json, math, os, time, urllib.parse, urllib.request
           from collections import Counter
           from datetime import datetime, timezone
 
-          # Yahoo's XAUUSD=X is an independent diagnostic symbol, not proof that
-          # XAUS serves identical upstream data. Never feed this probe to signals.
-          symbol = "XAUUSD=X"
+          # XAUUSD=X is tested as a spot candidate; GC=F is COMEX gold futures.
+          # Futures are NOT spot and must never be treated as an equivalent price feed.
+          symbols = {
+              "XAUUSD=X": "spot_candidate",
+              "GC=F": "COMEX_gold_future_reference",
+          }
           now = int(time.time())
           windows = {
               "15m": (now - 5 * 86400, now, 900),
@@ -35,73 +38,73 @@ jobs:
               "1d": (now - 90 * 86400, now, 86400),
           }
           output = {}
-          for interval, (start, end, seconds) in windows.items():
-              query = urllib.parse.urlencode({
-                  "period1": start, "period2": end, "interval": interval,
-                  "includePrePost": "false"
-              })
-              url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(symbol, safe='')}?{query}"
-              req = urllib.request.Request(url, headers={
-                  "Accept": "application/json",
-                  "User-Agent": os.environ["DIAGNOSTIC_USER_AGENT"]
-              })
-              started = time.time()
-              try:
-                  with urllib.request.urlopen(req, timeout=20) as response:
-                      payload = json.loads(response.read().decode("utf-8"))
-                      status = response.status
-                  result = (((payload or {}).get("chart") or {}).get("result") or [None])[0]
-                  if not isinstance(result, dict):
-                      output[interval] = {
+          for symbol, instrument_role in symbols.items():
+              output[symbol] = {"instrument_role": instrument_role}
+              for interval, (start, end, seconds) in windows.items():
+                  query = urllib.parse.urlencode({
+                      "period1": start, "period2": end, "interval": interval,
+                      "includePrePost": "false"
+                  })
+                  url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(symbol, safe='=')}?{query}"
+                  req = urllib.request.Request(url, headers={
+                      "Accept": "application/json",
+                      "User-Agent": os.environ["DIAGNOSTIC_USER_AGENT"]
+                  })
+                  started = time.time()
+                  try:
+                      with urllib.request.urlopen(req, timeout=20) as response:
+                          payload = json.loads(response.read().decode("utf-8"))
+                          status = response.status
+                      result = (((payload or {}).get("chart") or {}).get("result") or [None])[0]
+                      if not isinstance(result, dict):
+                          output[symbol][interval] = {
+                              "http_status": status,
+                              "error": (((payload or {}).get("chart") or {}).get("error") or {}).get("description", "No chart result"),
+                              "elapsed_ms": round((time.time()-started)*1000)
+                          }
+                          continue
+                      meta = result.get("meta") or {}
+                      timestamps = result.get("timestamp") or []
+                      quote = (((result.get("indicators") or {}).get("quote") or [{}])[0])
+                      valid, malformed, offsets = [], 0, Counter()
+                      for index, stamp in enumerate(timestamps):
+                          try:
+                              stamp = int(stamp)
+                              values = [quote.get(k, [])[index] for k in ("open","high","low","close")]
+                              if not all(isinstance(v, (int,float)) and math.isfinite(v) and v > 0 for v in values):
+                                  malformed += 1
+                                  continue
+                              valid.append(stamp)
+                              offsets[stamp % seconds] += 1
+                          except (ValueError, TypeError, IndexError):
+                              malformed += 1
+                      valid.sort()
+                      output[symbol][interval] = {
                           "http_status": status,
-                          "error": (((payload or {}).get("chart") or {}).get("error") or {}).get("description", "No chart result"),
+                          "elapsed_ms": round((time.time()-started)*1000),
+                          "symbol": meta.get("symbol"),
+                          "currency": meta.get("currency"),
+                          "instrument_type": meta.get("instrumentType"),
+                          "exchange_name": meta.get("exchangeName"),
+                          "exchange_timezone_name": meta.get("exchangeTimezoneName"),
+                          "timezone": meta.get("timezone"),
+                          "gmtoffset_seconds": meta.get("gmtoffset"),
+                          "data_granularity": meta.get("dataGranularity"),
+                          "range": meta.get("range"),
+                          "bar_count": len(timestamps),
+                          "valid_ohlc_count": len(valid),
+                          "malformed_count": malformed,
+                          "first_timestamp_utc": datetime.fromtimestamp(valid[0], timezone.utc).isoformat() if valid else None,
+                          "last_timestamp_utc": datetime.fromtimestamp(valid[-1], timezone.utc).isoformat() if valid else None,
+                          "last_timestamp_age_seconds": round(time.time()-valid[-1], 2) if valid else None,
+                          "raw_boundary_offset_seconds_top": offsets.most_common(8),
+                      }
+                  except Exception as error:
+                      output[symbol][interval] = {
+                          "error_type": type(error).__name__,
+                          "error": str(error)[:180],
                           "elapsed_ms": round((time.time()-started)*1000)
                       }
-                      continue
-                  meta = result.get("meta") or {}
-                  timestamps = result.get("timestamp") or []
-                  quote = (((result.get("indicators") or {}).get("quote") or [{}])[0])
-                  valid = []
-                  malformed = 0
-                  offsets = Counter()
-                  for index, stamp in enumerate(timestamps):
-                      try:
-                          stamp = int(stamp)
-                          values = [quote.get(k, [])[index] for k in ("open","high","low","close")]
-                          if not all(isinstance(v, (int,float)) and math.isfinite(v) and v > 0 for v in values):
-                              malformed += 1
-                              continue
-                          valid.append(stamp)
-                          offsets[stamp % seconds] += 1
-                      except (ValueError, TypeError, IndexError):
-                          malformed += 1
-                  valid.sort()
-                  output[interval] = {
-                      "http_status": status,
-                      "elapsed_ms": round((time.time()-started)*1000),
-                      "symbol": meta.get("symbol"),
-                      "currency": meta.get("currency"),
-                      "instrument_type": meta.get("instrumentType"),
-                      "exchange_name": meta.get("exchangeName"),
-                      "exchange_timezone_name": meta.get("exchangeTimezoneName"),
-                      "timezone": meta.get("timezone"),
-                      "gmtoffset_seconds": meta.get("gmtoffset"),
-                      "data_granularity": meta.get("dataGranularity"),
-                      "range": meta.get("range"),
-                      "bar_count": len(timestamps),
-                      "valid_ohlc_count": len(valid),
-                      "malformed_count": malformed,
-                      "first_timestamp_utc": datetime.fromtimestamp(valid[0], timezone.utc).isoformat() if valid else None,
-                      "last_timestamp_utc": datetime.fromtimestamp(valid[-1], timezone.utc).isoformat() if valid else None,
-                      "last_timestamp_age_seconds": round(time.time()-valid[-1], 2) if valid else None,
-                      "raw_boundary_offset_seconds_top": offsets.most_common(8),
-                  }
-              except Exception as error:
-                  output[interval] = {
-                      "error_type": type(error).__name__,
-                      "error": str(error)[:180],
-                      "elapsed_ms": round((time.time()-started)*1000)
-                  }
-          print("YAHOO_XAU_TIMEZONE_DIAGNOSTICS", json.dumps(output, sort_keys=True))
-          print("DIAGNOSTIC_ONLY_NO_SIGNAL_ELIGIBILITY")
+          print("YAHOO_GOLD_TIMEZONE_DIAGNOSTICS", json.dumps(output, sort_keys=True))
+          print("DIAGNOSTIC_ONLY_NO_SIGNAL_ELIGIBILITY; GC=F_IS_FUTURES_NOT_SPOT")
           PY
