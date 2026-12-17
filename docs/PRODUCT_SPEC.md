@@ -60,3 +60,11 @@ This document consolidates the owner's master requirements. The product is inten
 - Implemented: FastAPI scaffold, NerkhAra reference-only Iranian quote adapter, XAUS spot freshness validation, stale/unavailable quote handling, Android quote dashboard, Telegram shared quote client, EMA/RSI/MACD/Bollinger/ATR/VWAP/support-resistance/Fibonacci calculations, multi-timeframe confirmation gate, risk policy and position-size calculator.
 - Not yet implemented/verified: Render deployment, live provider credentials, historical intraday OHLC ingestion, DXY/futures feed, macro/news calendar, full signal plans and expiry/history, backtest engine, validated ML, signed release APK.
 - The build pipeline must pass before an APK is called installable. No successful build is claimed in this checkpoint.
+
+
+## 10. Iran-only migration checkpoint (2026-12-12)
+- Owner-confirmed scope is Iranian gold market only; global XAU/USD is excluded.
+- The legacy global signal path is disabled at the API admission boundary. All signal requests currently fail closed with NO_TRADE.
+- AYAR/TSETMC remains read-only. No Iranian instrument is approved for live BUY/SELL signals yet.
+- Signal eligibility requires verified source timestamps, exact instrument identity, live session state, quote and NAV, bid/ask/order book, trade tape, volume/turnover, liquidity and premium/discount checks. Independent domestic-source validation and several full-session observations are required before paper-signal activation.
+- Real order execution remains disabled. Do not infer signal readiness from API health or successful CI alone.

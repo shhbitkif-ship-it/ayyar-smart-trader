@@ -63,3 +63,11 @@ A provider must pass all of these before its data can be labelled LIVE or used b
 ## Current status
 
 TSETMC is now wired as a separate read-only Ayar ETF shadow endpoint. It is not a broker feed, has no documented latency SLA, and remains excluded from the signal engine. No Iranian feed is currently approved for live signals. HedgeTech's documented stream capability is the strongest official candidate, but account entitlement and exact instrument coverage still need confirmation. Mofid/Agah public views are useful research leads, not guaranteed real-time APIs. StreamData requires token/pricing/terms confirmation. Until a provider passes the acceptance gates, the existing engine must continue to return `NO_TRADE` whenever its current source-consensus checks fail.
+
+
+## Owner scope update — 2026-12-12 (authoritative)
+The product scope is **Iranian gold market only**. Global XAU/USD, XAUS, BIQUOTE and SiftingIO are excluded from the product's signal path. Their historical diagnostics may remain in the repository for audit purposes, but must not be used to produce user-facing trading signals.
+
+The primary planned tradable instrument is the Iranian gold ETF عیار (AYAR). Domestic gold, coin and local FX quotes are separate reference series, not substitutes for an AYAR quote or order book. TSETMC's current AYAR adapter remains read-only and is not signal-eligible. No Iranian feed is approved for live signals yet.
+
+Before AYAR paper signals can be enabled, validate exact instrument identity, exchange/source timestamps, market session and halt state, quote, NAV, bid/ask/order book, trade tape, volume/turnover, spread/liquidity, premium/discount and independent domestic-source agreement over multiple full trading sessions. Missing, stale, inconsistent or incomplete inputs must return NO_TRADE. Automatic execution stays disabled.
