@@ -191,9 +191,9 @@ def _summarize_trade_timing_and_duplicates(rows):
     duplicate_extra_invalid_quantity_rows = 0
     for items in duplicate_groups:
         for _, cancellation, quantity in items[1:]:
-            if cancellation == 0 and type(quantity) is int and quantity >= 0:
+            if type(cancellation) is int and cancellation == 0 and type(quantity) is int and quantity >= 0:
                 duplicate_extra_executed_quantity += quantity
-            elif cancellation == 0:
+            elif type(cancellation) is int and cancellation == 0:
                 duplicate_extra_invalid_quantity_rows += 1
 
     # AYAR is a gold ETF traded in the commodity-market session. This window
