@@ -493,3 +493,66 @@ def test_no_setup_has_no_signal_fingerprint():
     result = evaluate(request, now)
     assert result.analysis["setup_direction"] == "NONE"
     assert result.analysis["signal_key"] is None
+
+
+def test_shared_signal_policy_preserves_existing_long_short_thresholds():
+    from app.strategy_policy import POLICY_VERSION, determine_setup_direction
+    assert POLICY_VERSION == "1.0.0"
+    assert determine_setup_direction(
+        trend="BULLISH", signal_quality="GOOD",
+        confirmation_fast=101, confirmation_slow=100, rsi_value=60,
+    ) == "LONG"
+    assert determine_setup_direction(
+        trend="BEARISH", signal_quality="GOOD",
+        confirmation_fast=99, confirmation_slow=100, rsi_value=40,
+    ) == "SHORT"
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        dict(trend="BULLISH", signal_quality="WEAK", confirmation_fast=101, confirmation_slow=100, rsi_value=60),
+        dict(trend="SIDEWAYS", signal_quality="GOOD", confirmation_fast=101, confirmation_slow=100, rsi_value=60),
+        dict(trend="BULLISH", signal_quality="GOOD", confirmation_fast=99, confirmation_slow=100, rsi_value=60),
+        dict(trend="BULLISH", signal_quality="GOOD", confirmation_fast=101, confirmation_slow=100, rsi_value=69),
+        dict(trend="BEARISH", signal_quality="GOOD", confirmation_fast=99, confirmation_slow=100, rsi_value=31),
+    ],
+)
+def test_shared_signal_policy_rejects_unconfirmed_or_out_of_range_setups(kwargs):
+    from app.strategy_policy import determine_setup_direction
+    assert determine_setup_direction(**kwargs) == "NONE"
+
+
+@pytest.mark.parametrize("bad_value", [None, float("nan"), float("inf"), True, "100"])
+def test_shared_signal_policy_fails_closed_on_invalid_indicator_values(bad_value):
+    from app.strategy_policy import determine_setup_direction
+    assert determine_setup_direction(
+        trend="BULLISH", signal_quality="GOOD",
+        confirmation_fast=bad_value, confirmation_slow=100, rsi_value=60,
+    ) == "NONE"
+
+
+def test_live_evaluator_uses_shared_market_analysis_regime():
+    from app.market_analysis import analyze_market_history
+    now = datetime.now(timezone.utc)
+    market = candles(220, 1, now - timedelta(minutes=220))
+    request = EvaluateRequest(symbol="XAUUSD", candles=market)
+    result = evaluate(request, now)
+    snapshot = analyze_market_history(market)[-1]
+    assert result.action == "NO_TRADE"
+    for field in (
+        "trend", "trend_strength", "momentum_state", "volatility_pct",
+        "volatility_regime", "trend_spread_pct", "trend_slope_pct",
+        "signal_quality",
+    ):
+        assert result.analysis[field] == snapshot[field]
+
+
+def test_exactly_200_candles_returns_insufficient_regime_without_crashing():
+    now = datetime.now(timezone.utc)
+    market = candles(200, 1, now - timedelta(minutes=200))
+    request = EvaluateRequest(symbol="XAUUSD", timeframe="1m", candles=market)
+    result = evaluate(request, now)
+    assert result.action == "NO_TRADE"
+    assert result.status == "NO_SETUP"
+    assert result.analysis["signal_quality"] == "INSUFFICIENT"
