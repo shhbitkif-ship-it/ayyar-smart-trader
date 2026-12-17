@@ -7,7 +7,7 @@ NOW = datetime(2026, 12, 2, 8, 0, 0, tzinfo=timezone.utc)
 TEHRAN = ZoneInfo("Asia/Tehran")
 
 
-def exchange_parts(age_seconds=10):
+def exchange_parts(age_seconds=2):
     stamp = NOW - timedelta(seconds=age_seconds)
     local = stamp.astimezone(TEHRAN)
     return int(local.strftime("%Y%m%d")), int(local.strftime("%H%M%S"))
@@ -39,7 +39,7 @@ def test_order_book_without_exchange_timestamp_is_observation_only():
 
 
 def test_order_book_rejects_stale_exchange_timestamp():
-    d_even, h_even = exchange_parts(age_seconds=181)
+    d_even, h_even = exchange_parts(age_seconds=6)
     result = normalize_order_book({"bestLimits": [{
         "number": 1, "pMeDem": 700000, "pMeOf": 701000,
         "dEven": d_even, "hEven": h_even,
@@ -114,3 +114,17 @@ def test_invalid_trade_schema_fails_closed():
     result = normalize_trade_tape({"trade": {}}, expected_ins_code="123", now=NOW)
     assert result["status"] == "UNAVAILABLE"
     assert result["trades"] == []
+
+
+def test_order_book_and_trade_tape_accept_exact_five_second_age():
+    d_even, h_even = exchange_parts(age_seconds=5)
+    book = normalize_order_book({"bestLimits": [{
+        "number": 1, "pMeDem": 700000, "pMeOf": 701000,
+        "dEven": d_even, "hEven": h_even,
+    }]}, now=NOW)
+    tape = normalize_trade_tape({"trade": [{
+        "insCode": "123", "nTran": 1, "dEven": d_even, "hEven": h_even,
+        "pTran": 700000, "qTitTran": 100, "canceled": 0,
+    }]}, expected_ins_code="123", now=NOW)
+    assert book["status"] == "LIVE"
+    assert tape["status"] == "LIVE"
