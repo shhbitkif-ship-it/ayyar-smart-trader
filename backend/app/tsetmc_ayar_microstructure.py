@@ -11,6 +11,8 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from .tsetmc_request_telemetry import begin_request, finish_request, add_source_age
+
 from .tsetmc_ayar import (
     API_BASE, SYMBOL, USER_AGENT, _date_time_stamp, _find_ayar_instrument,
     _positive_number,
@@ -174,11 +176,14 @@ async def fetch_ayar_microstructure() -> dict:
         "Referer": "https://www.tsetmc.com/",
     }
     timeout = httpx.Timeout(8.0, connect=4.0)
+    telemetry = []
     try:
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+            search_span = begin_request("AYAR_INSTRUMENT_SEARCH")
             search_response = await client.get(
                 f"{API_BASE}/Instrument/GetInstrumentSearch/{SYMBOL}", headers=headers
             )
+            telemetry.append(finish_request(search_span, http_status=search_response.status_code))
             search_response.raise_for_status()
             search_payload = search_response.json()
             instrument = _find_ayar_instrument(search_payload)
@@ -186,17 +191,30 @@ async def fetch_ayar_microstructure() -> dict:
                 return {
                     "status": "UNAVAILABLE", "symbol": "عیار",
                     "instrument_code": None, "order_book": None, "trade_tape": None,
+                    "telemetry": telemetry,
                     "signal_eligible": False, "execution_enabled": False,
                     "reason": "AYAR_INSTRUMENT_IDENTITY_MISSING_OR_AMBIGUOUS",
                 }
             ins_code = str(instrument["insCode"])
+            book_span = begin_request("AYAR_ORDER_BOOK")
+            tape_span = begin_request("AYAR_TRADE_TAPE")
             book_task = client.get(f"{API_BASE}/BestLimits/{ins_code}", headers=headers)
             trades_task = client.get(f"{API_BASE}/Trade/GetTrade/{ins_code}", headers=headers)
             book_response, trades_response = await asyncio.gather(book_task, trades_task)
+            book_telemetry = finish_request(book_span, http_status=book_response.status_code)
+            tape_telemetry = finish_request(tape_span, http_status=trades_response.status_code)
             book_response.raise_for_status()
             trades_response.raise_for_status()
-            book = normalize_order_book(book_response.json())
-            tape = normalize_trade_tape(trades_response.json(), expected_ins_code=ins_code)
+            book_payload = book_response.json()
+            tape_payload = trades_response.json()
+            book = normalize_order_book(book_payload)
+            tape = normalize_trade_tape(tape_payload, expected_ins_code=ins_code)
+            book_stamp = datetime.fromisoformat(book["exchange_timestamp"]) if book.get("exchange_timestamp") else None
+            tape_stamp = datetime.fromisoformat(tape["exchange_timestamp"]) if tape.get("exchange_timestamp") else None
+            telemetry.extend([
+                add_source_age(book_telemetry, book_stamp),
+                add_source_age(tape_telemetry, tape_stamp),
+            ])
             status = "LIVE" if book["status"] == "LIVE" and tape["status"] == "LIVE" else "PARTIAL"
             return {
                 "status": status,
@@ -206,14 +224,16 @@ async def fetch_ayar_microstructure() -> dict:
                 "captured_at": datetime.now(timezone.utc).isoformat(),
                 "order_book": book,
                 "trade_tape": tape,
+                "telemetry": telemetry,
                 "signal_eligible": False,
                 "execution_enabled": False,
-                "notice": "زمان دریافت سرور، زمان ثبت صرافی/بورس نیست. داده بدون زمان معتبر فقط مشاهده‌ای است و برای سیگنال یا اجرای سفارش استفاده نمی‌شود.",
+                "notice": "زمان دریافت سرور، زمان ثبت بورس نیست. سن داده و زمان رفت‌وبرگشت درخواست جداگانه ثبت می‌شوند؛ داده بدون زمان معتبر فقط مشاهده‌ای است.",
             }
     except (httpx.HTTPError, ValueError, TypeError):
         return {
             "status": "UNAVAILABLE", "symbol": "عیار",
             "instrument_code": None, "order_book": None, "trade_tape": None,
+            "telemetry": telemetry,
             "signal_eligible": False, "execution_enabled": False,
             "reason": "TSETMC_MICROSTRUCTURE_PROVIDER_UNREACHABLE_OR_INVALID_RESPONSE",
         }
