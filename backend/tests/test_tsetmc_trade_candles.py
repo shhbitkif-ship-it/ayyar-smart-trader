@@ -280,6 +280,14 @@ def test_ayar_session_diagnostics_use_noon_to_six_and_report_conflict_fields():
         "canceled": 0,
     }
 
+    # Boolean False must not be treated as the exchange's integer canceled=0.
+    bool_flag = _summarize_trade_timing_and_duplicates([
+        {"nTran": 70, "hEven": 140001, "pTran": 100, "qTitTran": 9, "canceled": False},
+        {"nTran": 70, "hEven": 140001, "pTran": 100, "qTitTran": 9, "canceled": False},
+    ])
+    assert bool_flag["duplicate_extra_executed_quantity_sum"] == 0
+    assert bool_flag["duplicate_extra_invalid_quantity_rows"] == 0
+
 
 def test_unique_ntran_candidate_reconciles_without_changing_candle_eligibility():
     from app.tsetmc_trade_candles import _reconcile_unique_transaction_numbers
