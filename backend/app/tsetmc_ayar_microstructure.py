@@ -109,11 +109,17 @@ def normalize_trade_tape(payload: dict, *, expected_ins_code: str,
         if row_code is not None and str(row_code) != str(expected_ins_code):
             skipped_identity += 1
             continue
-        if row.get("canceled") is True:
+        # TSETMC Trade/GetTradeHistory reports canceled as integer 0/1.
+        # Accept only exact integers: bool is a subclass of int in Python,
+        # but must not be treated as an exchange cancellation flag.
+        cancellation = row.get("canceled")
+        if type(cancellation) is int and cancellation == 1:
             cancelled_count += 1
             continue
-        if row.get("canceled") is not False:
+        if type(cancellation) is not int or cancellation != 0:
             unknown_cancel_state += 1
+            skipped_invalid += 1
+            continue
         price = _number(row, "pTran")
         volume = _number(row, "qTitTran")
         trade_no = row.get("nTran")
