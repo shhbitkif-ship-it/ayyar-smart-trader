@@ -246,73 +246,73 @@ jobs:
 
           assert payload.get("signal") in {"BUY", "SELL", "NO_TRADE"}, "Unknown signal"
           assert payload.get("execution_enabled") is False, "Live execution must remain disabled"
-          timeframes = payload.get("timeframes") or {}
-          assert set(timeframes) == {"15m", "60m", "1d"}, "All three timeframes must be reported"
+          sources = payload.get("market_sources") or []
+          expected_intervals = {"15m", "60m", "1d"}
+          by_interval = {item.get("interval"): item for item in sources if isinstance(item, dict)}
+          assert set(by_interval) == expected_intervals, "All three market_sources intervals must be reported"
 
           def parse_utc(value):
-              assert isinstance(value, str) and value, "Missing candle-close timestamp"
+              assert isinstance(value, str) and value, "Missing provider candle-close timestamp"
               parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-              assert parsed.tzinfo is not None, "Timestamp must include timezone"
+              assert parsed.tzinfo is not None, "Provider timestamp must include timezone"
               return parsed.astimezone(timezone.utc)
 
-          for interval, data in timeframes.items():
-              consensus = data.get("source_consensus") or {}
+          for interval in sorted(expected_intervals):
+              source = by_interval[interval]
+              consensus = source.get("source_consensus") or {}
+              quality = source.get("data_quality") or {}
+              assert isinstance(quality, dict), "Unexpected data_quality schema: " + interval
               diagnostics = consensus.get("provider_diagnostics") or []
               assert consensus.get("required_providers") == ["XAUS", "BIQUOTE"], interval
-              assert len(diagnostics) in {0, 1, 2}, interval
-              stale_provider_found = False
+              if source.get("analysis_ready") is True:
+                  assert source.get("market_status") == "LIVE", interval
+                  assert quality.get("status") == "CLEAN", interval
+                  assert source.get("source_quality") == "CONVERGED", interval
+                  assert consensus.get("status") == "CONVERGED", interval
+                  assert consensus.get("independence_status") == "VERIFIED", interval
+                  assert len(diagnostics) == 2, interval
               for provider in diagnostics:
                   assert provider.get("provider") in {"XAUS", "BIQUOTE"}, interval
                   age = provider.get("age_seconds")
                   limit = provider.get("freshness_limit_seconds")
                   age_valid = isinstance(age, (int, float)) and math.isfinite(age) and age >= 0
                   limit_valid = isinstance(limit, (int, float)) and math.isfinite(limit) and limit > 0
-                  if not age_valid or not limit_valid:
-                      stale_provider_found = True
-                      assert consensus.get("status") != "CONVERGED", "Provider without valid freshness metadata cannot be converged: " + interval
-                      continue
-                  parse_utc(provider.get("last_candle_close_at"))
-                  if age > limit:
-                      stale_provider_found = True
-                      assert consensus.get("status") != "CONVERGED", "Stale provider cannot be counted as converged: " + interval
-              if stale_provider_found:
-                  assert data.get("signal") == "NO_TRADE", "Stale provider data must fail closed: " + interval
+                  if source.get("analysis_ready") is True:
+                      assert age_valid and limit_valid, "Ready source requires provider freshness metadata: " + interval
+                      assert age <= limit, "Stale provider cannot be analysis-ready: " + interval
+                      assert provider.get("request_status") == "FULFILLED", interval
+                      parse_utc(provider.get("last_candle_close_at"))
+              if source.get("analysis_ready") is not True:
+                  assert payload.get("signal") == "NO_TRADE", "Unready timeframe must block directional signal: " + interval
+
               print("TIMEFRAME", interval, json.dumps({
-                  "signal": data.get("signal"),
-                  "source_quality": data.get("source_quality"),
+                  "market_status": source.get("market_status"),
+                  "analysis_ready": source.get("analysis_ready"),
+                  "source_quality": source.get("source_quality"),
+                  "data_quality": quality.get("status"),
                   "consensus": consensus.get("status"),
-                  "providers": diagnostics,
-                  "data_quality": data.get("data_quality"),
-                  "reason": data.get("reason"),
-                  "provider_errors": consensus.get("errors"),
-                  "max_ohlc_spread_pct": consensus.get("max_ohlc_spread_pct")
+                  "providers": [{"provider": p.get("provider"), "request_status": p.get("request_status"),
+                                 "age_seconds": p.get("age_seconds"),
+                                 "freshness_limit_seconds": p.get("freshness_limit_seconds")}
+                                for p in diagnostics]
               }, ensure_ascii=False))
 
           if payload["signal"] in {"BUY", "SELL"}:
               assert payload.get("signal_quality", {}).get("status") == "PASSED"
               assert payload.get("signal_stability", {}).get("status") == "CONFIRMED"
               assert payload.get("signal_stability", {}).get("confirmed") is True
-              assert payload.get("signal_stability", {}).get("confirmations") >= 2
-              for interval, data in timeframes.items():
-                  assert data.get("source_quality") == "CONVERGED", interval
-                  assert data.get("data_quality", {}).get("status") == "CLEAN", interval
-                  assert data.get("source_consensus", {}).get("status") == "CONVERGED", interval
-                  assert len(data.get("source_consensus", {}).get("provider_diagnostics", [])) == 2, interval
+              assert payload.get("signal_stability", {}).get("confirmations", 0) >= 2
+              assert all(by_interval[key].get("analysis_ready") is True for key in expected_intervals)
               assert payload.get("market_data_status") == "LIVE"
-              assert len(payload.get("market_sources", [])) == 3
               print("DIRECTIONAL_SIGNAL_FULLY_VERIFIED", payload["signal"])
           else:
               assert payload.get("confidence", 0) == 0, "Blocked signal must have zero confidence"
               print("NO_TRADE_FAIL_CLOSED", json.dumps({
                   "blocked_reasons": payload.get("signal_quality", {}).get("blocked_reasons"),
                   "market_data_status": payload.get("market_data_status"),
-                  "session_estimate": payload.get("session_estimate") or market_status_payload.get("session_estimate"),
-                  "provider_diagnostics": payload.get("provider_diagnostics"),
-                  "timeframe_reasons": {
-                      key: (value.get("reason") or (value.get("data_quality") or {}).get("reason"))
-                      for key, value in (payload.get("timeframes") or {}).items()
-                  },
-                  "stability": payload.get("signal_stability", {}).get("status")
+                  "stability": payload.get("signal_stability", {}).get("status"),
+                  "unready_intervals": [key for key in sorted(expected_intervals)
+                      if by_interval[key].get("analysis_ready") is not True]
               }, ensure_ascii=False))
 
           print("CONSENSUS_SAFETY_GATE_OK")
