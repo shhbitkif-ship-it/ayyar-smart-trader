@@ -3828,8 +3828,10 @@ test("Ayar snapshot reports which TSETMC endpoint failed without exposing quote 
 
 test("Ayar discovery reports bounded timeout and network-route diagnostics without guessing an instrument code",async()=>{
   const isolatedWorker=(await import("./worker_core.js?ayar-discovery-timeout-diagnostics-test")).default;
-  const originalFetch=globalThis.fetch;
+  const originalFetch=globalThis.fetch,originalTimeout=AbortSignal.timeout;
   let calls=0;
+  const timeoutValues=[];
+  AbortSignal.timeout=ms=>{timeoutValues.push(ms);return originalTimeout(ms);};
   globalThis.fetch=async()=>{
     calls++;
     throw new Error("The operation was aborted due to timeout");
@@ -3843,10 +3845,11 @@ test("Ayar discovery reports bounded timeout and network-route diagnostics witho
     assert.equal(body.endpoint_host,"cdn.tsetmc.com");
     assert.equal(body.attempts,2);
     assert.equal(calls,2);
+    assert.deepEqual(timeoutValues,[2000,2000]);
     assert.ok(body.elapsed_ms>=0);
     assert.equal(body.ins_code,undefined);
     assert.equal(body.execution_enabled,false);
-  } finally {globalThis.fetch=originalFetch;}
+  } finally {globalThis.fetch=originalFetch;AbortSignal.timeout=originalTimeout;}
 });
 
 test("Ayar discovery normalizes Arabic Yeh and Kaf variants before exact ticker matching",async()=>{
