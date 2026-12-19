@@ -1,0 +1,94 @@
+name: TSETMC AYAR production smoke
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tsetmc-ayar-smoke:
+    name: Read-only TSETMC AYAR diagnostics
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Probe deployed Worker health and AYAR snapshot
+        env:
+          API_BASE: https://ayyar-smart-trader-api.ayyar-smart-trader.workers.dev
+        run: |
+          python - <<'PY'
+          import json, os, statistics, time, urllib.request
+          from datetime import datetime, timezone
+
+          base = os.environ["API_BASE"].rstrip("/")
+          headers = {
+              "Accept": "application/json",
+              "User-Agent": "AyyarSmartTrader-TSETMC-Smoke/1.0"
+          }
+
+          def get(path, timeout=20):
+              request = urllib.request.Request(base + path, headers=headers)
+              started = time.monotonic()
+              with urllib.request.urlopen(request, timeout=timeout) as response:
+                  status = response.status
+                  payload = json.loads(response.read())
+              return status, payload, (time.monotonic() - started) * 1000
+
+          health_status, health, health_ms = get("/health", timeout=15)
+          assert health_status == 200
+          assert health.get("status") == "ok"
+          assert health.get("service") == "ayyar-smart-trader-api"
+
+          samples = []
+          for index in range(3):
+              http_status, data, elapsed_ms = get("/v1/market/ayar/snapshot", timeout=35)
+              assert http_status == 200
+              assert data.get("signal_eligible") is False, data
+              assert data.get("execution_enabled") is False, data
+              state = data.get("status")
+              assert state in {"LIVE", "PARTIAL", "UNAVAILABLE", "STALE"}, data
+
+              quote_age = data.get("quote_age_seconds")
+              quote_at = data.get("quote_at")
+              if quote_at:
+                  stamp = datetime.fromisoformat(quote_at.replace("Z", "+00:00"))
+                  quote_age = (datetime.now(timezone.utc) - stamp).total_seconds()
+
+              if state in {"LIVE", "PARTIAL"}:
+                  assert data.get("symbol") == "AYAR", data
+                  assert data.get("source") == "TSETMC", data
+                  assert data.get("market_data_role") == "DISPLAY_ONLY", data
+
+              samples.append({
+                  "sample": index + 1,
+                  "http_status": http_status,
+                  "status": state,
+                  "request_round_trip_ms": round(elapsed_ms, 1),
+                  "quote_age_seconds": round(quote_age, 1) if isinstance(quote_age, (int, float)) else None,
+                  "failed_endpoints": data.get("failed_endpoints", []),
+                  "endpoint_diagnostics": data.get("endpoint_diagnostics", []),
+                  "signal_eligible": data.get("signal_eligible"),
+                  "execution_enabled": data.get("execution_enabled")
+              })
+
+          latencies = sorted(item["request_round_trip_ms"] for item in samples)
+          ages = [item["quote_age_seconds"] for item in samples if item["quote_age_seconds"] is not None]
+          print(json.dumps({
+              "health": {"http_status": health_status, "status": health.get("status"),
+                         "round_trip_ms": round(health_ms, 1)},
+              "api_base": base,
+              "samples": samples,
+              "latency_summary_ms": {
+                  "min": round(min(latencies), 1),
+                  "median": round(statistics.median(latencies), 1),
+                  "max": round(max(latencies), 1)
+              },
+              "quote_age_summary_seconds": {
+                  "min": round(min(ages), 1),
+                  "max": round(max(ages), 1)
+              } if ages else None,
+              "signal_eligible": False,
+              "execution_enabled": False,
+              "interpretation": "UNAVAILABLE or STALE is a valid fail-closed result; this workflow measures availability and latency, not trading eligibility."
+          }, ensure_ascii=False))
+          PY
