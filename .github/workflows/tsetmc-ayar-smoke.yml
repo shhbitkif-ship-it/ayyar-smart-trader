@@ -67,6 +67,15 @@ jobs:
                   "quote_age_seconds": round(quote_age, 1) if isinstance(quote_age, (int, float)) else None,
                   "failed_endpoints": data.get("failed_endpoints", []),
                   "endpoint_diagnostics": data.get("endpoint_diagnostics", []),
+                  "discovery_diagnostics": {
+                      "reason": data.get("reason"),
+                      "failure_class": data.get("failure_class"),
+                      "endpoint_host": data.get("endpoint_host"),
+                      "attempts": data.get("attempts"),
+                      "elapsed_ms": data.get("elapsed_ms"),
+                      "result_count": data.get("result_count"),
+                      "candidate_count": data.get("candidate_count")
+                  },
                   "signal_eligible": data.get("signal_eligible"),
                   "execution_enabled": data.get("execution_enabled")
               })
