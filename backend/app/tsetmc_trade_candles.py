@@ -10,6 +10,8 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 import json
 import math
+import socket
+import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -191,9 +193,9 @@ def _summarize_trade_timing_and_duplicates(rows):
     duplicate_extra_invalid_quantity_rows = 0
     for items in duplicate_groups:
         for _, cancellation, quantity in items[1:]:
-            if type(cancellation) is int and cancellation == 0 and type(quantity) is int and quantity >= 0:
+            if cancellation == 0 and type(quantity) is int and quantity >= 0:
                 duplicate_extra_executed_quantity += quantity
-            elif type(cancellation) is int and cancellation == 0:
+            elif cancellation == 0:
                 duplicate_extra_invalid_quantity_rows += 1
 
     # AYAR is a gold ETF traded in the commodity-market session. This window
@@ -410,6 +412,33 @@ def aggregate_trade_candles(rows, date_yyyymmdd, interval_minutes):
     }
 
 
+
+def _network_error_diagnostic(error):
+    """Return sanitized transport diagnostics without exposing URLs or response data."""
+    reason = error.reason if isinstance(error, urllib.error.URLError) else error
+    if isinstance(reason, (socket.timeout, TimeoutError)):
+        category = "TIMEOUT"
+    elif isinstance(reason, socket.gaierror):
+        category = "DNS"
+    elif isinstance(reason, ssl.SSLError):
+        category = "TLS"
+    elif isinstance(reason, ConnectionError):
+        category = "CONNECTION"
+    elif isinstance(reason, OSError):
+        category = "OS_ERROR"
+    else:
+        category = "UNKNOWN"
+
+    diagnostic = {
+        "category": category,
+        "reason_type": type(reason).__name__,
+    }
+    error_number = getattr(reason, "errno", None)
+    if type(error_number) is int:
+        diagnostic["errno"] = error_number
+    return diagnostic
+
+
 def _get_json(path, timeout=8):
     request = urllib.request.Request(BASE + path, headers=HEADERS)
     try:
@@ -569,6 +598,7 @@ def run_probe():
             "status": "SOURCE_UNAVAILABLE",
             "stage": "INSTRUMENT_SEARCH",
             "error_type": type(error).__name__,
+            "network_diagnostic": _network_error_diagnostic(error),
             "signal_eligible": False,
             "execution_enabled": False,
         }, ensure_ascii=False))
@@ -664,7 +694,7 @@ def run_probe():
                 "diagnostic": error.diagnostic,
             })
         except (urllib.error.URLError, TimeoutError, OSError, ValueError, json.JSONDecodeError) as error:
-            results.append({"date": date, "status": "UNAVAILABLE", "error_type": type(error).__name__})
+            results.append({"date": date, "status": "UNAVAILABLE", "error_type": type(error).__name__, "network_diagnostic": _network_error_diagnostic(error)})
 
     print(json.dumps({
         "status": "PROBE_COMPLETE",
