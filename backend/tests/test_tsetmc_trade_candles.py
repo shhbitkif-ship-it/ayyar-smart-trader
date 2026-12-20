@@ -108,6 +108,7 @@ def test_daily_volume_reconciliation_reports_mismatch_and_fails_closed_on_unknow
     )
     assert mismatch["status"] == "MISMATCH"
     assert mismatch["volume_match"] is False
+    assert mismatch["ohlc_eligible"] is False
 
     unknown = _reconcile_daily_volume(
         {"qTotTran5J": 200, "zTotTran": 1},
@@ -116,6 +117,7 @@ def test_daily_volume_reconciliation_reports_mismatch_and_fails_closed_on_unknow
     assert unknown["status"] == "UNAVAILABLE"
     assert unknown["executed_trade_quantity_sum"] is None
     assert unknown["unknown_cancellation_rows"] == 1
+    assert unknown["ohlc_eligible"] is False
 
 
 def test_clock_rejects_float_and_bool_but_accepts_integer_and_digit_string():
