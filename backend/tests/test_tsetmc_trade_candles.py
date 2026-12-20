@@ -108,7 +108,6 @@ def test_daily_volume_reconciliation_reports_mismatch_and_fails_closed_on_unknow
     )
     assert mismatch["status"] == "MISMATCH"
     assert mismatch["volume_match"] is False
-    assert mismatch["ohlc_eligible"] is False
 
     unknown = _reconcile_daily_volume(
         {"qTotTran5J": 200, "zTotTran": 1},
@@ -117,7 +116,6 @@ def test_daily_volume_reconciliation_reports_mismatch_and_fails_closed_on_unknow
     assert unknown["status"] == "UNAVAILABLE"
     assert unknown["executed_trade_quantity_sum"] is None
     assert unknown["unknown_cancellation_rows"] == 1
-    assert unknown["ohlc_eligible"] is False
 
 
 def test_clock_rejects_float_and_bool_but_accepts_integer_and_digit_string():
@@ -327,6 +325,13 @@ def test_unique_ntran_candidate_fails_closed_on_non_clock_conflicts_or_invalid_i
     )
     assert invalid_id["status"] == "UNAVAILABLE"
     assert invalid_id["invalid_nTran_rows"] == 1
+
+    mismatch = _reconcile_unique_transaction_numbers(
+        {"qTotTran5J": 6, "zTotTran": 1},
+        [{"nTran": 11, "hEven": 120001, "pTran": 100, "qTitTran": 5, "canceled": 0}],
+    )
+    assert mismatch["status"] == "MISMATCH"
+    assert mismatch["ohlc_eligible"] is False
 
 
 def test_network_error_diagnostic_classifies_sanitized_transport_failures():
