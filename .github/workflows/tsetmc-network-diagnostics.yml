@@ -2,6 +2,9 @@ name: TSETMC network path diagnostics
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/tsetmc-network-diagnostics.yml"
 
 permissions:
   contents: read
