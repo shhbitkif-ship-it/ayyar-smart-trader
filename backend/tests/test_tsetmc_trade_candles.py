@@ -333,3 +333,36 @@ def test_unique_ntran_candidate_fails_closed_on_non_clock_conflicts_or_invalid_i
     )
     assert invalid_id["status"] == "UNAVAILABLE"
     assert invalid_id["invalid_nTran_rows"] == 1
+
+
+def test_network_error_diagnostic_classifies_sanitized_transport_failures():
+    import socket
+    import ssl
+    from app.tsetmc_trade_candles import _network_error_diagnostic
+
+    dns = _network_error_diagnostic(
+        urllib.error.URLError(socket.gaierror(-2, "name resolution failed"))
+    )
+    assert dns == {
+        "category": "DNS",
+        "reason_type": "gaierror",
+        "errno": -2,
+    }
+
+    timeout = _network_error_diagnostic(
+        urllib.error.URLError(TimeoutError("connection timed out"))
+    )
+    assert timeout["category"] == "TIMEOUT"
+    assert timeout["reason_type"] == "TimeoutError"
+
+    tls = _network_error_diagnostic(
+        urllib.error.URLError(ssl.SSLError("TLS failure"))
+    )
+    assert tls["category"] == "TLS"
+    assert tls["reason_type"] == "SSLError"
+
+    connection = _network_error_diagnostic(
+        urllib.error.URLError(ConnectionError("connection failed"))
+    )
+    assert connection["category"] == "CONNECTION"
+    assert connection["reason_type"] == "ConnectionError"
