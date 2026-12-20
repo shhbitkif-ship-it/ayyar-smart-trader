@@ -330,7 +330,7 @@ def _reconcile_unique_transaction_numbers(daily_row, trades):
         "candidate_executed_quantity_sum": executed_volume if not unavailable else None,
         "daily_volume": daily_volume,
         "volume_match": volume_match,
-        "ohlc_eligible": not unavailable and clock_conflicts == 0,
+        "ohlc_eligible": status == "MATCH" and clock_conflicts == 0,
         "notice": "Hypothetical reconciliation only; no rows are removed from candle construction.",
     }
 
