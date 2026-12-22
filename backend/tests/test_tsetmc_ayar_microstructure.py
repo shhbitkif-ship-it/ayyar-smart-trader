@@ -128,3 +128,25 @@ def test_trade_tape_empty_response_is_empty_not_live():
     assert result["trades"] == []
     assert result["signal_eligible"] is False
     assert result["execution_enabled"] is False
+
+
+
+def test_observed_tsetmc_best_limits_wire_payload_stays_untimestamped():
+    # Captured from the user's phone on 2026-12-22. TSETMC returned the
+    # actual pMeDem/qTitMeDem/pMeOf/qTitMeOf fields, but insCode and
+    # exchange timestamps were null/absent. Never promote this to LIVE.
+    payload = {"bestLimits": [
+        {"number": 1, "qTitMeDem": 10, "zOrdMeDem": 1,
+         "pMeDem": 651900.0, "pMeOf": 655000.0, "zOrdMeOf": 1,
+         "qTitMeOf": 35, "title": None, "insCode": None},
+        {"number": 2, "qTitMeDem": 120, "zOrdMeDem": 6,
+         "pMeDem": 650500.0, "pMeOf": 658607.0, "zOrdMeOf": 1,
+         "qTitMeOf": 100, "title": None, "insCode": None},
+    ]}
+    result = normalize_order_book(payload, now=NOW)
+    assert result["status"] == "OBSERVED_UNTIMESTAMPED"
+    assert result["timestamp_quality"] == "MISSING_OR_STALE"
+    assert result["levels"][0]["bid_price_toman"] == 65190
+    assert result["levels"][0]["ask_price_toman"] == 65500
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
