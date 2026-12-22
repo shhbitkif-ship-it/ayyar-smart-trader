@@ -33,6 +33,7 @@ jobs:
 
   android-apk:
     name: Build Android debug APK
+    needs: [backend-tests, worker-tests, production-smoke]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout source
@@ -52,8 +53,10 @@ jobs:
           gradle-version: '8.7'
       - name: Accept Android SDK licenses
         run: yes | sdkmanager --licenses >/dev/null
+      - name: Run Android unit tests
+        run: gradle -p android --no-daemon --stacktrace testDebugUnitTest
       - name: Build debug APK
-        run: gradle -p android --no-daemon --stacktrace testDebugUnitTest assembleDebug
+        run: gradle -p android --no-daemon --stacktrace assembleDebug
       - name: Upload Android unit test reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -93,7 +96,7 @@ jobs:
 
   production-smoke:
     name: Production API smoke tests
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - name: Check deployed Worker health and safety endpoints
