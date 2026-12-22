@@ -1445,14 +1445,23 @@ fun AyyarSimpleHome() {
     var ayarNav by remember { mutableStateOf<AyarNavUi?>(null) }
     var gold18 by remember { mutableStateOf<Result<QuoteUi>?>(null) }
 
+    // Load each source independently so a slow AYAR request cannot hold
+    // the NAV and reference-gold cards (or their UI states) in a single chain.
     LaunchedEffect(refresh) {
-        ayar = runCatching { withContext(Dispatchers.IO) { fetchAyarQuote() } }
-        ayarNav = runCatching { withContext(Dispatchers.IO) { fetchAyarNavStatus() } }
-            .getOrElse { AyarNavUi.unavailable() }
-        gold18 = runCatching { withContext(Dispatchers.IO) {
-            fetchQuotes().firstOrNull { it.symbol == "GOLD18" }
-                ?: throw IllegalStateException("قیمت مرجع طلای ۱۸ عیار موجود نیست")
-        } }
+        ayar = null
+        launch {
+            ayar = runCatching { withContext(Dispatchers.IO) { fetchAyarQuote() } }
+        }
+        launch {
+            ayarNav = runCatching { withContext(Dispatchers.IO) { fetchAyarNavStatus() } }
+                .getOrElse { AyarNavUi.unavailable() }
+        }
+        launch {
+            gold18 = runCatching { withContext(Dispatchers.IO) {
+                fetchQuotes().firstOrNull { it.symbol == "GOLD18" }
+                    ?: throw IllegalStateException("قیمت مرجع طلای ۱۸ عیار موجود نیست")
+            } }
+        }
     }
     LaunchedEffect(Unit) {
         while (true) {
