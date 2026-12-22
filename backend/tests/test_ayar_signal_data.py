@@ -51,3 +51,39 @@ def test_ayar_signal_route_fails_closed_when_verified_trades_unavailable(monkeyp
     assert body["analysis"]["signal_blocked_by_data_quality"] is True
     assert body["analysis"]["client_candles_ignored"] is True
     assert body["analysis"]["execution_enabled"] is False
+
+
+
+def test_ayar_signal_route_requires_independent_source_even_when_tsetmc_passes(monkeypatch):
+    import app.main as main
+
+    async def tsetmc_only(_timeframe):
+        return {
+            "status": "LIVE",
+            "reason": None,
+            "candles": [],
+            "confirmation_candles": [],
+            "metadata": {
+                "signal_eligible": False,
+                "execution_enabled": False,
+                "independent_source_verified": False,
+                "independent_source_status": "NOT_AVAILABLE",
+            },
+        }
+
+    monkeypatch.setattr(main, "fetch_verified_ayar_signal_candles", tsetmc_only)
+    from fastapi.testclient import TestClient
+    client = TestClient(main.app)
+    response = client.post("/v1/signals/evaluate", json={
+        "symbol": "AYAR",
+        "timeframe": "1m",
+        "candles": [{
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "open": 1000, "high": 1001, "low": 999, "close": 1000,
+        }],
+    })
+    assert response.status_code == 200
+    body = response.json()
+    assert body["action"] == "NO_TRADE"
+    assert body["analysis"]["signal_blocked_by_data_quality"] is True
+    assert body["analysis"]["execution_enabled"] is False
