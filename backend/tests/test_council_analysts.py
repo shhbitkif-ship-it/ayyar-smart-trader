@@ -1,0 +1,106 @@
+from datetime import datetime, timedelta, timezone
+
+from app.council.data_integrity import AYAR_INSCODE
+from app.council.microstructure_analyst import analyze_ayar_microstructure
+from app.council.technical_analyst import analyze_ayar_candles
+from app.schemas import Candle
+
+NOW = datetime(2026, 12, 22, 10, 0, tzinfo=timezone.utc)
+PROVENANCE = {
+    "symbol": "AYAR", "instrument_code": AYAR_INSCODE,
+    "source": "TSETMC", "provenance_verified": True,
+    "data_status": "LIVE", "ohlc_type": "COMPLETED_CANDLES",
+}
+
+
+def candles(count=220):
+    start = NOW - timedelta(minutes=count)
+    rows = []
+    for i in range(count):
+        close = 650000 + i * 10
+        rows.append(Candle(
+            timestamp=start + timedelta(minutes=i),
+            open=close - 3, high=close + 5, low=close - 5, close=close,
+            volume=1000,
+        ))
+    return rows
+
+
+def live_microstructure():
+    stamp = NOW - timedelta(seconds=5)
+    iso = stamp.isoformat()
+    return {
+        "status": "LIVE", "symbol": "AYAR", "instrument_code": AYAR_INSCODE,
+        "order_book": {
+            "status": "LIVE", "timestamp_quality": "EXCHANGE", "exchange_timestamp": iso,
+            "levels": [
+                {"bid_price_toman": 65000, "bid_volume_units": 100, "ask_price_toman": 65010, "ask_volume_units": 80},
+                {"bid_price_toman": 64990, "bid_volume_units": 50, "ask_price_toman": 65020, "ask_volume_units": 70},
+            ],
+        },
+        "trade_tape": {
+            "status": "LIVE", "timestamp_quality": "EXCHANGE", "exchange_timestamp": iso,
+            "trades": [{"price_toman_per_unit": 65005, "volume_units": 10, "cancel_state": "NOT_CANCELLED"}],
+        },
+    }
+
+
+def test_technical_analyst_blocks_quote_only_or_missing_provenance():
+    result = analyze_ayar_candles(candles(), {}, timeframe="1m", now=NOW)
+    assert result["status"] == "BLOCKED"
+    assert result["candidate"] == "WAIT"
+    assert result["signal_eligible"] is False
+
+
+def test_technical_analyst_rejects_unverified_ohlc():
+    bad = {**PROVENANCE, "provenance_verified": False}
+    result = analyze_ayar_candles(candles(), bad, timeframe="1m", now=NOW)
+    assert result["status"] == "BLOCKED"
+    assert result["candidate"] == "WAIT"
+
+
+def test_technical_analyst_computes_features_only_with_verified_ayar_ohlc():
+    result = analyze_ayar_candles(candles(), PROVENANCE, timeframe="1m", now=NOW)
+    assert result["status"] == "FEATURES_ONLY"
+    assert result["features"]["ema20"] > 0
+    assert 0 <= result["features"]["rsi14"] <= 100
+    assert result["candidate"] == "WAIT"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+
+
+def test_technical_analyst_rejects_stale_candles():
+    old = NOW - timedelta(hours=2)
+    result = analyze_ayar_candles(candles(), PROVENANCE, timeframe="1m", now=old)
+    assert result["status"] == "STALE"
+
+
+def test_microstructure_reports_spread_depth_and_imbalance_only():
+    result = analyze_ayar_microstructure(live_microstructure(), now=NOW)
+    assert result["status"] == "OBSERVATION_ONLY"
+    assert result["features"]["best_bid_toman"] == 65000
+    assert result["features"]["best_ask_toman"] == 65010
+    assert result["features"]["spread_toman"] == 10
+    assert result["candidate"] == "WAIT"
+    assert result["signal_eligible"] is False
+
+
+def test_microstructure_rejects_untimestamped_book():
+    snapshot = live_microstructure()
+    snapshot["order_book"]["timestamp_quality"] = "MISSING_OR_STALE"
+    result = analyze_ayar_microstructure(snapshot, now=NOW)
+    assert result["status"] == "BLOCKED"
+
+
+def test_microstructure_rejects_crossed_book():
+    snapshot = live_microstructure()
+    snapshot["order_book"]["levels"][0]["ask_price_toman"] = 64990
+    result = analyze_ayar_microstructure(snapshot, now=NOW)
+    assert result["status"] == "INVALID"
+
+
+def test_microstructure_rejects_unverified_trade_cancel_state():
+    snapshot = live_microstructure()
+    snapshot["trade_tape"]["trades"][0]["cancel_state"] = "UNKNOWN"
+    result = analyze_ayar_microstructure(snapshot, now=NOW)
+    assert result["status"] == "BLOCKED"
