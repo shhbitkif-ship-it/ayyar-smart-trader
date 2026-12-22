@@ -140,8 +140,8 @@ def normalize_trade_tape(payload: dict, *, expected_ins_code: str,
     latest = max(stamps) if stamps else None
     age = (now.astimezone(timezone.utc) - latest).total_seconds() if latest else None
     timestamp_valid = age is not None and -30 <= age <= MAX_TRADE_AGE_SECONDS
-    status = "LIVE" if normalized and timestamp_valid and not skipped_identity else (
-        "UNVERIFIED" if normalized else "EMPTY"
+    status = "LIVE" if normalized and timestamp_valid and not skipped_identity and not skipped_invalid else (
+        "UNVERIFIED" if normalized or skipped_invalid or skipped_identity else "EMPTY"
     )
     return {
         "status": status,
