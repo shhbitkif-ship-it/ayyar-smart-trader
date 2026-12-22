@@ -127,10 +127,10 @@ async def evaluate_signal(payload: EvaluateRequest):
             )
         verified_ayar = await fetch_verified_ayar_signal_candles(payload.timeframe)
         verified_meta = verified_ayar.get("metadata") if isinstance(verified_ayar.get("metadata"), dict) else {}
-        if verified_ayar.get("status") != "LIVE":
+        if (verified_ayar.get("status") != "LIVE" or verified_meta.get("independent_source_verified") is not True):
             return SignalResponse(
                 symbol=symbol, action="NO_TRADE", status="NO_SETUP",
-                reason="سیگنال عیار مسدود است: داده زنده و تطبیق‌شده معاملات امروز در دسترس نیست.",
+                reason="سیگنال عیار مسدود است: داده زنده یا تأیید مستقل از منبع دوم در دسترس نیست.",
                 evaluated_at=datetime.now(timezone.utc),
                 analysis={
                     "market_data_status":verified_ayar.get("reason","AYAR_DATA_UNAVAILABLE"),
