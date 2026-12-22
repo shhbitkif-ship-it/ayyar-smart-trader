@@ -33,6 +33,7 @@ jobs:
 
   android-apk:
     name: Build Android debug APK
+    needs: [backend-tests, worker-tests]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout source
