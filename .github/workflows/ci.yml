@@ -348,9 +348,9 @@ jobs:
                   elapsed_ms = round((time.monotonic() - started) * 1000)
                   html = body[:1_000_000].decode("utf-8", "replace")
                   title_match = re.search(r"<title[^>]*>(.*?)</title>", html, re.I | re.S)
-                  title = re.sub(r"\\s+", " ", title_match.group(1)).strip() if title_match else None
+                  title = re.sub(r"\s+", " ", title_match.group(1)).strip() if title_match else None
                   scripts = sorted(set(re.findall(
-                      r"<script[^>]+src=['\\"]([^'\\"]+)['\\"]",
+                      r'<script[^>]+src="([^"]+)"',
                       html, re.I
                   )))
                   print({
