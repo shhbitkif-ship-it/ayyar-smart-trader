@@ -37,7 +37,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-data class AyarQuoteUi(val name:String,val price:String,val unit:String,val source:String,val status:String,val timestamp:String,val notice:String)
+data class AyarQuoteUi(val name:String,val price:String,val unit:String,val source:String,val status:String,val timestamp:String,val notice:String,val priceLabel:String = "قیمت آخرین معامله")
 data class QuoteUi(val symbol:String,val name:String,val price:String,val unit:String,val source:String,val status:String,val timestamp:String)
 data class HistoryPoint(val date:String,val value:Double)
 data class HistoryUi(val symbol:String,val points:List<HistoryPoint>,val note:String)
@@ -118,7 +118,7 @@ class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState
    LazyColumn(Modifier.fillMaxSize().padding(innerPadding).padding(horizontal=16.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
     item {
      Text("عیار هوشمند",color=gold,fontSize=25.sp,fontWeight=FontWeight.Bold)
-     Text("Ayyar Smart Trader • نسخه 0.9.7",color=muted,fontSize=11.sp)
+     Text("Ayyar Smart Trader • نسخه ${BuildConfig.VERSION_NAME}",color=muted,fontSize=11.sp)
      Text(when(selectedTab){0->"بازار و قیمت‌ها";1->"حساب و معاملات آزمایشی";2->"تحلیل و ارزیابی استراتژی";else->"مدیریت سرمایه و کنترل ریسک"},color=Color.White,fontSize=14.sp,fontWeight=FontWeight.SemiBold)
     }
     if(selectedTab==0) {
@@ -948,7 +948,8 @@ private fun fetchAyarQuote(): AyarQuoteUi {
                 root.optString("source", "TSETMC"),
                 root.optString("status", "UNAVAILABLE"),
                 root.optString("timestamp", "—"),
-                root.optString("notice", "")
+                root.optString("notice", ""),
+                root.optString("price_label", "قیمت آخرین معامله")
             )
         } finally { connection.disconnect() }
     }
@@ -978,57 +979,59 @@ private fun fetchAyarQuoteDirectFromTsetmc(): AyarQuoteUi {
     searchConnection.connectTimeout = 5000
     searchConnection.readTimeout = 7000
     searchConnection.setRequestProperty("Accept", "application/json")
+    searchConnection.setRequestProperty("User-Agent", "Mozilla/5.0 AyyarSmartTrader/1.0")
     val searchPayload = try {
         if (searchConnection.responseCode !in 200..299)
             throw IllegalStateException("TSETMC search HTTP " + searchConnection.responseCode)
         org.json.JSONTokener(searchConnection.inputStream.bufferedReader().use { it.readText() }).nextValue()
     } finally { searchConnection.disconnect() }
-    val rows = when (searchPayload) {
-        is org.json.JSONArray -> searchPayload
-        is JSONObject -> searchPayload.optJSONArray("instrumentSearch")
-            ?: searchPayload.optJSONArray("instrumentsearch")
-        else -> null
-    } ?: throw IllegalStateException("TSETMC instrument search schema unavailable")
-    val matches = (0 until rows.length()).mapNotNull { index ->
-        rows.optJSONObject(index)?.takeIf { row ->
-            row.optString("lVal18AFC").replace("ي", "ی").replace("ى", "ی").trim() == "عیار" &&
-                row.optString("insCode").matches(Regex("\\d{8,20}"))
+
+    val insCode = AyarTsetmcParser.findAyarInstrument(searchPayload)
+    val zone = ZoneId.of("Asia/Tehran")
+    val live = runCatching {
+        val parsed = AyarTsetmcParser.parseLiveQuote(
+            getJson("ClosingPrice/GetClosingPriceInfo/" + insCode)
+        )
+        val instant = parsed.tradedAt.atZone(zone).toInstant()
+        val age = java.time.Duration.between(instant, java.time.Instant.now()).seconds
+        require(age in 0L..1200L) { "TSETMC live AYAR quote is stale or future-dated" }
+        AyarQuoteUi(
+            "صندوق طلای عیار", String.format(Locale.US, "%,.0f", parsed.price),
+            "ریال/واحد", "TSETMC مستقیم از گوشی", "LIVE",
+            parsed.tradedAt.format(DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss")),
+            "قیمت آخرین معامله؛ عمر داده $age ثانیه. فقط نمایشی؛ بدون سیگنال و اجرای معامله.",
+            "قیمت آخرین معامله"
+        )
+    }.getOrNull()
+    if (live != null) return live
+
+    // When the exchange is closed, show the latest verified daily close as historical,
+    // never label it as a live quote or use it for signal generation.
+    val today = java.time.LocalDate.now(zone)
+    var lastFailure: Throwable? = null
+    for (offset in 0L..14L) {
+        val date = today.minusDays(offset).format(DateTimeFormatter.BASIC_ISO_DATE)
+        val historical = runCatching {
+            val parsed = AyarTsetmcParser.parseDailyClose(
+                getJson("ClosingPrice/GetClosingPriceDaily/" + insCode + "/" + date)
+            )
+            val instant = parsed.tradedAt.atZone(zone).toInstant()
+            val age = java.time.Duration.between(instant, java.time.Instant.now()).seconds
+            require(age in 0L..1209600L) { "TSETMC daily close is outside the 14-day display window" }
+            AyarQuoteUi(
+                "صندوق طلای عیار", String.format(Locale.US, "%,.0f", parsed.price),
+                "ریال/واحد", "TSETMC آخرین قیمت پایانی", "HISTORICAL",
+                parsed.tradedAt.format(DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss")),
+                "این آخرین قیمت پایانی ثبت‌شده است، نه قیمت لحظه‌ای. فقط نمایشی؛ بدون سیگنال و اجرای معامله.",
+                "آخرین قیمت پایانی"
+            )
         }
+        if (historical.isSuccess) return historical.getOrThrow()
+        lastFailure = historical.exceptionOrNull()
     }
-    if (matches.size != 1) throw IllegalStateException("TSETMC AYAR identity is not unique")
-    val insCode = matches.single().getString("insCode")
-    if (insCode != "34144395039913458")
-        throw IllegalStateException("TSETMC AYAR identity does not match the confirmed instrument")
-
-    val quoteRoot = getJson("ClosingPrice/GetClosingPriceInfo/" + insCode)
-    val quote = quoteRoot.optJSONObject("closingPriceInfo")
-        ?: throw IllegalStateException("TSETMC quote payload unavailable")
-    val rawPrice = quote.optDouble("pDrCotVal", Double.NaN)
-    if (!rawPrice.isFinite() || rawPrice <= 0 || quote.optString("insCode") != insCode)
-        throw IllegalStateException("TSETMC quote identity or price is invalid")
-
-    val date = quote.optInt("dEven", 0).toString().padStart(8, '0')
-    val time = quote.optInt("hEven", -1)
-    if (date.length != 8 || time < 0)
-        throw IllegalStateException("TSETMC quote timestamp unavailable")
-    val localTime = java.time.LocalDateTime.of(
-        date.substring(0, 4).toInt(), date.substring(4, 6).toInt(),
-        date.substring(6, 8).toInt(), time / 10000, (time / 100) % 100, time % 100
-    )
-    val instant = localTime.atZone(ZoneId.of("Asia/Tehran")).toInstant()
-    val ageSeconds = java.time.Duration.between(instant, java.time.Instant.now()).seconds
-    if (ageSeconds !in -30L..1200L)
-        throw IllegalStateException("TSETMC AYAR quote is stale or future-dated")
-
-    return AyarQuoteUi(
-        "صندوق طلای عیار",
-        String.format(Locale.US, "%,.0f", rawPrice),
-        "ریال/واحد",
-        "TSETMC مستقیم از گوشی",
-        "DISPLAY_ONLY",
-        localTime.format(DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss")),
-        "قیمت مستقیم و فقط نمایشی از TSETMC؛ عمر داده " + ageSeconds.coerceAtLeast(0) +
-            " ثانیه. بدون سیگنال و بدون اجرای معامله."
+    throw IllegalStateException(
+        "قیمت زنده و آخرین قیمت پایانی عیار دریافت نشد؛ " +
+            (lastFailure?.message ?: "پاسخ معتبر از TSETMC موجود نیست")
     )
 }
 private fun fetchQuotes():List<QuoteUi>{
@@ -1614,8 +1617,8 @@ fun AyyarSimpleHome() {
                                 }
                                 ayarValue == null -> Text("پاسخ قیمت نماد عیار نامعتبر است.", color = Color(0xFFFFB86B), fontSize = 12.sp)
                                 else -> {
-                                    AyyarPriceRow("قیمت آخرین معامله", ayarValue.price + " " + ayarValue.unit)
-                                    AyyarPriceRow("وضعیت", if (ayarFresh) "تازه و مجاز" else "قدیمی / غیرقابل معامله")
+                                    AyyarPriceRow(ayarValue.priceLabel, ayarValue.price + " " + ayarValue.unit)
+                                    AyyarPriceRow("وضعیت", if (ayarFresh) "داده زنده و تازه" else if (ayarValue.status == "HISTORICAL") "آخرین قیمت پایانی؛ غیرلحظه‌ای" else "فقط نمایشی؛ غیرقابل معامله")
                                     AyyarPriceRow("منبع", ayarValue.source)
                                     AyyarPriceRow("زمان آخرین معامله", formatLocalTimestamp(ayarValue.timestamp))
                                 }
@@ -1626,7 +1629,7 @@ fun AyyarSimpleHome() {
                                 color = muted, fontSize = 10.sp, lineHeight = 16.sp
                             )
                             Text(
-                                "قیمت TSETMC بر حسب تومان/واحد صندوق است؛ این عدد نه قیمت هر گرم طلاست و نه تضمین‌کننده قیمت اجرای سفارش در کارگزاری.",
+                                "واحد قیمت نمایش‌داده‌شده: ${ayarValue?.unit ?: "نامشخص"}. این عدد قیمت هر گرم طلا نیست و تضمین‌کننده قیمت اجرای سفارش در کارگزاری هم نیست.",
                                 color = muted, fontSize = 10.sp, lineHeight = 16.sp
                             )
                         }
