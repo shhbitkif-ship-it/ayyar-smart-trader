@@ -88,7 +88,8 @@ async def fetch_verified_ayar_signal_candles(timeframe: str) -> dict:
                 "daily_reconciliation":reconciliation,"trade_quality_1m":quality_1m,
                 "trade_quality_5m":quality_5m,"completed_1m_candles":len(entry),
                 "completed_5m_candles":len(confirm),"duplicate_rows_accepted":False,
-                "synthetic_candles_created":False,"signal_eligible":False,
+                "synthetic_candles_created":False,"independent_source_verified":False,
+                "independent_source_status":"NOT_AVAILABLE","signal_eligible":False,
                 "execution_enabled":False}
             if len(entry) < 200 or len(confirm) < 50:
                 return _blocked("AYAR_COMPLETED_CANDLE_HISTORY_INSUFFICIENT",
