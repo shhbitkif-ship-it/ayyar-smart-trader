@@ -327,6 +327,13 @@ def test_unique_ntran_candidate_fails_closed_on_non_clock_conflicts_or_invalid_i
     assert invalid_id["status"] == "UNAVAILABLE"
     assert invalid_id["invalid_nTran_rows"] == 1
 
+    mismatch = _reconcile_unique_transaction_numbers(
+        {"qTotTran5J": 6, "zTotTran": 1},
+        [{"nTran": 11, "hEven": 120001, "pTran": 100, "qTitTran": 5, "canceled": 0}],
+    )
+    assert mismatch["status"] == "MISMATCH"
+    assert mismatch["ohlc_eligible"] is False
+
 
 def test_network_error_diagnostic_classifies_sanitized_transport_failures():
     import socket
