@@ -1526,10 +1526,16 @@ fun AyyarSimpleHome() {
     var ayarNav by remember { mutableStateOf<AyarNavUi?>(null) }
     var gold18 by remember { mutableStateOf<Result<QuoteUi>?>(null) }
 
+    // Load the three independent sources concurrently so a slow AYAR/TSETMC
+    // request cannot delay the reference 18K gold price or NAV status.
     LaunchedEffect(refresh) {
         ayar = runCatching { withContext(Dispatchers.IO) { fetchAyarQuote() } }
+    }
+    LaunchedEffect(refresh) {
         ayarNav = runCatching { withContext(Dispatchers.IO) { fetchAyarNavStatus() } }
             .getOrElse { AyarNavUi.unavailable() }
+    }
+    LaunchedEffect(refresh) {
         gold18 = runCatching { withContext(Dispatchers.IO) {
             fetchQuotes().firstOrNull { it.symbol == "GOLD18" }
                 ?: throw IllegalStateException("قیمت مرجع طلای ۱۸ عیار موجود نیست")
