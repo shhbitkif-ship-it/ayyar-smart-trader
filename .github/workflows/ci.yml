@@ -321,3 +321,60 @@ jobs:
               "execution_enabled": policy["execution_enabled"]
           }, ensure_ascii=False))
           PY
+
+  official-ayar-portal-probe:
+    name: Official Ayar portal read-only connectivity
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Probe official Ayar portal homepage
+        run: |
+          python - <<'PY'
+          import re
+          import time
+          import urllib.error
+          import urllib.request
+
+          url = "https://ayar.mofidfund.com/"
+          request = urllib.request.Request(url, headers={
+              "User-Agent": "AyyarSmartTrader-ReadOnlyProbe/1.0",
+              "Accept": "text/html,application/xhtml+xml",
+          })
+          started = time.monotonic()
+          try:
+              with urllib.request.urlopen(request, timeout=12) as response:
+                  body = response.read(1_000_001)
+                  elapsed_ms = round((time.monotonic() - started) * 1000)
+                  html = body[:1_000_000].decode("utf-8", "replace")
+                  title_match = re.search(r"<title[^>]*>(.*?)</title>", html, re.I | re.S)
+                  title = re.sub(r"\\s+", " ", title_match.group(1)).strip() if title_match else None
+                  scripts = sorted(set(re.findall(
+                      r"<script[^>]+src=['\\"]([^'\\"]+)['\\"]",
+                      html, re.I
+                  )))
+                  print({
+                      "http_status": response.status,
+                      "elapsed_ms": elapsed_ms,
+                      "content_type": response.headers.get("Content-Type"),
+                      "cache_control": response.headers.get("Cache-Control"),
+                      "last_modified": response.headers.get("Last-Modified"),
+                      "body_bytes_read": len(body),
+                      "body_truncated": len(body) > 1_000_000,
+                      "page_title": title,
+                      "script_assets": scripts[:30],
+                      "nav_value_extracted": False,
+                      "raw_html_printed": False,
+                  })
+                  if response.status != 200:
+                      raise SystemExit("Official portal returned a non-200 status")
+          except (urllib.error.URLError, TimeoutError) as exc:
+              print({
+                  "http_status": "UNREACHABLE",
+                  "elapsed_ms": round((time.monotonic() - started) * 1000),
+                  "error_type": type(exc).__name__,
+                  "error": str(exc)[:240],
+                  "nav_value_extracted": False,
+              })
+              raise SystemExit(1)
+          PY
