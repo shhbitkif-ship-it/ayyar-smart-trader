@@ -1600,7 +1600,18 @@ fun AyyarSimpleHome() {
                         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             when {
                                 ayar == null -> Text("در حال دریافت قیمت نماد عیار از TSETMC…", color = muted, fontSize = 12.sp)
-                                ayar?.isFailure == true -> Text("اطلاعات نماد عیار فعلاً در دسترس نیست؛ قیمت نمایش داده نمی‌شود.", color = Color(0xFFFFB86B), fontSize = 12.sp)
+                                ayar?.isFailure == true -> {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text("اطلاعات نماد عیار فعلاً در دسترس نیست؛ قیمت نمایش داده نمی‌شود.", color = Color(0xFFFFB86B), fontSize = 12.sp)
+                                        val failure = ayar?.exceptionOrNull()
+                                        if (failure != null) {
+                                            Text(
+                                                "جزئیات فنی: ${failure.javaClass.simpleName}: ${failure.message ?: "بدون شرح"}",
+                                                color = muted, fontSize = 10.sp, lineHeight = 15.sp
+                                            )
+                                        }
+                                    }
+                                }
                                 ayarValue == null -> Text("پاسخ قیمت نماد عیار نامعتبر است.", color = Color(0xFFFFB86B), fontSize = 12.sp)
                                 else -> {
                                     AyyarPriceRow("قیمت آخرین معامله", ayarValue.price + " " + ayarValue.unit)
