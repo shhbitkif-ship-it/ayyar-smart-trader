@@ -959,11 +959,11 @@ private fun fetchAyarQuote(): AyarQuoteUi {
 
 private fun fetchAyarQuoteDirectFromTsetmc(): AyarQuoteUi {
     val base = "https://cdn.tsetmc.com/api/"
-    fun getJson(path: String): JSONObject {
+    fun getJson(path: String, connectTimeoutMs: Int = 5000, readTimeoutMs: Int = 7000): JSONObject {
         val connection = URL(base + path).openConnection() as HttpURLConnection
         connection.requestMethod = "GET"
-        connection.connectTimeout = 5000
-        connection.readTimeout = 7000
+        connection.connectTimeout = connectTimeoutMs
+        connection.readTimeout = readTimeoutMs
         connection.setRequestProperty("Accept", "application/json")
         connection.setRequestProperty("User-Agent", "Mozilla/5.0 AyyarSmartTrader/1.0")
         try {
@@ -1009,15 +1009,15 @@ private fun fetchAyarQuoteDirectFromTsetmc(): AyarQuoteUi {
     // never label it as a live quote or use it for signal generation.
     val today = java.time.LocalDate.now(zone)
     var lastFailure: Throwable? = null
-    for (offset in 0L..14L) {
+    for (offset in 0L..7L) {
         val date = today.minusDays(offset).format(DateTimeFormatter.BASIC_ISO_DATE)
         val historical = runCatching {
             val parsed = AyarTsetmcParser.parseDailyClose(
-                getJson("ClosingPrice/GetClosingPriceDaily/" + insCode + "/" + date)
+                getJson("ClosingPrice/GetClosingPriceDaily/" + insCode + "/" + date, 2000, 2500)
             )
             val instant = parsed.tradedAt.atZone(zone).toInstant()
             val age = java.time.Duration.between(instant, java.time.Instant.now()).seconds
-            require(age in 0L..1209600L) { "TSETMC daily close is outside the 14-day display window" }
+            require(age in 0L..604800L) { "TSETMC daily close is outside the 7-day display window" }
             AyarQuoteUi(
                 "صندوق طلای عیار", String.format(Locale.US, "%,.0f", parsed.price),
                 "ریال/واحد", "TSETMC آخرین قیمت پایانی", "HISTORICAL",
@@ -1620,7 +1620,7 @@ fun AyyarSimpleHome() {
                                     AyyarPriceRow(ayarValue.priceLabel, ayarValue.price + " " + ayarValue.unit)
                                     AyyarPriceRow("وضعیت", if (ayarFresh) "داده زنده و تازه" else if (ayarValue.status == "HISTORICAL") "آخرین قیمت پایانی؛ غیرلحظه‌ای" else "فقط نمایشی؛ غیرقابل معامله")
                                     AyyarPriceRow("منبع", ayarValue.source)
-                                    AyyarPriceRow("زمان آخرین معامله", formatLocalTimestamp(ayarValue.timestamp))
+                                    AyyarPriceRow(if (ayarValue.status == "HISTORICAL") "زمان ثبت قیمت پایانی" else "زمان آخرین معامله", formatLocalTimestamp(ayarValue.timestamp))
                                 }
                             }
                             AyyarPriceRow("وضعیت NAV", ayarNav?.label ?: "در حال بررسی…")
