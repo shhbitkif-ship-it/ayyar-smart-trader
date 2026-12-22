@@ -52,11 +52,11 @@ def test_trade_tape_filters_cancelled_and_checks_identity_and_freshness():
     d_even, h_even = exchange_parts()
     payload = {"trade": [
         {"insCode": "123", "nTran": 1, "dEven": d_even, "hEven": h_even,
-         "pTran": 700000, "qTitTran": 100, "canceled": False},
+         "pTran": 700000, "qTitTran": 100, "canceled": 0},
         {"insCode": "123", "nTran": 2, "dEven": d_even, "hEven": h_even,
-         "pTran": 701000, "qTitTran": 50, "canceled": True},
+         "pTran": 701000, "qTitTran": 50, "canceled": 1},
         {"insCode": "999", "nTran": 3, "dEven": d_even, "hEven": h_even,
-         "pTran": 702000, "qTitTran": 20, "canceled": False},
+         "pTran": 702000, "qTitTran": 20, "canceled": 0},
     ]}
     result = normalize_trade_tape(payload, expected_ins_code="123", now=NOW)
     # A contradictory instrument identity makes the tape unverified,
@@ -73,7 +73,7 @@ def test_trade_tape_filters_cancelled_and_checks_identity_and_freshness():
 def test_trade_tape_without_date_is_unverified_not_live():
     result = normalize_trade_tape({"trade": [{
         "nTran": 1, "hEven": 110000, "pTran": 700000,
-        "qTitTran": 100, "canceled": False,
+        "qTitTran": 100, "canceled": 0,
     }]}, expected_ins_code="123", now=NOW)
     assert result["status"] == "UNVERIFIED"
     assert result["trades"][0]["timestamp"] is None
@@ -84,7 +84,7 @@ def test_trade_tape_stale_rows_are_not_live():
     d_even, h_even = exchange_parts(age_seconds=181)
     result = normalize_trade_tape({"trade": [{
         "insCode": "123", "nTran": 1, "dEven": d_even, "hEven": h_even,
-        "pTran": 700000, "qTitTran": 100, "canceled": False,
+        "pTran": 700000, "qTitTran": 100, "canceled": 0,
     }]}, expected_ins_code="123", now=NOW)
     assert result["status"] == "UNVERIFIED"
     assert result["reason"] == "TRADE_TAPE_TIMESTAMP_OR_IDENTITY_NOT_VERIFIED"
@@ -94,3 +94,37 @@ def test_invalid_trade_schema_fails_closed():
     result = normalize_trade_tape({"trade": {}}, expected_ins_code="123", now=NOW)
     assert result["status"] == "UNAVAILABLE"
     assert result["trades"] == []
+
+
+
+def test_trade_tape_accepts_integer_cancellation_schema_and_rejects_booleans():
+    d_even, h_even = exchange_parts()
+    payload = {"trade": [
+        {"nTran": 10, "dEven": d_even, "hEven": h_even,
+         "pTran": 700000, "qTitTran": 100, "canceled": 0},
+        {"nTran": 11, "dEven": d_even, "hEven": h_even,
+         "pTran": 701000, "qTitTran": 50, "canceled": 1},
+        {"nTran": 12, "dEven": d_even, "hEven": h_even,
+         "pTran": 702000, "qTitTran": 20, "canceled": False},
+        {"nTran": 13, "dEven": d_even, "hEven": h_even,
+         "pTran": 703000, "qTitTran": 10, "canceled": True},
+        {"nTran": 14, "dEven": d_even, "hEven": h_even,
+         "pTran": 704000, "qTitTran": 10, "canceled": 2},
+    ]}
+    result = normalize_trade_tape(payload, expected_ins_code="123", now=NOW)
+    assert result["accepted_count"] == 1
+    assert result["cancelled_count"] == 1
+    assert result["unknown_cancel_state_count"] == 3
+    assert result["skipped_invalid_count"] == 3
+    assert result["trades"][0]["trade_number"] == 10
+    assert result["trades"][0]["cancel_state"] == "NOT_CANCELLED"
+    assert result["status"] == "LIVE"
+
+
+def test_trade_tape_empty_response_is_empty_not_live():
+    result = normalize_trade_tape({"trade": []}, expected_ins_code="123", now=NOW)
+    assert result["status"] == "EMPTY"
+    assert result["accepted_count"] == 0
+    assert result["trades"] == []
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
