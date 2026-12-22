@@ -929,30 +929,94 @@ private fun fetchPaperMonitorStatus():PaperMonitorStatusUi{
 }
 
 private fun fetchAyarQuote(): AyarQuoteUi {
-    val connection = URL(BuildConfig.API_BASE_URL + "/v1/market/ayar").openConnection() as HttpURLConnection
-    connection.requestMethod = "GET"
-    connection.connectTimeout = 8000
-    connection.readTimeout = 10000
-    try {
-        if (connection.responseCode !in 200..299) throw IllegalStateException("AYAR HTTP " + connection.responseCode)
-        val root = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-        val rawPrice = if (root.isNull("price")) null else root.optDouble("price")
-        val price = if (rawPrice != null && rawPrice.isFinite() && rawPrice > 0)
-            String.format(Locale.US, "%,.2f", rawPrice) else "—"
-        return AyarQuoteUi(
-            root.optString("name", "صندوق طلای عیار"),
-            price,
-            root.optString("unit", "تومان/واحد"),
-            root.optString("source", "TSETMC"),
-            root.optString("status", "UNAVAILABLE"),
-            root.optString("timestamp", "—"),
-            root.optString("notice", "")
-        )
-    } finally {
-        connection.disconnect()
+    val apiResult = runCatching {
+        val connection = URL(BuildConfig.API_BASE_URL + "/v1/market/ayar").openConnection() as HttpURLConnection
+        connection.requestMethod = "GET"
+        connection.connectTimeout = 5000
+        connection.readTimeout = 7000
+        try {
+            if (connection.responseCode !in 200..299) throw IllegalStateException("AYAR HTTP " + connection.responseCode)
+            val root = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+            val rawPrice = if (root.isNull("price")) null else root.optDouble("price")
+            if (rawPrice == null || !rawPrice.isFinite() || rawPrice <= 0 ||
+                root.optString("status") !in setOf("LIVE", "PARTIAL", "DISPLAY_ONLY")
+            ) throw IllegalStateException("AYAR API quote unavailable")
+            AyarQuoteUi(
+                root.optString("name", "صندوق طلای عیار"),
+                String.format(Locale.US, "%,.2f", rawPrice),
+                root.optString("unit", "تومان/واحد"),
+                root.optString("source", "TSETMC"),
+                root.optString("status", "UNAVAILABLE"),
+                root.optString("timestamp", "—"),
+                root.optString("notice", "")
+            )
+        } finally { connection.disconnect() }
     }
+    apiResult.getOrNull()?.let { return it }
+    return fetchAyarQuoteDirectFromTsetmc()
 }
 
+private fun fetchAyarQuoteDirectFromTsetmc(): AyarQuoteUi {
+    val base = "https://cdn.tsetmc.com/api/"
+    fun getJson(path: String): JSONObject {
+        val connection = URL(base + path).openConnection() as HttpURLConnection
+        connection.requestMethod = "GET"
+        connection.connectTimeout = 5000
+        connection.readTimeout = 7000
+        connection.setRequestProperty("Accept", "application/json")
+        connection.setRequestProperty("User-Agent", "Mozilla/5.0 AyyarSmartTrader/1.0")
+        try {
+            if (connection.responseCode !in 200..299)
+                throw IllegalStateException("TSETMC HTTP " + connection.responseCode)
+            return JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+        } finally { connection.disconnect() }
+    }
+
+    val search = getJson("Instrument/GetInstrumentSearch/" + java.net.URLEncoder.encode("عیار", "UTF-8"))
+    val rows = search.optJSONArray("instrumentSearch") ?: search.optJSONArray("instrumentsearch")
+        ?: throw IllegalStateException("TSETMC instrument search schema unavailable")
+    val matches = (0 until rows.length()).mapNotNull { index ->
+        rows.optJSONObject(index)?.takeIf { row ->
+            row.optString("lVal18AFC").replace("ي", "ی").replace("ى", "ی").trim() == "عیار" &&
+                row.optString("insCode").matches(Regex("\\d{8,20}"))
+        }
+    }
+    if (matches.size != 1) throw IllegalStateException("TSETMC AYAR identity is not unique")
+    val insCode = matches.single().getString("insCode")
+    if (insCode != "34144395039913458")
+        throw IllegalStateException("TSETMC AYAR identity does not match the confirmed instrument")
+
+    val quoteRoot = getJson("ClosingPrice/GetClosingPriceInfo/" + insCode)
+    val quote = quoteRoot.optJSONObject("closingPriceInfo")
+        ?: throw IllegalStateException("TSETMC quote payload unavailable")
+    val rawPrice = quote.optDouble("pDrCotVal", Double.NaN)
+    if (!rawPrice.isFinite() || rawPrice <= 0 || quote.optString("insCode") != insCode)
+        throw IllegalStateException("TSETMC quote identity or price is invalid")
+
+    val date = quote.optInt("dEven", 0).toString().padStart(8, '0')
+    val time = quote.optInt("hEven", -1)
+    if (date.length != 8 || time < 0)
+        throw IllegalStateException("TSETMC quote timestamp unavailable")
+    val localTime = java.time.LocalDateTime.of(
+        date.substring(0, 4).toInt(), date.substring(4, 6).toInt(),
+        date.substring(6, 8).toInt(), time / 10000, (time / 100) % 100, time % 100
+    )
+    val instant = localTime.atZone(ZoneId.of("Asia/Tehran")).toInstant()
+    val ageSeconds = java.time.Duration.between(instant, java.time.Instant.now()).seconds
+    if (ageSeconds !in -30L..1200L)
+        throw IllegalStateException("TSETMC AYAR quote is stale or future-dated")
+
+    return AyarQuoteUi(
+        "صندوق طلای عیار",
+        String.format(Locale.US, "%,.0f", rawPrice),
+        "ریال/واحد",
+        "TSETMC مستقیم از گوشی",
+        "DISPLAY_ONLY",
+        localTime.format(DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss")),
+        "قیمت مستقیم و فقط نمایشی از TSETMC؛ عمر داده " + ageSeconds.coerceAtLeast(0) +
+            " ثانیه. بدون سیگنال و بدون اجرای معامله."
+    )
+}
 private fun fetchQuotes():List<QuoteUi>{
  val connection=URL(BuildConfig.API_BASE_URL+"/v1/market/quotes").openConnection() as HttpURLConnection
  connection.requestMethod="GET"; connection.connectTimeout=7000; connection.readTimeout=7000
