@@ -118,7 +118,7 @@ def test_trade_tape_accepts_integer_cancellation_schema_and_rejects_booleans():
     assert result["skipped_invalid_count"] == 3
     assert result["trades"][0]["trade_number"] == 10
     assert result["trades"][0]["cancel_state"] == "NOT_CANCELLED"
-    assert result["status"] == "LIVE"
+    assert result["status"] == "UNVERIFIED"
 
 
 def test_trade_tape_empty_response_is_empty_not_live():
