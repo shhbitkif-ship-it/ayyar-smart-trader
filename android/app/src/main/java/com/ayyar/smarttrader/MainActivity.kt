@@ -972,9 +972,23 @@ private fun fetchAyarQuoteDirectFromTsetmc(): AyarQuoteUi {
         } finally { connection.disconnect() }
     }
 
-    val search = getJson("Instrument/GetInstrumentSearch/" + java.net.URLEncoder.encode("عیار", "UTF-8"))
-    val rows = search.optJSONArray("instrumentSearch") ?: search.optJSONArray("instrumentsearch")
-        ?: throw IllegalStateException("TSETMC instrument search schema unavailable")
+    val searchConnection = URL(base + "Instrument/GetInstrumentSearch/" +
+        java.net.URLEncoder.encode("عیار", "UTF-8")).openConnection() as HttpURLConnection
+    searchConnection.requestMethod = "GET"
+    searchConnection.connectTimeout = 5000
+    searchConnection.readTimeout = 7000
+    searchConnection.setRequestProperty("Accept", "application/json")
+    val searchPayload = try {
+        if (searchConnection.responseCode !in 200..299)
+            throw IllegalStateException("TSETMC search HTTP " + searchConnection.responseCode)
+        org.json.JSONTokener(searchConnection.inputStream.bufferedReader().use { it.readText() }).nextValue()
+    } finally { searchConnection.disconnect() }
+    val rows = when (searchPayload) {
+        is org.json.JSONArray -> searchPayload
+        is JSONObject -> searchPayload.optJSONArray("instrumentSearch")
+            ?: searchPayload.optJSONArray("instrumentsearch")
+        else -> null
+    } ?: throw IllegalStateException("TSETMC instrument search schema unavailable")
     val matches = (0 until rows.length()).mapNotNull { index ->
         rows.optJSONObject(index)?.takeIf { row ->
             row.optString("lVal18AFC").replace("ي", "ی").replace("ى", "ی").trim() == "عیار" &&
