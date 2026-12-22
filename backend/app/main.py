@@ -4,6 +4,7 @@ from fastapi import FastAPI, HTTPException
 from .engine import evaluate
 from .schemas import Candle, EvaluateRequest, SignalResponse
 from .verified_market_data import fetch_server_verified_candles
+from .ayar_signal_data import fetch_verified_ayar_signal_candles
 from .market_data import market_snapshot
 from .tsetmc_ayar import fetch_ayar_shadow_quote
 from .iran_gold_etfs import fetch_iran_gold_etfs
@@ -115,6 +116,51 @@ def atr_trade_plan(payload: AtrTradePlanRequest):
 @app.post("/v1/signals/evaluate", response_model=SignalResponse)
 async def evaluate_signal(payload: EvaluateRequest):
     symbol = payload.symbol.upper()
+    if symbol == "AYAR":
+        if payload.timeframe != "1m":
+            return SignalResponse(
+                symbol=symbol, action="NO_TRADE", status="NO_SETUP",
+                reason="AYAR currently supports only 1-minute entry analysis with 5-minute confirmation.",
+                evaluated_at=datetime.now(timezone.utc),
+                analysis={"market_data_status":"UNSUPPORTED_AYAR_TIMEFRAME",
+                          "signal_blocked_by_data_quality":True,"execution_enabled":False},
+            )
+        verified_ayar = await fetch_verified_ayar_signal_candles(payload.timeframe)
+        verified_meta = verified_ayar.get("metadata") if isinstance(verified_ayar.get("metadata"), dict) else {}
+        if verified_ayar.get("status") != "LIVE":
+            return SignalResponse(
+                symbol=symbol, action="NO_TRADE", status="NO_SETUP",
+                reason="سیگنال عیار مسدود است: داده زنده و تطبیق‌شده معاملات امروز در دسترس نیست.",
+                evaluated_at=datetime.now(timezone.utc),
+                analysis={
+                    "market_data_status":verified_ayar.get("reason","AYAR_DATA_UNAVAILABLE"),
+                    "signal_blocked_by_data_quality":True,
+                    "candle_data_metadata":verified_meta,
+                    "client_candles_ignored":True,
+                    "client_confirmation_candles_ignored":True,
+                    "execution_enabled":False,
+                },
+            )
+        server_payload = payload.model_copy(update={
+            "symbol":"AYAR",
+            "timeframe":"1m",
+            "candles":[Candle.model_validate(row) for row in verified_ayar["candles"]],
+            "confirmation_candles":[Candle.model_validate(row) for row in verified_ayar["confirmation_candles"]],
+        })
+        result = evaluate(server_payload)
+        result.analysis = {
+            **result.analysis,
+            "market_data_status":"VERIFIED_AYAR_EXECUTED_TRADES",
+            "market_data_source":"TSETMC_TRADE_HISTORY",
+            "price_unit":"RIAL_PER_UNIT",
+            "candle_data_metadata":verified_meta,
+            "client_candles_ignored":True,
+            "client_confirmation_candles_ignored":True,
+            "signal_eligible":result.status == "VALID",
+            "execution_enabled":False,
+        }
+        return result
+
     # Only global XAU/USD currently has an approved server-side OHLC pipeline.
     # Iranian retail quotes (NerkhAra) and the Ayar ETF are different instruments
     # and must never be used as a live-price gate or proxy for XAU/USD scalping.
