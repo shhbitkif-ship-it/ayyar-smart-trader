@@ -13,7 +13,7 @@ jobs:
   tsetmc-network-probe:
     name: Read-only TSETMC network path probe
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 8
     steps:
       - name: Compare GitHub runner DNS, TLS and HTTP reachability
         run: |
