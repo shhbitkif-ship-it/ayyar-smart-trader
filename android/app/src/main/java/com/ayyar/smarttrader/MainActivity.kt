@@ -162,8 +162,10 @@ class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState
          Text("—",color=Color.White,fontSize=30.sp,fontWeight=FontWeight.Bold)
         }
         Divider(color=Color(0xFF343B48))
-        Text("قیمت دلار: در انتظار منبع معتبر",color=muted,fontSize=13.sp)
-        Text("طلای ۱۸ عیار: در انتظار منبع معتبر",color=muted,fontSize=13.sp)
+        val usdQuote = snapshot?.getOrNull()?.firstOrNull { it.symbol=="USD_IRT" }
+        val gold18Quote = snapshot?.getOrNull()?.firstOrNull { it.symbol=="GOLD18" }
+        Text("دلار: " + if(usdQuote?.status=="LIVE") "${usdQuote.price} ${usdQuote.unit}" else "داده زنده در دسترس نیست",color=if(usdQuote?.status=="LIVE") Color.White else muted,fontSize=13.sp)
+        Text("طلای ۱۸ عیار: " + if(gold18Quote?.status=="LIVE") "${gold18Quote.price} ${gold18Quote.unit}" else "داده زنده در دسترس نیست",color=if(gold18Quote?.status=="LIVE") Color.White else muted,fontSize=13.sp)
         OutlinedButton(onClick={refresh++},modifier=Modifier.fillMaxWidth()) {
          Text("به‌روزرسانی")
         }
