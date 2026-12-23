@@ -78,7 +78,7 @@ export function runAyarAgentCouncil({market,history,now=Date.now(),config={}}={}
   const riskReasons=[];
   if(!technical||technical.candidate==="NO_TRADE") riskReasons.push("NO_CONFIRMED_DAILY_TREND_SETUP");
   if(!finite(market?.price)||Number(market.price)<=0) riskReasons.push("VALID_LIVE_PRICE_REQUIRED");
-  if(Number(config.risk_per_trade_pct??1)>1) riskReasons.push("RISK_PER_TRADE_ABOVE_1_PERCENT");
+  const riskPct=Number(config.risk_per_trade_pct??1);\n  if(!Number.isFinite(riskPct)||riskPct<=0) riskReasons.push("RISK_PER_TRADE_LIMIT_INVALID");\n  else if(riskPct>1) riskReasons.push("RISK_PER_TRADE_ABOVE_1_PERCENT");
   agents.risk=riskReasons.length?blocked("Risk Manager Agent",riskReasons,{risk_per_trade_pct:Number(config.risk_per_trade_pct??1)})
     :{agent:"Risk Manager Agent",status:"PASS",reasons:[],metrics:{risk_per_trade_pct:Number(config.risk_per_trade_pct??1)}};
 
@@ -91,6 +91,6 @@ export function runAyarAgentCouncil({market,history,now=Date.now(),config={}}={}
   return {symbol:"AYAR",signal,decision:signal==="BUY"?"بخر":signal==="SELL"?"بفروش":"فعلاً صبر کن",
     data_status:agents.data_quality.status,agents,technical,signal_eligible:signal!=="NO_TRADE",
     confidence_type:"technical_confluence_not_probability",execution_enabled:false,mode:"PAPER_ONLY",
-    risk_per_trade_pct:Number(config.risk_per_trade_pct??1),
+    risk_per_trade_pct:Number.isFinite(riskPct)?riskPct:null,
     warning:"این شورا از عامل‌های قطعی و رایگان داخل Worker تشکیل شده است؛ تا عبور همه گیت‌های داده، نقدشوندگی، NAV و ریسک هیچ سیگنال جهت‌دار صادر نمی‌شود. سفارش واقعی غیرفعال است."};
 }
