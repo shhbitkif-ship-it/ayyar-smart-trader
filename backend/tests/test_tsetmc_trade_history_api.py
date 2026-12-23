@@ -1,0 +1,65 @@
+from datetime import datetime, timezone
+from unittest.mock import patch
+
+from app.tsetmc_trade_history_api import fetch_ayar_trade_history_diagnostics
+from app.council.data_integrity import AYAR_INSCODE
+
+
+def test_history_diagnostics_returns_actual_trade_bars_but_never_live_eligible():
+    search = {"instrumentSearch": [{
+        "insCode": AYAR_INSCODE,
+        "lVal18AFC": "عیار",
+        "lVal30": "صندوق طلای عیار",
+    }]}
+    daily = {"closingPriceDaily": [{
+        "dEven": "20261222", "qTotTran5J": 5, "zTotTran": 2,
+    }]}
+    trades = {"tradeHistory": [
+        {"nTran": 1, "hEven": 120010, "pTran": 700000, "qTitTran": 2, "canceled": 0},
+        {"nTran": 2, "hEven": 120020, "pTran": 701000, "qTitTran": 3, "canceled": 0},
+    ]}
+    def fake_get(path, timeout=8):
+        if path.startswith("Instrument/GetInstrumentSearch/"):
+            return search
+        if path.startswith("ClosingPrice/GetClosingPriceDailyList/"):
+            return daily
+        if path.startswith("Trade/GetTradeHistory/"):
+            return trades
+        raise AssertionError(path)
+    with patch("app.tsetmc_trade_history_api._get_json", side_effect=fake_get):
+        result = fetch_ayar_trade_history_diagnostics(days=1)
+    assert result["status"] == "RESEARCH_ONLY"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+    day = result["results"][0]
+    assert day["daily_volume_reconciliation"]["status"] == "MATCH"
+    assert day["intervals"]["1m"]["candles"][0]["open"] == 700000
+    assert day["intervals"]["1m"]["candles"][0]["close"] == 701000
+    assert day["intervals"]["1m"]["gaps_filled"] is False
+
+
+def test_history_diagnostics_fails_closed_on_ambiguous_instrument():
+    with patch("app.tsetmc_trade_history_api._get_json", return_value={"instrumentSearch": []}):
+        result = fetch_ayar_trade_history_diagnostics()
+    assert result["status"] == "UNAVAILABLE"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+
+
+def test_history_diagnostics_rejects_duplicate_trade_ids_for_reconciliation():
+    search = {"instrumentSearch": [{
+        "insCode": AYAR_INSCODE, "lVal18AFC": "عیار", "lVal30": "صندوق طلای عیار",
+    }]}
+    daily = {"closingPriceDaily": [{"dEven": "20261222", "qTotTran5J": 5, "zTotTran": 1}]}
+    trades = {"tradeHistory": [
+        {"nTran": 1, "hEven": 120010, "pTran": 700000, "qTitTran": 5, "canceled": 0},
+        {"nTran": 1, "hEven": 120010, "pTran": 700000, "qTitTran": 5, "canceled": 0},
+    ]}
+    def fake_get(path, timeout=8):
+        if path.startswith("Instrument/GetInstrumentSearch/"): return search
+        if path.startswith("ClosingPrice/GetClosingPriceDailyList/"): return daily
+        return trades
+    with patch("app.tsetmc_trade_history_api._get_json", side_effect=fake_get):
+        result = fetch_ayar_trade_history_diagnostics(days=1)
+    assert result["results"][0]["intervals"]["1m"]["reconciliation_status"] == "DIAGNOSTIC_ONLY"
+    assert result["execution_enabled"] is False
