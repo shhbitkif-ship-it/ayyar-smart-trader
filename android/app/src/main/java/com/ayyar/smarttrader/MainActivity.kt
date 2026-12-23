@@ -593,12 +593,28 @@ class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState
     }
    }
    Text(q.price,color=gold,fontSize=27.sp,fontWeight=FontWeight.Bold)
-   Divider(color=Color(0xFF293342))
-   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
-    Text(q.unit,color=muted,fontSize=10.sp)
-    Text("منبع: ${q.source}",color=muted,fontSize=10.sp)
+   val dataMeaning=when(q.status){
+    "LIVE"->"داده تازه از منبع دریافت شده؛ تازه‌بودن قیمت به‌تنهایی مجوز صدور سیگنال نیست."
+    "REFERENCE"->"این مقدار صرفاً مرجع مقایسه است و برای ورود یا خروج معاملاتی استفاده نمی‌شود."
+    "DISPLAY_ONLY"->"این مقدار فقط جهت نمایش است؛ اعتبار معاملاتی آن تأیید نشده است."
+    "STALE"->"داده قدیمی است؛ تا دریافت و اعتبارسنجی داده تازه، تصمیم معاملاتی ممنوع است."
+    else->"قیمت معتبر در دسترس نیست؛ از این منبع برای تصمیم معاملاتی استفاده نکنید."
    }
-   Text("آخرین دریافت: "+formatLocalTimestamp(q.timestamp),color=muted,fontSize=10.sp)
+   Surface(color=statusColor.copy(alpha=0.08f),shape=RoundedCornerShape(10.dp)){
+    Text(dataMeaning,modifier=Modifier.fillMaxWidth().padding(10.dp),color=statusColor,fontSize=10.sp,lineHeight=15.sp)
+   }
+   Divider(color=Color(0xFF293342))
+   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
+    Column(verticalArrangement=Arrangement.spacedBy(3.dp)){
+     Text("واحد: ${q.unit}",color=muted,fontSize=10.sp)
+     Text("منبع: ${q.source}",color=muted,fontSize=10.sp)
+    }
+    Column(horizontalAlignment=Alignment.End,verticalArrangement=Arrangement.spacedBy(3.dp)){
+     Text("آخرین دریافت",color=muted,fontSize=9.sp)
+     Text(formatLocalTimestamp(q.timestamp),color=Color.White,fontSize=10.sp)
+    }
+   }
+   Text("توجه: فقط داده معتبر و مختص AYAR می‌تواند پس از کنترل‌های شورای تحلیل وارد ارزیابی سیگنال شود.",color=muted,fontSize=9.sp,lineHeight=13.sp)
   }
  }
 }
