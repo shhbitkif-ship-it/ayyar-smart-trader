@@ -145,6 +145,37 @@ class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState
      }
     }
     if(selectedTab==0) {
+         item {
+          Card(colors=CardDefaults.cardColors(containerColor=Color(0xFF171D27)),shape=RoundedCornerShape(22.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF514329))) {
+           Column(Modifier.fillMaxWidth().padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+             Column(verticalArrangement=Arrangement.spacedBy(3.dp)) {
+              Text("صندوق طلای عیار مفید",color=Color.White,fontWeight=FontWeight.Bold,fontSize=17.sp)
+              Text("نماد معاملاتی اصلی • AYAR",color=muted,fontSize=11.sp)
+             }
+             Surface(color=Color(0xFF49351F),shape=RoundedCornerShape(30.dp)) {
+              Text("بدون معامله",modifier=Modifier.padding(horizontal=12.dp,vertical=7.dp),color=Color(0xFFFFC078),fontSize=12.sp,fontWeight=FontWeight.Bold)
+             }
+            }
+            Text("WAIT  /  در انتظار داده معتبر",color=gold,fontSize=23.sp,fontWeight=FontWeight.ExtraBold)
+            Text("فعلاً سیگنال خرید یا فروش صادر نمی‌شود. قیمت تازه و قابل‌تأیید AYAR برای تصمیم معاملاتی در دسترس نیست.",color=Color(0xFFFFC078),fontSize=12.sp)
+            Divider(color=Color(0xFF343B48))
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+             Text("ورود",color=muted,fontSize=11.sp); Text("—",color=Color.White,fontSize=13.sp)
+             Text("حد ضرر",color=muted,fontSize=11.sp); Text("—",color=Color.White,fontSize=13.sp)
+             Text("هدف",color=muted,fontSize=11.sp); Text("—",color=Color.White,fontSize=13.sp)
+            }
+            Surface(color=Color(0xFF101722),shape=RoundedCornerShape(12.dp)) {
+             Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+              Text("شورای تحلیل عیار",color=gold,fontWeight=FontWeight.SemiBold,fontSize=13.sp)
+              Text("وضعیت هماهنگ‌کننده: WAIT • کنترل داده، تحلیل‌گر تکنیکال، ریزساختار و ممیزی ریسک",color=Color.White,fontSize=11.sp)
+              Text("تا تأیید هویت نماد، زمان‌مندی و واحد قیمت، همه خروجی‌ها غیرقابل معامله‌اند.",color=muted,fontSize=10.sp)
+             }
+            }
+            Text("این پنل فقط وضعیت ایمنی فعلی را نشان می‌دهد؛ قیمت یا سیگنال ساختگی تولید نمی‌کند.",color=muted,fontSize=10.sp)
+           }
+          }
+         }
          item { Card(colors=CardDefaults.cardColors(containerColor=panel),shape=RoundedCornerShape(18.dp)){ Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Text("وضعیت داده‌های بازار",color=muted); when { snapshot==null -> Text("در حال اتصال به سرور…",color=Color.White); snapshot!!.isFailure -> Text("سرور هنوز در دسترس نیست؛ قیمت ساختگی نمایش داده نمی‌شود.",color=Color(0xFFFFB86B)); else -> if (snapshot!!.getOrThrow().any { it.status=="LIVE" }) Text("اونس جهانی از منبع کوتاه‌عمر دریافت شد؛ قیمت‌های ایران فقط مرجع هستند.",color=Color(0xFF8FD6A8)) else if (snapshot!!.getOrThrow().any { it.status=="REFERENCE" }) Text("قیمت‌های ایران فقط مرجع هستند؛ منبع کوتاه‌عمر اونس فعلاً در دسترس نیست.",color=Color(0xFFFFB86B)) else Text("اتصال برقرار است؛ فعلاً قیمت معتبر در دسترس نیست.",color=Color(0xFFFFB86B)) }
             Button(onClick={refresh++},colors=ButtonDefaults.buttonColors(containerColor=gold,contentColor=bg)){Text("به‌روزرسانی قیمت‌ها")}
