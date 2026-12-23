@@ -50,6 +50,23 @@ def _audit_ayar_candles(candles: list, interval_minutes: int) -> dict:
         except (KeyError, TypeError, ValueError):
             invalid.append({"index": index, "reason": "INVALID_OR_NAIVE_TIMESTAMP"})
             continue
+
+        # Timestamp diagnostics are independent of OHLC validity. A malformed
+        # price bar must not hide an observed spacing gap or ordering defect.
+        if previous is not None:
+            previous_index, previous_stamp = previous
+            elapsed = (stamp - previous_stamp).total_seconds() / 60
+            if elapsed <= 0:
+                invalid.append({"index": index, "reason": "NON_INCREASING_TIMESTAMP"})
+            elif elapsed > interval_minutes:
+                gaps.append({
+                    "from_index": previous_index,
+                    "to_index": index,
+                    "elapsed_minutes": elapsed,
+                    "status": "OBSERVED_SPACING_GAP_NOT_PROVEN_MISSING",
+                })
+        previous = (index, stamp)
+
         values = [candle.get(key) for key in ("open", "high", "low", "close")]
         if any(type(value) not in (int, float) for value in values):
             invalid.append({"index": index, "reason": "NON_NUMERIC_OHLC"})
@@ -64,16 +81,16 @@ def _audit_ayar_candles(candles: list, interval_minutes: int) -> dict:
         if type(candle.get("trade_count")) is not int or candle["trade_count"] <= 0:
             invalid.append({"index": index, "reason": "INVALID_TRADE_COUNT"})
             continue
-        if previous is not None:
-            elapsed = (stamp - previous).total_seconds() / 60
-            if elapsed <= 0:
-                invalid.append({"index": index, "reason": "NON_INCREASING_TIMESTAMP"})
-            elif elapsed > interval_minutes:
-                gaps.append({"from_index": index - 1, "to_index": index, "elapsed_minutes": elapsed, "status": "OBSERVED_SPACING_GAP_NOT_PROVEN_MISSING"})
-        previous = stamp
-    return {"candle_count": len(candles), "invalid_candles": invalid, "invalid_candle_count": len(invalid),
-            "observed_spacing_gaps": gaps, "gap_count": len(gaps), "ordering_and_ohlc_valid": not invalid,
-            "gap_interpretation": "DIAGNOSTIC_ONLY_NO_OFFICIAL_SESSION_ASSUMPTION", "gaps_filled": False}
+    return {
+        "candle_count": len(candles),
+        "invalid_candles": invalid,
+        "invalid_candle_count": len(invalid),
+        "observed_spacing_gaps": gaps,
+        "gap_count": len(gaps),
+        "ordering_and_ohlc_valid": not invalid,
+        "gap_interpretation": "DIAGNOSTIC_ONLY_NO_OFFICIAL_SESSION_ASSUMPTION",
+        "gaps_filled": False,
+    }
 
 def fetch_ayar_trade_history_diagnostics(days: int = 5) -> dict:
     """Fetch up to five recent AYAR trading dates and derive diagnostic bars."""
