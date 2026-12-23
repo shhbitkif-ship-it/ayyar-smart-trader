@@ -887,7 +887,10 @@ private fun fetchLatestSignal():SignalUi{
      )
    }
    val rawSignal=root.optString("signal","NO_TRADE")
-   val signalVerified=SignalEligibility.isEligible(
+   // The current multi-timeframe endpoint is XAU/USD, not the AYAR fund.
+   // Never present a reference-market signal as an executable AYAR decision.
+   val requestedInstrumentIsAyar=root.optString("symbol","").equals("AYAR",ignoreCase=true)
+   val signalVerified=requestedInstrumentIsAyar && SignalEligibility.isEligible(
      SignalGateEvidence(
        httpStatus=responseCode,
        signal=rawSignal,
@@ -907,7 +910,9 @@ private fun fetchLatestSignal():SignalUi{
      )
    )
    val displayedSignal=if(signalVerified) rawSignal else "NO_TRADE"
-   if(rawSignal in setOf("BUY","SELL")&&!signalVerified)
+   if(!requestedInstrumentIsAyar)
+     reason="موتور فعلی مربوط به بازار مرجع طلاست، نه صندوق عیار؛ تا آماده‌شدن تحلیل اختصاصی عیار هیچ سیگنال خرید یا فروشی صادر نمی‌شود."
+   else if(rawSignal in setOf("BUY","SELL")&&!signalVerified)
      reason="تأیید کامل تازگی، اجماع منابع و پایداری سیگنال دریافت نشد؛ معامله مسدود شد."
    val timeframeDetails=listOf("15m" to short,"60m" to hourly,"1D" to daily).joinToString("  •  "){ "${it.first}: ${it.second}" }
    return SignalUi(displayedSignal,if(signalVerified) root.optString("signal_id","") else "",if(signalVerified) root.optInt("confidence",0) else 0,
