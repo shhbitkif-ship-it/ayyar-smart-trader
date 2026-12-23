@@ -2790,7 +2790,7 @@ async function fetchAyarDailyHistoryForSignal(insCode) {
   const byDate=new Map();
   for(const row of raw) {
     const date=String(row?.dEven??""),rial=Number(row?.pClosing);
-    if(!/^\\d{8}$/.test(date)||!Number.isFinite(rial)||rial<=0) continue;
+    if(!/^\d{8}$/.test(date)||!Number.isFinite(rial)||rial<=0) continue;
     const y=Number(date.slice(0,4)),m=Number(date.slice(4,6)),d=Number(date.slice(6,8));
     const check=new Date(Date.UTC(y,m-1,d));
     if(check.getUTCFullYear()!==y||check.getUTCMonth()!==m-1||check.getUTCDate()!==d) continue;
