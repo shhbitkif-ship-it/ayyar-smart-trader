@@ -1155,10 +1155,9 @@ private fun fetchAyarQuoteDirectFromTsetmc(): AyarQuoteUi {
             ?: throw IllegalStateException("TSETMC AYAR quote body missing")
         val marketState = quoteBody.optJSONObject("instrumentState")
             ?.optString("cEtavalTitle").orEmpty()
-        require(marketState.isNotBlank() &&
-            marketState.contains("مجاز") &&
-            listOf("ممنوع", "متوقف", "تعلیق").none { marketState.contains(it) }
-        ) { "TSETMC AYAR market state is unknown or not tradable" }
+        require(AyarTsetmcParser.isTradableMarketState(marketState)) {
+            "TSETMC AYAR market state is unknown or not tradable"
+        }
         val parsed = AyarTsetmcParser.parseLiveQuote(quotePayload)
         val instant = parsed.tradedAt.atZone(zone).toInstant()
         val age = java.time.Duration.between(instant, java.time.Instant.now()).seconds
