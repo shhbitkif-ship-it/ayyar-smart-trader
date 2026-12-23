@@ -966,6 +966,7 @@ private fun fetchLatestSignal():SignalUi{
    val signalVerified=SignalEligibility.isEligible(
      SignalGateEvidence(
        httpStatus=responseCode,
+       responseSymbol=root.optString("symbol",""),
        signal=rawSignal,
        serverEligible=root.optBoolean("signal_eligible",false),
        marketDataStatus=root.optString("market_data_status",""),

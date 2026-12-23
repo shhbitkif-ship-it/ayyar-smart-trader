@@ -19,6 +19,7 @@ class SignalEligibilityTest {
 
     private fun validEvidence() = SignalGateEvidence(
         httpStatus = 200,
+        responseSymbol = "xau",
         signal = "BUY",
         serverEligible = true,
         marketDataStatus = "LIVE",
@@ -37,6 +38,13 @@ class SignalEligibilityTest {
 
     @Test fun acceptsOnlyFullyVerifiedDirectionalSignal() {
         assertTrue(SignalEligibility.isEligible(validEvidence()))
+    }
+
+    @Test fun rejectsWrongMissingOrAliasedResponseSymbol() {
+        assertFalse(SignalEligibility.isEligible(validEvidence().copy(responseSymbol = "AYAR")))
+        assertFalse(SignalEligibility.isEligible(validEvidence().copy(responseSymbol = "XAUUSD")))
+        assertFalse(SignalEligibility.isEligible(validEvidence().copy(responseSymbol = "")))
+        assertFalse(SignalEligibility.isEligible(validEvidence().copy(responseSymbol = "XAU")))
     }
 
     @Test fun rejectsServerIneligibleSignal() {

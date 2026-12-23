@@ -126,6 +126,7 @@ test("OHLC provider failures receive explicit diagnostic classes without weakeni
     const response=await isolatedWorker.fetch(new Request("https://unit.test/v1/signals/multi-timeframe?symbol=xau"));
     const body=await response.json();
     assert.equal(response.status,200,JSON.stringify(body));
+    assert.equal(body.symbol,"xau");
     assert.equal(body.signal,"NO_TRADE");
     assert.equal(body.signal_eligible,false);
     assert.equal(body.confidence,0);
@@ -137,6 +138,18 @@ test("OHLC provider failures receive explicit diagnostic classes without weakeni
     assert.equal(body.session_estimate.reference_timezone,"America/New_York");
     assert.match(body.warning,/diagnostic only/i);
   }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
+});
+
+test("multi-timeframe signal endpoint rejects non-XAU symbols",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?reject-non-xau-signal-symbol-test")).default;
+  const response=await isolatedWorker.fetch(new Request("https://unit.test/v1/signals/multi-timeframe?symbol=AYAR"));
+  const body=await response.json();
+  assert.equal(response.status,400);
+  assert.equal(body.error,"UNSUPPORTED_SIGNAL_SYMBOL");
+  assert.equal(body.symbol,"ayar");
+  assert.equal(body.signal,"NO_TRADE");
+  assert.equal(body.signal_eligible,false);
+  assert.equal(body.execution_enabled,false);
 });
 
 test("multi-timeframe status identifies weekend closure only when both candle feeds are stale",async()=>{
