@@ -58,3 +58,19 @@ test("AYAR council rejects invalid risk and NAV limits",()=>{
  assert.ok(result.agents.risk.reasons.includes("RISK_PER_TRADE_LIMIT_INVALID"));
  assert.equal(result.signal,"NO_TRADE");
 });
+
+test("AYAR liquidity agent requires a configured daily turnover floor",()=>{
+ const now=Date.now(),result=runAyarAgentCouncil({market:market(now),history:history(),now,config:{
+  max_spread_bps:20,min_bid_depth_rial:1000,min_ask_depth_rial:1000}});
+ assert.ok(result.agents.liquidity.reasons.includes("MIN_DAILY_TURNOVER_LIMIT_NOT_CONFIGURED"));
+ assert.equal(result.signal,"NO_TRADE");
+});
+
+test("AYAR liquidity agent blocks daily turnover below the configured floor",()=>{
+ const now=Date.now(),m=market(now);m.daily_traded_value_rial=500000;
+ const result=runAyarAgentCouncil({market:m,history:history(),now,config:{
+  max_spread_bps:20,min_daily_traded_value_rial:1000000,
+  min_bid_depth_rial:1000,min_ask_depth_rial:1000}});
+ assert.ok(result.agents.liquidity.reasons.includes("DAILY_TURNOVER_BELOW_LIMIT"));
+ assert.equal(result.signal,"NO_TRADE");
+});
