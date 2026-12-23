@@ -541,10 +541,31 @@ class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState
 }
 
 @Composable private fun QuoteCard(q:QuoteUi){
- Card(colors=CardDefaults.cardColors(containerColor=panel),shape=RoundedCornerShape(16.dp)){ Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
-   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){ Text(q.name,color=Color.White,fontWeight=FontWeight.SemiBold); Text(when(q.status){"LIVE"->"تازه";"REFERENCE"->"مرجع";"DISPLAY_ONLY"->"نمایشی";"STALE"->"قدیمی";else->"ناموجود"},color=when(q.status){"LIVE"->Color(0xFF8FD6A8);"REFERENCE"->Color(0xFFFFB86B);"DISPLAY_ONLY"->Color(0xFFFFB86B);else->Color(0xFFFFB86B)},fontSize=11.sp) }
-   Text(q.price,color=gold,fontSize=23.sp,fontWeight=FontWeight.Bold); Text(q.symbol + "  •  " + q.unit + "  •  " + q.source,color=muted,fontSize=11.sp); Text("آخرین به‌روزرسانی به وقت گوشی: " + formatLocalTimestamp(q.timestamp),color=muted,fontSize=10.sp)
- } }
+ val statusColor=when(q.status){"LIVE"->Color(0xFF78D6A0);"REFERENCE"->Color(0xFFE7B85D);"DISPLAY_ONLY"->Color(0xFFE7B85D);"STALE"->Color(0xFFE78B72);else->Color(0xFF9AA4B2)}
+ val statusLabel=when(q.status){"LIVE"->"داده تازه";"REFERENCE"->"قیمت مرجع";"DISPLAY_ONLY"->"فقط نمایشی";"STALE"->"داده قدیمی";else->"ناموجود"}
+ Card(colors=CardDefaults.cardColors(containerColor=Color(0xFF151D29)),shape=RoundedCornerShape(20.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF252F3D))){
+  Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
+   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+    Column(verticalArrangement=Arrangement.spacedBy(2.dp)){
+     Text(q.name,color=Color.White,fontWeight=FontWeight.Bold,fontSize=15.sp)
+     Text(q.symbol,color=muted,fontSize=10.sp)
+    }
+    Surface(color=statusColor.copy(alpha=0.13f),shape=RoundedCornerShape(30.dp)){
+     Row(Modifier.padding(horizontal=10.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
+      Box(Modifier.size(6.dp).background(statusColor,RoundedCornerShape(50)))
+      Text(statusLabel,color=statusColor,fontSize=10.sp,fontWeight=FontWeight.SemiBold)
+     }
+    }
+   }
+   Text(q.price,color=gold,fontSize=27.sp,fontWeight=FontWeight.Bold)
+   Divider(color=Color(0xFF293342))
+   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+    Text(q.unit,color=muted,fontSize=10.sp)
+    Text("منبع: ${q.source}",color=muted,fontSize=10.sp)
+   }
+   Text("آخرین دریافت: "+formatLocalTimestamp(q.timestamp),color=muted,fontSize=10.sp)
+  }
+ }
 }
 
 private fun formatLocalTimestamp(raw:String):String {
