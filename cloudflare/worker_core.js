@@ -1,5 +1,6 @@
 import { handleTelegramWebhook } from "./telegram.js";
 import { simulatePaperTrading } from "./paper.js";
+import { runAyarAgentCouncil } from "./ayar_signal_engine.js";
 const SOURCE = "https://nerkhara.com/api/v1/latest.json";
 const MAX_AGE_SECONDS = 660;
 const XAUS_MAX_AGE_SECONDS = 120;
@@ -2773,6 +2774,49 @@ async function runScheduledPaperMonitor(env, scheduledTime) {
   }
 }
 
+
+async function fetchAyarDailyHistoryForSignal(insCode) {
+  const cache=historyCache.get("ayar");
+  if(cache&&Date.now()-cache.at<HISTORY_TTL_MS) return cache.body;
+  const endpoint="https://cdn.tsetmc.com/api/ClosingPrice/GetClosingPriceDailyList/"+insCode+"/0";
+  const response=await fetch(endpoint,{headers:{accept:"application/json",
+    "user-agent":"Mozilla/5.0 AyyarSmartTrader/1.0",referer:"https://www.tsetmc.com/",origin:"https://www.tsetmc.com"},
+    signal:AbortSignal.timeout(10000)});
+  if(!response.ok) throw new Error("TSETMC AYAR history HTTP "+response.status);
+  const payload=await response.json();
+  const raw=Array.isArray(payload)?payload:Array.isArray(payload?.closingPriceDaily)?payload.closingPriceDaily:
+    Array.isArray(payload?.closingpricedaily)?payload.closingpricedaily:null;
+  if(!raw) throw new Error("TSETMC AYAR history schema is unrecognized");
+  const byDate=new Map();
+  for(const row of raw) {
+    const date=String(row?.dEven??""),rial=Number(row?.pClosing);
+    if(!/^\d{8}$/.test(date)||!Number.isFinite(rial)||rial<=0) continue;
+    if(row?.insCode!==undefined&&String(row.insCode)!==String(insCode)) continue;
+    const y=Number(date.slice(0,4)),m=Number(date.slice(4,6)),d=Number(date.slice(6,8));
+    const check=new Date(Date.UTC(y,m-1,d));
+    if(check.getUTCFullYear()!==y||check.getUTCMonth()!==m-1||check.getUTCDate()!==d) continue;
+    const tradedValue=Number(row?.qTotCap),tradedVolume=Number(row?.qTotTran5J),tradeCount=Number(row?.zTotTran);
+    byDate.set(date,{date:date.slice(0,4)+"-"+date.slice(4,6)+"-"+date.slice(6,8),price:rial/10,
+      traded_value_rial:Number.isFinite(tradedValue)&&tradedValue>0?tradedValue:null,
+      traded_volume:Number.isFinite(tradedVolume)&&tradedVolume>0?tradedVolume:null,
+      trade_count:Number.isFinite(tradeCount)&&tradeCount>0?tradeCount:null});
+  }
+  const ordered=[...byDate.entries()].sort((a,b)=>a[0].localeCompare(b[0])).slice(-366);
+  const series=ordered.map(x=>x[1]);
+  if(!series.length) throw new Error("TSETMC AYAR history has no valid daily closes");
+  const liquidityWindow=ordered.slice(-20).map(x=>x[1].traded_value_rial);
+  const completeTurnover=liquidityWindow.length===20&&liquidityWindow.every(v=>Number.isFinite(v)&&v>0);
+  const liquiditySummary={source:"TSETMC_CLOSING_PRICE_DAILY",field:"qTotCap",
+    average_daily_traded_value_rial:completeTurnover?
+      liquidityWindow.reduce((sum,value)=>sum+value,0)/liquidityWindow.length:null,
+    sample_count:liquidityWindow.filter(v=>Number.isFinite(v)&&v>0).length,
+    window_trading_days:20,status:completeTurnover?"VERIFIED":"INSUFFICIENT_HISTORY"};
+  const body={symbol:"AYAR",source:"TSETMC",granularity:"1d",currency:"IRT",unit:"تومان/واحد",
+    retrieved_at:new Date().toISOString(),liquidity_summary:liquiditySummary,series};
+  historyCache.set("ayar",{at:Date.now(),body});
+  return body;
+}
+
 export default {
   async scheduled(controller, env) {
     const scheduledTime=controller.scheduledTime;
@@ -3123,6 +3167,66 @@ export default {
     if(url.pathname==="/v1/market/gold18-parity"&&request.method==="GET") {
       const market=await snapshot(env);
       return json(calculateGold18kParity(market));
+    }
+    if(url.pathname==="/v1/market/history/ayar"&&request.method==="GET") {
+      const cacheKey="ayar";
+      const hit=historyCache.get(cacheKey);
+      if(hit && Date.now()-hit.at<HISTORY_TTL_MS) return json(hit.body);
+      try {
+        const identity=await discoverAyarInstrument();
+        if(identity?.status!=="IDENTIFIED"||!/^\d{8,20}$/.test(String(identity.ins_code||"")))
+          return json({symbol:"AYAR",status:"UNAVAILABLE",source:"TSETMC",
+            reason:identity?.reason||"AYAR_INSTRUMENT_IDENTITY_UNVERIFIED",
+            note:"Instrument identity is not verified; no historical prices are inferred."},502);
+        const response=await fetch("https://cdn.tsetmc.com/api/ClosingPrice/GetClosingPriceDailyList/"+identity.ins_code+"/0",{
+          headers:{accept:"application/json","user-agent":"Mozilla/5.0 AyyarSmartTrader/1.0",
+            referer:"https://www.tsetmc.com/","origin":"https://www.tsetmc.com"},
+          signal:AbortSignal.timeout(10000)
+        });
+        if(!response.ok) throw new Error("TSETMC daily history HTTP "+response.status);
+        const payload=await response.json();
+        const raw=Array.isArray(payload)?payload:
+          Array.isArray(payload?.closingPriceDaily)?payload.closingPriceDaily:
+          Array.isArray(payload?.closingpricedaily)?payload.closingpricedaily:null;
+        if(!raw) throw new Error("TSETMC daily history schema is unrecognized");
+        const byDate=new Map();
+        for(const row of raw) {
+          const date=String(row?.dEven??"");
+          const rial=Number(row?.pClosing);
+          if(!/^\d{8}$/.test(date)||!Number.isFinite(rial)||rial<=0) continue;
+          if(row?.insCode!==undefined&&String(row.insCode)!==String(identity.ins_code)) continue;
+          const y=Number(date.slice(0,4)),m=Number(date.slice(4,6)),d=Number(date.slice(6,8));
+          const check=new Date(Date.UTC(y,m-1,d));
+          if(check.getUTCFullYear()!==y||check.getUTCMonth()!==m-1||check.getUTCDate()!==d) continue;
+          const tradedValue=Number(row?.qTotCap),tradedVolume=Number(row?.qTotTran5J),tradeCount=Number(row?.zTotTran);
+          byDate.set(date,{date:date.slice(0,4)+"-"+date.slice(4,6)+"-"+date.slice(6,8),price:rial/10,
+            traded_value_rial:Number.isFinite(tradedValue)&&tradedValue>0?tradedValue:null,
+            traded_volume:Number.isFinite(tradedVolume)&&tradedVolume>0?tradedVolume:null,
+            trade_count:Number.isFinite(tradeCount)&&tradeCount>0?tradeCount:null});
+        }
+        const ordered=[...byDate.entries()].sort((a,b)=>a[0].localeCompare(b[0])).slice(-366);
+        const series=ordered.map(x=>x[1]);
+        if(!series.length) throw new Error("TSETMC daily history contains no valid closing prices");
+        const liquidityWindow=ordered.slice(-20).map(x=>x[1].traded_value_rial);
+        const completeTurnover=liquidityWindow.length===20&&liquidityWindow.every(v=>Number.isFinite(v)&&v>0);
+        const liquiditySummary={source:"TSETMC_CLOSING_PRICE_DAILY",field:"qTotCap",
+          average_daily_traded_value_rial:completeTurnover?
+            liquidityWindow.reduce((sum,value)=>sum+value,0)/liquidityWindow.length:null,
+          sample_count:liquidityWindow.filter(v=>Number.isFinite(v)&&v>0).length,
+          window_trading_days:20,status:completeTurnover?"VERIFIED":"INSUFFICIENT_HISTORY"};
+        const body={symbol:"AYAR",instrument_name:identity.instrument_name,source:"TSETMC",
+          source_url:"https://cdn.tsetmc.com/api/ClosingPrice/GetClosingPriceDailyList/"+identity.ins_code+"/0",
+          granularity:"1d",value_type:"daily_closing_price",currency:"IRT",unit:"تومان/واحد",
+          retrieved_at:new Date().toISOString(),liquidity_summary:liquiditySummary,series,
+          note:"قیمت پایانی روزانه صندوق عیار از TSETMC؛ تبدیل ریال به تومان. داده روزانه است، نه کندل درون‌روزی و نه قیمت اجرایی.",
+          attribution:"TSETMC"};
+        historyCache.set(cacheKey,{at:Date.now(),body});
+        return json(body);
+      } catch(error) {
+        return json({symbol:"AYAR",status:"UNAVAILABLE",source:"TSETMC",
+          reason:String(error?.message||"AYAR daily history unavailable").slice(0,220),
+          note:"تاریخچه روزانه عیار دریافت نشد؛ هیچ داده‌ای ساخته یا جایگزین نشده است."},502);
+      }
     }
     if(url.pathname==="/v1/market/history"&&request.method==="GET") {
       const symbol=url.searchParams.get("symbol") || "gold-18k";
@@ -3507,6 +3611,44 @@ export default {
           retention_days:90,execution_enabled:false});
       } catch(e) {
         return json({status:"UNAVAILABLE",records:[],error:String(e?.message||"Signal history read failed")},503);
+      }
+    }
+
+    if(url.pathname==="/v1/signals/ayar/latest"&&request.method==="GET") {
+      const now=Date.now();
+      try {
+        const identity=await discoverAyarInstrument();
+        if(identity.status!=="IDENTIFIED") {
+          const result=runAyarAgentCouncil({market:null,history:null,now});
+          return json({...result,status:"UNAVAILABLE",reason:identity.reason||"AYAR_INSTRUMENT_IDENTITY_UNVERIFIED",
+            signal:"NO_TRADE",signal_eligible:false,execution_enabled:false});
+        }
+        const [market,history]=await Promise.all([
+          fetchAyarMarketSnapshot(identity.ins_code,now),
+          fetchAyarDailyHistoryForSignal(identity.ins_code)
+        ]);
+        market.daily_traded_value_rial=history.liquidity_summary?.status==="VERIFIED"
+          ?history.liquidity_summary.average_daily_traded_value_rial:null;
+        const result=runAyarAgentCouncil({market,history,now,config:{
+          max_spread_bps:env?.AYAR_MAX_SPREAD_BPS,
+          min_daily_traded_value_rial:env?.AYAR_MIN_DAILY_TRADED_VALUE_RIAL,
+          min_bid_depth_rial:env?.AYAR_MIN_BID_DEPTH_RIAL,
+          min_ask_depth_rial:env?.AYAR_MIN_ASK_DEPTH_RIAL,
+          max_abs_nav_premium_pct:env?.AYAR_MAX_ABS_NAV_PREMIUM_PCT??1.5,
+          risk_per_trade_pct:1
+        }});
+        return json({...result,status:result.signal==="NO_TRADE"?"NO_TRADE":"ANALYZED",
+          instrument:{symbol:"AYAR",name:identity.instrument_name,source:"TSETMC"},
+          market_snapshot:{status:market.status,quote_at:market.quote_at||null,nav_at:market.nav_at||null,
+            quote_age_seconds:market.quote_age_seconds??null,nav_age_seconds:market.nav_age_seconds??null},
+          history:{source:history.source,granularity:history.granularity,points:history.series.length,
+            last_date:history.series.at(-1)?.date||null,liquidity_summary:history.liquidity_summary},
+          signal_eligible:result.signal!=="NO_TRADE",execution_enabled:false});
+      } catch(error) {
+        return json({symbol:"AYAR",status:"UNAVAILABLE",signal:"NO_TRADE",decision:"فعلاً صبر کن",
+          signal_eligible:false,execution_enabled:false,mode:"PAPER_ONLY",
+          reason:String(error?.message||"AYAR analysis unavailable"),
+          warning:"منبع یا داده تحلیل در دسترس نیست؛ هیچ قیمت یا سیگنال ساختگی تولید نشد."},502);
       }
     }
     if(url.pathname==="/v1/signals/latest"&&request.method==="GET") {

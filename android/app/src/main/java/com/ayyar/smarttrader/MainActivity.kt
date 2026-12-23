@@ -37,7 +37,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-data class AyarQuoteUi(val name:String,val price:String,val unit:String,val source:String,val status:String,val timestamp:String,val notice:String,val priceLabel:String = "قیمت آخرین معامله")
+data class AyarQuoteUi(val name:String,val price:String,val unit:String,val source:String,val status:String,val timestamp:String,val notice:String,val priceLabel:String = "قیمت آخرین معامله",val marketStatus:String = "UNKNOWN")
 data class QuoteUi(val symbol:String,val name:String,val price:String,val unit:String,val source:String,val status:String,val timestamp:String)
 data class HistoryPoint(val date:String,val value:Double)
 data class HistoryUi(val symbol:String,val points:List<HistoryPoint>,val note:String)
@@ -65,7 +65,7 @@ data class SignalPerformancePeriod(val period:String,val horizons:List<SignalPer
 data class SignalPerformanceRegime(val regime:String,val tradeable:Boolean,val horizons:List<SignalPerformancePeriodHorizon>)
 data class SignalPerformanceConfidence(val band:String,val horizons:List<SignalPerformancePeriodHorizon>)
 data class SignalPerformanceUi(val horizons:List<SignalPerformanceHorizon>,val periods:List<SignalPerformancePeriod>,val regimes:List<SignalPerformanceRegime>,val confidenceBands:List<SignalPerformanceConfidence>,val directionalSignals:Int,val pending:Int,val unavailable:Int,val lastCandle:String,val warning:String)
-private val bg=Color(0xFF090B10); private val panel=Color(0xFF171B24); private val gold=Color(0xFFD6AD55); private val muted=Color(0xFF9AA3B2)
+private val bg=Color(0xFF080B12); private val panel=Color(0xFF151C27); private val gold=Color(0xFFE2B965); private val muted=Color(0xFF929EAF)
 private val historySymbols=listOf("gold-18k" to "طلای ۱۸ عیار","gold-24k" to "طلای ۲۴ عیار","gold-mesghal" to "مثقال طلا","coin-emami" to "سکه امامی","coin-half" to "نیم سکه","coin-quarter" to "ربع سکه","usd" to "دلار آزاد","xau" to "اونس جهانی")
 
 class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent { AyyarSimpleHome() }} }
@@ -89,6 +89,7 @@ class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState
  var performanceRefresh by remember { mutableIntStateOf(0) }
  LaunchedEffect(Unit) { while (true) { delay(60000); refresh++ } }
  val snapshot by produceState<Result<List<QuoteUi>>?>(null, refresh) { value = runCatching { withContext(Dispatchers.IO) { fetchQuotes() } } }
+ val ayarQuote by produceState<Result<AyarQuoteUi>?>(null, refresh) { value = runCatching { withContext(Dispatchers.IO) { fetchAyarQuote() } } }
  val marketHealth by produceState<Result<MarketDataHealthUi>?>(null, refresh) { value=runCatching { withContext(Dispatchers.IO) { fetchMarketDataHealth() } } }
  val paperMonitor by produceState<Result<PaperMonitorStatusUi>?>(null, refresh) { value=runCatching { withContext(Dispatchers.IO) { fetchPaperMonitorStatus() } } }
  val signal by produceState<Result<SignalUi>?>(null, refresh) { value = runCatching { withContext(Dispatchers.IO) { fetchLatestSignal() } } }
@@ -106,74 +107,121 @@ class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState
   var selectedAnalysisTab by remember { mutableIntStateOf(0) }
   Scaffold(
    containerColor=bg,
-   bottomBar={
-    NavigationBar(containerColor=panel,contentColor=gold) {
-     NavigationBarItem(selected=selectedTab==0,onClick={selectedTab=0},icon={Text("◈",fontSize=18.sp)},label={Text("بازار")},alwaysShowLabel=true)
-     NavigationBarItem(selected=selectedTab==1,onClick={selectedTab=1},icon={Text("▣",fontSize=18.sp)},label={Text("حساب آزمایشی")},alwaysShowLabel=true)
-     NavigationBarItem(selected=selectedTab==2,onClick={selectedTab=2},icon={Text("⌁",fontSize=18.sp)},label={Text("تحلیل")},alwaysShowLabel=true)
-     NavigationBarItem(selected=selectedTab==3,onClick={selectedTab=3},icon={Text("◉",fontSize=18.sp)},label={Text("مدیریت ریسک")},alwaysShowLabel=true)
-    }
-   }
+   bottomBar={}
   ) { innerPadding ->
    LazyColumn(Modifier.fillMaxSize().padding(innerPadding).padding(horizontal=16.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
     item {
-     Text("عیار هوشمند",color=gold,fontSize=25.sp,fontWeight=FontWeight.Bold)
-     Text("Ayyar Smart Trader • نسخه ${BuildConfig.VERSION_NAME}",color=muted,fontSize=11.sp)
-     Text(when(selectedTab){0->"بازار و قیمت‌ها";1->"حساب و معاملات آزمایشی";2->"تحلیل و ارزیابی استراتژی";else->"مدیریت سرمایه و کنترل ریسک"},color=Color.White,fontSize=14.sp,fontWeight=FontWeight.SemiBold)
+     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+      Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+       Surface(shape=RoundedCornerShape(14.dp),color=Color(0xFF2A251B),modifier=Modifier.size(46.dp)) {
+        Box(contentAlignment=Alignment.Center) { Text("A",color=gold,fontSize=25.sp,fontWeight=FontWeight.Black) }
+       }
+       Column(verticalArrangement=Arrangement.spacedBy(2.dp)) {
+        Text("عیار هوشمند",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold)
+        Text("AYYAR SMART TRADER  •  v${BuildConfig.VERSION_NAME}",color=muted,fontSize=9.sp)
+       }
+      }
+      OutlinedButton(onClick={refresh++},contentPadding=PaddingValues(horizontal=12.dp,vertical=7.dp),shape=RoundedCornerShape(12.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF3B414D))) {
+       Text("↻  تازه‌سازی",color=gold,fontSize=11.sp)
+      }
+     }
+     Spacer(Modifier.height(8.dp))
+
     }
     if(selectedTab==0) {
-         item { Card(colors=CardDefaults.cardColors(containerColor=panel),shape=RoundedCornerShape(18.dp)){ Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Text("وضعیت داده‌های بازار",color=muted); when { snapshot==null -> Text("در حال اتصال به سرور…",color=Color.White); snapshot!!.isFailure -> Text("سرور هنوز در دسترس نیست؛ قیمت ساختگی نمایش داده نمی‌شود.",color=Color(0xFFFFB86B)); else -> if (snapshot!!.getOrThrow().any { it.status=="LIVE" }) Text("اونس جهانی از منبع کوتاه‌عمر دریافت شد؛ قیمت‌های ایران فقط مرجع هستند.",color=Color(0xFF8FD6A8)) else if (snapshot!!.getOrThrow().any { it.status=="REFERENCE" }) Text("قیمت‌های ایران فقط مرجع هستند؛ منبع کوتاه‌عمر اونس فعلاً در دسترس نیست.",color=Color(0xFFFFB86B)) else Text("اتصال برقرار است؛ فعلاً قیمت معتبر در دسترس نیست.",color=Color(0xFFFFB86B)) }
-            Button(onClick={refresh++},colors=ButtonDefaults.buttonColors(containerColor=gold,contentColor=bg)){Text("به‌روزرسانی قیمت‌ها")}
-         } } }
-         item { MarketDataHealthCard(marketHealth) }
-         if(snapshot?.isSuccess==true){ items(snapshot!!.getOrThrow()){ q -> QuoteCard(q) } }
-         item { Text("تاریخچه و نمودار روزانه",color=gold,fontWeight=FontWeight.Bold,fontSize=18.sp) }
-         item { Card(colors=CardDefaults.cardColors(containerColor=panel),shape=RoundedCornerShape(18.dp)){ Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
-            var expanded by remember { mutableStateOf(false) }
-            ExposedDropdownMenuBox(expanded=expanded,onExpandedChange={expanded=it}) {
-              OutlinedTextField(value=historySymbols.first{it.first==selectedSymbol}.second,onValueChange={},readOnly=true,label={Text("بازار")},modifier=Modifier.fillMaxWidth().menuAnchor())
-              ExposedDropdownMenu(expanded=expanded,onDismissRequest={expanded=false}) { historySymbols.forEach { (id,label) -> DropdownMenuItem(text={Text(label)},onClick={selectedSymbol=id;expanded=false}) } }
-            }
-            when {
-              history==null -> Text("در حال دریافت تاریخچه…",color=muted)
-              history!!.isFailure -> Text("تاریخچه فعلاً دریافت نشد. اتصال یا پاسخ منبع داده را بررسی می‌کنم.",color=Color(0xFFFFB86B))
-              history!!.getOrThrow().points.isEmpty() -> Text("داده تاریخی قابل‌نمایش در پاسخ منبع پیدا نشد؛ عددی ساخته نشده است.",color=Color(0xFFFFB86B))
-              else -> {
-                val h=history!!.getOrThrow()
-                Text("${h.points.size} نقطه روزانه • ${h.points.first().date} تا ${h.points.last().date}",color=muted,fontSize=11.sp)
-                HistoryChart(h.points)
-                val indicators = remember(h.points) { calculateIndicators(h.points.map { it.value }) }
-                Text("شاخص‌های تکنیکال روزانه",color=gold,fontWeight=FontWeight.Bold,fontSize=14.sp)
-                if (indicators == null) {
-                  Text("برای محاسبه شاخص‌ها حداقل ۵۰ نقطه معتبر لازم است.",color=Color(0xFFFFB86B),fontSize=12.sp)
-                } else {
-                  IndicatorRow("EMA 20",indicators.ema20)
-                  IndicatorRow("EMA 50",indicators.ema50)
-                  IndicatorRow("RSI 14",indicators.rsi14,2)
-                  IndicatorRow("MACD",indicators.macd,4)
-                  IndicatorRow("خط سیگنال MACD",indicators.signal,4)
-                  IndicatorRow("هیستوگرام MACD",indicators.histogram,4)
-                  Text("محاسبات بر اساس میانگین‌های روزانه منبع انجام شده‌اند؛ این شاخص‌ها به‌تنهایی سیگنال خرید یا فروش نیستند.",color=muted,fontSize=10.sp)
-                }
-                val first=h.points.first().value; val last=h.points.last().value
-                val change=if(first!=0.0) (last-first)/first*100 else 0.0
-                Text("تغییر بازه: ${String.format(Locale.US,"%.2f",change)}٪",color=if(change>=0) Color(0xFF8FD6A8) else Color(0xFFFF8D8D),fontWeight=FontWeight.Bold)
-                h.points.takeLast(7).reversed().forEach { p -> Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(p.date,color=muted,fontSize=12.sp);Text(String.format(Locale.US,"%,.2f",p.value),color=Color.White,fontSize=12.sp)} }
-                Text(h.note,color=muted,fontSize=10.sp)
-     Text("این بررسی تک‌منبعی است؛ سیگنال فقط پس از توافق دو منبع مستقل معتبر می‌شود.",color=muted,fontSize=10.sp)
-              }
-            }
-            OutlinedButton(onClick={historyRefresh++},modifier=Modifier.fillMaxWidth()){Text("تازه‌سازی تاریخچه")}
-         } } }
+     item {
+      val quote = ayarQuote?.getOrNull()
+      val quoteStatus = quote?.status ?: "UNAVAILABLE"
+      val statusText = when(quoteStatus) {
+       "LIVE" -> "در انتظار تصمیم نهایی"
+       "HISTORICAL" -> "صبر کن • قیمت قدیمی است"
+       "PARTIAL", "DISPLAY_ONLY" -> "صبر کن • داده ناقص است"
+       else -> "صبر کن • قیمت معتبر در دسترس نیست"
+      }
+      val statusColor = if(quoteStatus=="LIVE") Color(0xFFE7B85D) else Color(0xFFFFB86B)
+      Card(
+       colors=CardDefaults.cardColors(containerColor=Color(0xFF171D27)),
+       shape=RoundedCornerShape(22.dp),
+       border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF514329))
+      ) {
+       Column(Modifier.fillMaxWidth().padding(20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+         Column(verticalArrangement=Arrangement.spacedBy(3.dp)) {
+          Text("صندوق طلای عیار",color=Color.White,fontWeight=FontWeight.Bold,fontSize=18.sp)
+          Text("AYAR",color=muted,fontSize=11.sp)
+         }
+         Surface(color=Color(0xFF49351F),shape=RoundedCornerShape(24.dp)) {
+          Text("بدون معامله خودکار",modifier=Modifier.padding(horizontal=11.dp,vertical=7.dp),color=Color(0xFFFFC078),fontSize=10.sp)
+         }
+        }
+        val marketLabel = when(quote?.marketStatus) {
+         "OPEN" -> "بازار باز است"
+         "CLOSED" -> "بازار بسته است"
+         else -> "وضعیت بازار نامشخص است"
+        }
+        val marketColor = when(quote?.marketStatus) {
+         "OPEN" -> Color(0xFF63C98B)
+         "CLOSED" -> Color(0xFFFFB86B)
+         else -> muted
+        }
+        Surface(color=Color(0xFF101722),shape=RoundedCornerShape(14.dp)) {
+         Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=10.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+          Text("وضعیت بازار",color=muted,fontSize=12.sp)
+          Text(marketLabel,color=marketColor,fontSize=13.sp,fontWeight=FontWeight.Bold)
+         }
+        }
+        Text(statusText,color=statusColor,fontSize=22.sp,fontWeight=FontWeight.ExtraBold)
+        if(quote!=null) {
+         Text(quote.price,color=Color.White,fontSize=30.sp,fontWeight=FontWeight.Bold)
+         Text(quote.unit,color=muted,fontSize=12.sp)
+        } else {
+         Text("—",color=Color.White,fontSize=30.sp,fontWeight=FontWeight.Bold)
+        }
+        Divider(color=Color(0xFF343B48))
+        val usdQuote = snapshot?.getOrNull()?.firstOrNull { it.symbol=="USD_IRT" }
+        val gold18Quote = snapshot?.getOrNull()?.firstOrNull { it.symbol=="GOLD18" }
+        Text("دلار: " + if(usdQuote?.status=="LIVE") "${usdQuote.price} ${usdQuote.unit}" else "داده زنده در دسترس نیست",color=if(usdQuote?.status=="LIVE") Color.White else muted,fontSize=13.sp)
+        Text("طلای ۱۸ عیار: " + if(gold18Quote?.status=="LIVE") "${gold18Quote.price} ${gold18Quote.unit}" else "داده زنده در دسترس نیست",color=if(gold18Quote?.status=="LIVE") Color.White else muted,fontSize=13.sp)
+        OutlinedButton(onClick={refresh++},modifier=Modifier.fillMaxWidth()) {
+         Text("به‌روزرسانی")
+        }
+       }
+      }
+     }
     }
     if(selectedTab==1) {
+         item {
+          Card(colors=CardDefaults.cardColors(containerColor=Color(0xFF151D29)),shape=RoundedCornerShape(18.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF293342))) {
+           Column(Modifier.fillMaxWidth().padding(15.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+             Text("محیط معاملات آزمایشی",color=Color.White,fontSize=16.sp,fontWeight=FontWeight.Bold)
+             Surface(color=Color(0xFF20352D),shape=RoundedCornerShape(20.dp)) {
+              Text("بدون پول واقعی",modifier=Modifier.padding(horizontal=10.dp,vertical=5.dp),color=Color(0xFF8FD6A8),fontSize=10.sp,fontWeight=FontWeight.SemiBold)
+             }
+            }
+            Text("ثبت و ارزیابی معاملات شبیه‌سازی‌شده برای سنجش روش‌ها؛ این محیط به کارگزاری متصل نیست و سفارش واقعی ارسال نمی‌کند.",color=muted,fontSize=10.sp,lineHeight=15.sp)
+           }
+          }
+         }
          item { PaperMonitorHealthCard(paperMonitor) }
          item { PaperAccountCard(signal?.getOrNull()) }
     }
     if(selectedTab==2) {
          item {
-          ScrollableTabRow(selectedTabIndex=selectedAnalysisTab,edgePadding=0.dp,containerColor=bg,contentColor=gold) {
+          Card(colors=CardDefaults.cardColors(containerColor=Color(0xFF151D29)),shape=RoundedCornerShape(18.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF293342))) {
+           Column(Modifier.fillMaxWidth().padding(15.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+             Text("مرکز تحلیل عیار",color=Color.White,fontSize=16.sp,fontWeight=FontWeight.Bold)
+             Surface(color=Color(0xFF2A251B),shape=RoundedCornerShape(20.dp)) {
+              Text("پژوهشی",modifier=Modifier.padding(horizontal=10.dp,vertical=5.dp),color=gold,fontSize=10.sp,fontWeight=FontWeight.SemiBold)
+             }
+            }
+            Text("بررسی سیگنال، آرشیو، عملکرد تاریخی و آزمون راهبردها؛ خروجی‌ها تا تأیید داده و کنترل ریسک صرفاً پژوهشی‌اند.",color=muted,fontSize=10.sp,lineHeight=15.sp)
+           }
+          }
+         }
+         item {
+          ScrollableTabRow(selectedTabIndex=selectedAnalysisTab,edgePadding=0.dp,containerColor=Color(0xFF101722),contentColor=gold) {
            listOf("سیگنال","آرشیو","کارنامه","بک‌تست","مقایسه","Walk-forward").forEachIndexed { index,label ->
             Tab(selected=selectedAnalysisTab==index,onClick={selectedAnalysisTab=index},text={Text(label,maxLines=1)})
            }
@@ -182,7 +230,7 @@ class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState
          if(selectedAnalysisTab==1) {
          item { Text("سوابق سیگنال‌های ذخیره‌شده",color=gold,fontWeight=FontWeight.Bold,fontSize=18.sp) }
          item { Card(colors=CardDefaults.cardColors(containerColor=panel),shape=RoundedCornerShape(18.dp)){ Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Text("آرشیو سیگنال‌های چندتایم‌فریمی اونس جهانی",color=Color.White,fontWeight=FontWeight.SemiBold)
+            Text("آرشیو پژوهشی سیگنال‌های اونس جهانی (XAUS) • غیرقابل استفاده برای معامله AYAR",color=Color.White,fontWeight=FontWeight.SemiBold)
             Text("ثبت بر اساس کندل بسته‌شده • نگهداری ۹۰ روزه • بدون اجرای سفارش",color=muted,fontSize=11.sp)
             when {
               archiveRefresh==0 -> Text("برای مشاهده سوابق، دکمه دریافت تاریخچه را بزن.",color=muted,fontSize=12.sp)
@@ -464,8 +512,12 @@ class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState
 
          }
          if(selectedAnalysisTab==0) {
-         item { Card(colors=CardDefaults.cardColors(containerColor=panel),shape=RoundedCornerShape(18.dp)){ Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Text("موتور تحلیل اونس جهانی طلا • هم‌ترازی چندتایم‌فریمی",color=gold,fontWeight=FontWeight.Bold)
+         item { Card(colors=CardDefaults.cardColors(containerColor=Color(0xFF151D29)),shape=RoundedCornerShape(20.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF3A3324))){ Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+             Text("تحلیل مرجع اونس جهانی",color=gold,fontWeight=FontWeight.Bold,fontSize=16.sp)
+             Surface(color=Color(0xFF3A3324),shape=RoundedCornerShape(30.dp)){ Text("فقط مرجع",modifier=Modifier.padding(horizontal=10.dp,vertical=5.dp),color=gold,fontSize=10.sp,fontWeight=FontWeight.Bold) }
+            }
+            Text("این پنل سیگنال صندوق عیار نیست و مبنای خریدوفروش AYAR قرار نمی‌گیرد.",color=Color(0xFFFFC078),fontSize=11.sp,fontWeight=FontWeight.SemiBold)
             when {
               signal==null -> Text("در حال دریافت کندل‌های واقعی و ارزیابی بازار…",color=muted)
               signal!!.isFailure -> Text("دریافت سیگنال ناموفق بود؛ تا دریافت داده معتبر معامله‌ای پیشنهاد نمی‌شود.",color=Color(0xFFFFB86B))
@@ -487,14 +539,26 @@ class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState
                 Text("آخرین کندل بسته‌شده: ${formatLocalTimestamp(s.lastCandle)}",color=muted,fontSize=10.sp)
               }
             }
-            Text("منبع کندل: XAUS (XAU/USD). فقط اونس جهانی؛ برای طلای ۱۸ عیار و سکه ایران هنوز فید OHLC مستقل و معتبر متصل نشده است. امتیاز همگرایی احتمال موفقیت نیست. اجرای سفارش واقعی غیرفعال است.",color=muted,fontSize=11.sp)
+            Text("دارایی این تحلیل: XAUS (XAU/USD) • بازار مرجع جهانی، نه نماد AYAR. تا اتصال فید درون‌روزی مستقل و معتبر صندوق عیار، هیچ‌یک از این خروجی‌ها سیگنال قابل معامله برای بازار ایران نیست. امتیاز همگرایی احتمال موفقیت نیست؛ اجرای سفارش واقعی غیرفعال است.",color=muted,fontSize=11.sp)
          } } }
 
          }
          item { Text("منبع و زمان به‌روزرسانی کنار هر قیمت درج شده است. داده‌های شاخصی جایگزین قیمت اجرایی کارگزاری نیستند؛ تا زمان اتصال و آزمون داده کندلی درون‌روزی، سیگنال نوسان‌گیری و اجرای معامله غیرفعال می‌ماند.",color=muted,fontSize=11.sp) }
     }
     if(selectedTab==3) {
-         item { Text("مدیریت سرمایه و کنترل ریسک",color=gold,fontWeight=FontWeight.Bold,fontSize=18.sp) }
+         item {
+          Card(colors=CardDefaults.cardColors(containerColor=Color(0xFF151D29)),shape=RoundedCornerShape(18.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF293342))) {
+           Column(Modifier.fillMaxWidth().padding(15.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+             Text("مدیریت سرمایه و کنترل ریسک",color=Color.White,fontWeight=FontWeight.Bold,fontSize=16.sp)
+             Surface(color=Color(0xFF49351F),shape=RoundedCornerShape(20.dp)) {
+              Text("محافظه‌کارانه",modifier=Modifier.padding(horizontal=10.dp,vertical=5.dp),color=Color(0xFFFFC078),fontSize=10.sp,fontWeight=FontWeight.SemiBold)
+             }
+            }
+            Text("محاسبه سناریو و اندازه موقعیت برای ارزیابی ریسک؛ این بخش سفارش واقعی ارسال نمی‌کند.",color=muted,fontSize=10.sp,lineHeight=15.sp)
+           }
+          }
+         }
          item { RiskCalculator() }
     }
    }
@@ -518,10 +582,47 @@ class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState
 }
 
 @Composable private fun QuoteCard(q:QuoteUi){
- Card(colors=CardDefaults.cardColors(containerColor=panel),shape=RoundedCornerShape(16.dp)){ Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
-   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){ Text(q.name,color=Color.White,fontWeight=FontWeight.SemiBold); Text(when(q.status){"LIVE"->"تازه";"REFERENCE"->"مرجع";"DISPLAY_ONLY"->"نمایشی";"STALE"->"قدیمی";else->"ناموجود"},color=when(q.status){"LIVE"->Color(0xFF8FD6A8);"REFERENCE"->Color(0xFFFFB86B);"DISPLAY_ONLY"->Color(0xFFFFB86B);else->Color(0xFFFFB86B)},fontSize=11.sp) }
-   Text(q.price,color=gold,fontSize=23.sp,fontWeight=FontWeight.Bold); Text(q.symbol + "  •  " + q.unit + "  •  " + q.source,color=muted,fontSize=11.sp); Text("آخرین به‌روزرسانی به وقت گوشی: " + formatLocalTimestamp(q.timestamp),color=muted,fontSize=10.sp)
- } }
+ val statusColor=when(q.status){"LIVE"->Color(0xFF78D6A0);"REFERENCE"->Color(0xFFE7B85D);"DISPLAY_ONLY"->Color(0xFFE7B85D);"STALE"->Color(0xFFE78B72);else->Color(0xFF9AA4B2)}
+ val statusLabel=when(q.status){"LIVE"->"داده تازه";"REFERENCE"->"قیمت مرجع";"DISPLAY_ONLY"->"فقط نمایشی";"STALE"->"داده قدیمی";else->"ناموجود"}
+ Card(colors=CardDefaults.cardColors(containerColor=Color(0xFF151D29)),shape=RoundedCornerShape(20.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF252F3D))){
+  Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
+   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+    Column(verticalArrangement=Arrangement.spacedBy(2.dp)){
+     Text(q.name,color=Color.White,fontWeight=FontWeight.Bold,fontSize=15.sp)
+     Text(q.symbol,color=muted,fontSize=10.sp)
+    }
+    Surface(color=statusColor.copy(alpha=0.13f),shape=RoundedCornerShape(30.dp)){
+     Row(Modifier.padding(horizontal=10.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
+      Box(Modifier.size(6.dp).background(statusColor,RoundedCornerShape(50)))
+      Text(statusLabel,color=statusColor,fontSize=10.sp,fontWeight=FontWeight.SemiBold)
+     }
+    }
+   }
+   Text(q.price,color=gold,fontSize=27.sp,fontWeight=FontWeight.Bold)
+   val dataMeaning=when(q.status){
+    "LIVE"->"داده تازه از منبع دریافت شده؛ تازه‌بودن قیمت به‌تنهایی مجوز صدور سیگنال نیست."
+    "REFERENCE"->"این مقدار صرفاً مرجع مقایسه است و برای ورود یا خروج معاملاتی استفاده نمی‌شود."
+    "DISPLAY_ONLY"->"این مقدار فقط جهت نمایش است؛ اعتبار معاملاتی آن تأیید نشده است."
+    "STALE"->"داده قدیمی است؛ تا دریافت و اعتبارسنجی داده تازه، تصمیم معاملاتی ممنوع است."
+    else->"قیمت معتبر در دسترس نیست؛ از این منبع برای تصمیم معاملاتی استفاده نکنید."
+   }
+   Surface(color=statusColor.copy(alpha=0.08f),shape=RoundedCornerShape(10.dp)){
+    Text(dataMeaning,modifier=Modifier.fillMaxWidth().padding(10.dp),color=statusColor,fontSize=10.sp,lineHeight=15.sp)
+   }
+   Divider(color=Color(0xFF293342))
+   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
+    Column(verticalArrangement=Arrangement.spacedBy(3.dp)){
+     Text("واحد: ${q.unit}",color=muted,fontSize=10.sp)
+     Text("منبع: ${q.source}",color=muted,fontSize=10.sp)
+    }
+    Column(horizontalAlignment=Alignment.End,verticalArrangement=Arrangement.spacedBy(3.dp)){
+     Text("آخرین دریافت",color=muted,fontSize=9.sp)
+     Text(formatLocalTimestamp(q.timestamp),color=Color.White,fontSize=10.sp)
+    }
+   }
+   Text("توجه: فقط داده معتبر و مختص AYAR می‌تواند پس از کنترل‌های شورای تحلیل وارد ارزیابی سیگنال شود.",color=muted,fontSize=9.sp,lineHeight=13.sp)
+  }
+ }
 }
 
 private fun formatLocalTimestamp(raw:String):String {
@@ -802,7 +903,10 @@ private fun fetchLatestSignal():SignalUi{
      )
    }
    val rawSignal=root.optString("signal","NO_TRADE")
-   val signalVerified=SignalEligibility.isEligible(
+   // The current multi-timeframe endpoint is XAU/USD, not the AYAR fund.
+   // Never present a reference-market signal as an executable AYAR decision.
+   val requestedInstrumentIsAyar=root.optString("symbol","").equals("AYAR",ignoreCase=true)
+   val signalVerified=requestedInstrumentIsAyar && SignalEligibility.isEligible(
      SignalGateEvidence(
        httpStatus=responseCode,
        signal=rawSignal,
@@ -822,7 +926,9 @@ private fun fetchLatestSignal():SignalUi{
      )
    )
    val displayedSignal=if(signalVerified) rawSignal else "NO_TRADE"
-   if(rawSignal in setOf("BUY","SELL")&&!signalVerified)
+   if(!requestedInstrumentIsAyar)
+     reason="موتور فعلی مربوط به بازار مرجع طلاست، نه صندوق عیار؛ تا آماده‌شدن تحلیل اختصاصی عیار هیچ سیگنال خرید یا فروشی صادر نمی‌شود."
+   else if(rawSignal in setOf("BUY","SELL")&&!signalVerified)
      reason="تأیید کامل تازگی، اجماع منابع و پایداری سیگنال دریافت نشد؛ معامله مسدود شد."
    val timeframeDetails=listOf("15m" to short,"60m" to hourly,"1D" to daily).joinToString("  •  "){ "${it.first}: ${it.second}" }
    return SignalUi(displayedSignal,if(signalVerified) root.optString("signal_id","") else "",if(signalVerified) root.optInt("confidence",0) else 0,
@@ -901,8 +1007,8 @@ private fun fetchPaperMonitorStatus():PaperMonitorStatusUi{
 }
 
 @Composable private fun PaperMonitorHealthCard(state:Result<PaperMonitorStatusUi>?){
- Card(colors=CardDefaults.cardColors(containerColor=panel),shape=RoundedCornerShape(18.dp)){
-  Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
+ Card(colors=CardDefaults.cardColors(containerColor=Color(0xFF151D29)),shape=RoundedCornerShape(18.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF293342))){
+  Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
    Text("سلامت پایش خودکار معاملات",color=gold,fontWeight=FontWeight.Bold,fontSize=16.sp)
    when{
     state==null -> Text("در حال دریافت وضعیت موتور پایش…",color=muted,fontSize=12.sp)
@@ -988,19 +1094,27 @@ private fun fetchAyarQuoteDirectFromTsetmc(): AyarQuoteUi {
 
     val insCode = AyarTsetmcParser.findAyarInstrument(searchPayload)
     val zone = ZoneId.of("Asia/Tehran")
+    var observedMarketState = ""
     val live = runCatching {
-        val parsed = AyarTsetmcParser.parseLiveQuote(
-            getJson("ClosingPrice/GetClosingPriceInfo/" + insCode)
-        )
+        val quotePayload = getJson("ClosingPrice/GetClosingPriceInfo/" + insCode)
+        val quoteBody = quotePayload.optJSONObject("closingPriceInfo")
+            ?: throw IllegalStateException("TSETMC AYAR quote body missing")
+        observedMarketState = quoteBody.optJSONObject("instrumentState")
+            ?.optString("cEtavalTitle").orEmpty()
+        require(AyarTsetmcParser.isTradableMarketState(observedMarketState)) {
+            "TSETMC AYAR market state is unknown or not tradable"
+        }
+        val parsed = AyarTsetmcParser.parseLiveQuote(quotePayload)
         val instant = parsed.tradedAt.atZone(zone).toInstant()
         val age = java.time.Duration.between(instant, java.time.Instant.now()).seconds
-        require(age in 0L..1200L) { "TSETMC live AYAR quote is stale or future-dated" }
+        require(age in 0L..180L) { "TSETMC live AYAR quote is stale or future-dated" }
         AyarQuoteUi(
             "صندوق طلای عیار", String.format(Locale.US, "%,.0f", parsed.price),
             "ریال/واحد", "TSETMC مستقیم از گوشی", "LIVE",
             parsed.tradedAt.format(DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss")),
             "قیمت آخرین معامله؛ عمر داده $age ثانیه. فقط نمایشی؛ بدون سیگنال و اجرای معامله.",
-            "قیمت آخرین معامله"
+            "قیمت آخرین معامله",
+            "OPEN"
         )
     }.getOrNull()
     if (live != null) return live
@@ -1023,7 +1137,10 @@ private fun fetchAyarQuoteDirectFromTsetmc(): AyarQuoteUi {
                 "ریال/واحد", "TSETMC آخرین قیمت پایانی", "HISTORICAL",
                 parsed.tradedAt.format(DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss")),
                 "این آخرین قیمت پایانی ثبت‌شده است، نه قیمت لحظه‌ای. فقط نمایشی؛ بدون سیگنال و اجرای معامله.",
-                "آخرین قیمت پایانی"
+                "آخرین قیمت پایانی",
+                if (observedMarketState.isNotBlank()) {
+                    if (AyarTsetmcParser.isTradableMarketState(observedMarketState)) "UNKNOWN" else "CLOSED"
+                } else "UNKNOWN"
             )
         }
         if (historical.isSuccess) return historical.getOrThrow()
@@ -1045,16 +1162,18 @@ private fun fetchQuotes():List<QuoteUi>{
 }
 
 private fun fetchHistory(symbol:String):HistoryUi{
- val connection=URL(BuildConfig.API_BASE_URL+"/v1/market/history?symbol="+symbol).openConnection() as HttpURLConnection
+ val path=if(symbol=="ayar") "/v1/market/history/ayar" else "/v1/market/history?symbol="+symbol
+ val connection=URL(BuildConfig.API_BASE_URL+path).openConnection() as HttpURLConnection
  connection.requestMethod="GET"; connection.connectTimeout=10000; connection.readTimeout=15000
  try {
    if(connection.responseCode !in 200..299) throw IllegalStateException("History HTTP "+connection.responseCode)
    val root=JSONObject(connection.inputStream.bufferedReader().use{it.readText()})
-   val series=root.optJSONObject("series") ?: JSONObject()
+   val series=root.opt("series") ?: JSONObject()
    val points=mutableListOf<HistoryPoint>()
    collectHistory(series,points)
-   val unique=points.filter{it.value>0 && it.value.isFinite()}.distinctBy{it.date}.sortedBy{it.date}
-   return HistoryUi(symbol,unique,root.optString("note","میانگین روزانه بازار؛ نه کندل OHLC. منبع: NerkhAra"))
+   val unique=points.filter{it.value>0 && it.value.isFinite()}.distinctBy{it.date}.sortedBy{it.date}.takeLast(366)
+   if(unique.isEmpty()) throw IllegalStateException("تاریخچه روزانه معتبر دریافت نشد")
+   return HistoryUi(symbol,unique,root.optString("note","داده روزانه؛ نه کندل OHLC."))
  } finally { connection.disconnect() }
 }
 
@@ -1522,9 +1641,14 @@ private fun paperApi(method:String,path:String,token:String?=null,body:JSONObjec
 @Composable
 fun AyyarSimpleHome() {
     var refresh by remember { mutableIntStateOf(0) }
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var chartRefresh by remember { mutableIntStateOf(0) }
+    var chartRangeDays by remember { mutableIntStateOf(365) }
     var ayar by remember { mutableStateOf<Result<AyarQuoteUi>?>(null) }
     var ayarNav by remember { mutableStateOf<AyarNavUi?>(null) }
-    var gold18 by remember { mutableStateOf<Result<QuoteUi>?>(null) }
+    var ayarHistory by remember { mutableStateOf<Result<HistoryUi>?>(null) }
+    var gold18History by remember { mutableStateOf<Result<HistoryUi>?>(null) }
+    var usdHistory by remember { mutableStateOf<Result<HistoryUi>?>(null) }
 
     // Load the three independent sources concurrently so a slow AYAR/TSETMC
     // request cannot delay the reference 18K gold price or NAV status.
@@ -1535,11 +1659,10 @@ fun AyyarSimpleHome() {
         ayarNav = runCatching { withContext(Dispatchers.IO) { fetchAyarNavStatus() } }
             .getOrElse { AyarNavUi.unavailable() }
     }
-    LaunchedEffect(refresh) {
-        gold18 = runCatching { withContext(Dispatchers.IO) {
-            fetchQuotes().firstOrNull { it.symbol == "GOLD18" }
-                ?: throw IllegalStateException("قیمت مرجع طلای ۱۸ عیار موجود نیست")
-        } }
+    LaunchedEffect(chartRefresh) {
+        launch { ayarHistory = runCatching { withContext(Dispatchers.IO) { fetchHistory("ayar") } } }
+        launch { gold18History = runCatching { withContext(Dispatchers.IO) { fetchHistory("gold-18k") } } }
+        launch { usdHistory = runCatching { withContext(Dispatchers.IO) { fetchHistory("usd") } } }
     }
     LaunchedEffect(Unit) {
         while (true) {
@@ -1574,6 +1697,22 @@ fun AyyarSimpleHome() {
                     }
                     Text("●", color = if (ayarFresh) Color(0xFF35C98A) else Color(0xFFFFB86B), fontSize = 12.sp)
                 }
+            },
+            bottomBar = {
+                NavigationBar(containerColor = panel, contentColor = gold) {
+                    NavigationBarItem(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        icon = { Text("⌂", fontSize = 18.sp) },
+                        label = { Text("خانه") }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1; chartRefresh++ },
+                        icon = { Text("▥", fontSize = 18.sp) },
+                        label = { Text("نمودارها") }
+                    )
+                }
             }
         ) { padding ->
             LazyColumn(
@@ -1581,11 +1720,14 @@ fun AyyarSimpleHome() {
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 contentPadding = PaddingValues(bottom = 28.dp)
             ) {
+                if (selectedTab == 0) {
                 item {
-                    Text("مبنای تحلیل و سیگنال", color = muted, fontSize = 13.sp)
-                    Spacer(Modifier.height(5.dp))
-                    Text("صندوق طلای عیار (نماد عیار)", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text("این نماد از طریق کارگزاری و سامانه معاملاتی بورس قابل معامله است؛ قیمت هر واحد با قیمت هر گرم طلای ۱۸ عیار یکسان نیست.", color = muted, fontSize = 11.sp, lineHeight = 17.sp)
+                    val marketLabel = when (ayarValue?.marketStatus) { "OPEN" -> "بازار باز است"; "CLOSED" -> "بازار بسته است"; else -> "وضعیت بازار نامشخص است" }
+                    val marketColor = when (ayarValue?.marketStatus) { "OPEN" -> Color(0xFF63C98B); "CLOSED" -> Color(0xFFFFB86B); else -> muted }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("صندوق عیار", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text(marketLabel, color = marketColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
                 item {
                     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = panel)) {
@@ -1594,12 +1736,9 @@ fun AyyarSimpleHome() {
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Text("وضعیت سیگنال عیار", color = muted, fontSize = 13.sp)
+                            Text("تصمیم", color = muted, fontSize = 13.sp)
                             Text("فعلاً صبر کن", color = gold, fontSize = 32.sp, fontWeight = FontWeight.Black)
-                            Text(
-                                "قیمت لحظه‌ای صندوق به‌تنهایی برای صدور سیگنال کافی نیست. تا اعتبارسنجی تاریخچه و کندل‌های معاملاتی خود نماد عیار، خرید و فروش صادر نمی‌شود.",
-                                color = muted, fontSize = 12.sp, lineHeight = 19.sp
-                            )
+                            Text("هنوز داده معاملاتی معتبر برای صدور سیگنال تأیید نشده است.", color = muted, fontSize = 11.sp)
                         }
                     }
                 }
@@ -1623,52 +1762,10 @@ fun AyyarSimpleHome() {
                                 }
                                 ayarValue == null -> Text("پاسخ قیمت نماد عیار نامعتبر است.", color = Color(0xFFFFB86B), fontSize = 12.sp)
                                 else -> {
-                                    AyyarPriceRow(ayarValue.priceLabel, ayarValue.price + " " + ayarValue.unit)
-                                    AyyarPriceRow("وضعیت", if (ayarFresh) "داده زنده و تازه" else if (ayarValue.status == "HISTORICAL") "آخرین قیمت پایانی؛ غیرلحظه‌ای" else "فقط نمایشی؛ غیرقابل معامله")
-                                    AyyarPriceRow("منبع", ayarValue.source)
-                                    AyyarPriceRow(if (ayarValue.status == "HISTORICAL") "زمان ثبت قیمت پایانی" else "زمان آخرین معامله", formatLocalTimestamp(ayarValue.timestamp))
+                                    AyyarPriceRow("قیمت عیار", ayarValue.price + " " + ayarValue.unit)
                                 }
                             }
-                            AyyarPriceRow("وضعیت NAV", ayarNav?.label ?: "در حال بررسی…")
-                            Text(
-                                ayarNav?.note ?: "اعتبارسنجی زمان و هویت NAV در حال انجام است.",
-                                color = muted, fontSize = 10.sp, lineHeight = 16.sp
-                            )
-                            Text(
-                                "واحد قیمت نمایش‌داده‌شده: ${ayarValue?.unit ?: "نامشخص"}. این عدد قیمت هر گرم طلا نیست و تضمین‌کننده قیمت اجرای سفارش در کارگزاری هم نیست.",
-                                color = muted, fontSize = 10.sp, lineHeight = 16.sp
-                            )
-                        }
-                    }
-                }
-                item {
-                    Text("مرجع مقایسه طلای ۱۸ عیار", color = gold, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = panel)) {
-                        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            when {
-                                gold18 == null -> Text("در حال دریافت قیمت مرجع…", color = muted, fontSize = 12.sp)
-                                gold18?.isFailure == true -> Text("قیمت مرجع طلای ۱۸ عیار در دسترس نیست.", color = muted, fontSize = 12.sp)
-                                else -> {
-                                    val q = gold18!!.getOrThrow()
-                                    AyyarPriceRow("هر گرم طلای ۱۸ عیار", q.price + " " + q.unit)
-                                    AyyarPriceRow("منبع مرجع", q.source)
-                                    AyyarPriceRow("زمان ثبت", formatLocalTimestamp(q.timestamp))
-                                }
-                            }
-                            Text("این قیمت فقط برای مقایسه بازار است و وارد محاسبه مستقیم قیمت واحد صندوق نمی‌شود.", color = muted, fontSize = 10.sp)
-                        }
-                    }
-                }
-                item {
-                    Text("نقاط ورود و خروج", color = gold, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = panel)) {
-                        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            AyyarPriceRow("نقطه ورود", "—")
-                            Divider(color = Color(0xFF303746))
-                            AyyarPriceRow("حد سود", "—")
-                            Divider(color = Color(0xFF303746))
-                            AyyarPriceRow("حد ضرر", "—")
-                            Text("تا زمانی که OHLC معتبر خود نماد عیار و هزینه‌های واقعی معامله تأیید نشوند، این مقادیر خالی می‌مانند.", color = muted, fontSize = 11.sp)
+
                         }
                     }
                 }
@@ -1678,10 +1775,74 @@ fun AyyarSimpleHome() {
                         Modifier.fillMaxWidth().height(54.dp),
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = gold, contentColor = bg)
-                    ) { Text("به‌روزرسانی قیمت عیار", fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+                    ) { Text("به‌روزرسانی", fontSize = 15.sp, fontWeight = FontWeight.Bold) }
                 }
-                item {
-                    Text("اجرای خودکار سفارش غیرفعال است. این نسخه صرفاً داده را نمایش می‌دهد و تا پایان اعتبارسنجی، سیگنال خرید/فروش تولید نمی‌کند.", color = muted, fontSize = 10.sp, lineHeight = 16.sp)
+                } else {
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("روند روزانه بازار", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                            Text("مقایسه قیمت پایانی/میانگین روزانه در بازه انتخابی؛ نمودارها ابزار تحلیل‌اند و سیگنال خریدوفروش نیستند.", color = muted, fontSize = 11.sp, lineHeight = 16.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                listOf(30 to "۱ ماه", 90 to "۳ ماه", 180 to "۶ ماه", 365 to "۱ سال").forEach { (days, label) ->
+                                    FilterChip(
+                                        selected = chartRangeDays == days,
+                                        onClick = { chartRangeDays = days },
+                                        label = { Text(label, fontSize = 10.sp) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = Color(0xFF49351F),
+                                            selectedLabelColor = gold,
+                                            labelColor = muted
+                                        )
+                                    )
+                                }
+                            }
+                            OutlinedButton(onClick = { chartRefresh++ }, modifier = Modifier.fillMaxWidth()) {
+                                Text("به‌روزرسانی تاریخچه", color = gold)
+                            }
+                        }
+                    }
+                    item { HistorySeriesCard("صندوق طلای عیار (AYAR)", ayarHistory, chartRangeDays) }
+                    item { HistorySeriesCard("طلای ۱۸ عیار", gold18History, chartRangeDays) }
+                    item { HistorySeriesCard("دلار آزاد", usdHistory, chartRangeDays) }
+                }
+
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistorySeriesCard(title: String, result: Result<HistoryUi>?, days: Int) {
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = panel)
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            when {
+                result == null -> Text("در حال دریافت تاریخچه روزانه…", color = muted, fontSize = 11.sp)
+                result.isFailure -> Text(
+                    "تاریخچه معتبر فعلاً در دسترس نیست؛ نمودار با داده ساختگی نمایش داده نمی‌شود.",
+                    color = Color(0xFFFFB86B), fontSize = 11.sp, lineHeight = 16.sp
+                )
+                else -> {
+                    val history = result.getOrThrow()
+                    val points = history.points.takeLast(days)
+                    if (points.size >= 2) {
+                        HistoryChart(points)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("ابتدا: " + points.first().date.take(10), color = muted, fontSize = 9.sp)
+                            Text("آخرین: " + points.last().date.take(10), color = muted, fontSize = 9.sp)
+                        }
+                        Text("آخرین مقدار: " + String.format(Locale.US, "%,.2f", points.last().value), color = gold, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text("${points.size} مشاهده روزانه • ${history.note}", color = muted, fontSize = 9.sp, lineHeight = 14.sp)
+                    } else {
+                        Text("برای این بازه داده روزانه کافی وجود ندارد.", color = muted, fontSize = 11.sp)
+                    }
                 }
             }
         }

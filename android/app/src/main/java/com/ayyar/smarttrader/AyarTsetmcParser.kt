@@ -28,6 +28,8 @@ internal object AyarTsetmcParser {
         return code
     }
 
+    fun isTradableMarketState(value: String): Boolean = normalizeName(value) == "مجاز"
+
     fun parseLiveQuote(root: JSONObject): ParsedTsetmcQuote {
         val quote = root.optJSONObject("closingPriceInfo")
             ?: throw IllegalArgumentException("TSETMC live quote payload missing")
