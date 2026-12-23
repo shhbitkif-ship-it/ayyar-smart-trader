@@ -57,7 +57,7 @@ def evaluate_ayar_council(
     snapshot_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
     data_audit = audit_ayar_quote(deepcopy(raw["quote_payload"]), now=now)
-    candle_rows = list(candles or [])
+    candle_rows = [Candle.model_validate(item) for item in raw["candles"]] if raw["candles"] is not None else []
     technical = analyze_ayar_candles(
         candle_rows, deepcopy(provenance) if provenance is not None else {},
         timeframe=timeframe, now=now,
@@ -70,12 +70,15 @@ def evaluate_ayar_council(
     analysts = [technical, microstructure]
 
     if (strategy_costs is not None and candles is not None and provenance is not None\n            and isinstance(strategy_costs, dict)\n            and {"fee_bps_per_side", "slippage_bps_per_side"}.issubset(strategy_costs)):
-        strategy = evaluate_registered_ema_strategy(
-            candle_rows, deepcopy(provenance), timeframe=timeframe,
-            fee_bps_per_side=strategy_costs.get("fee_bps_per_side"),
-            slippage_bps_per_side=strategy_costs.get("slippage_bps_per_side"),
-            now=now,
-        )
+        try:
+            strategy = evaluate_registered_ema_strategy(
+                candle_rows, deepcopy(provenance), timeframe=timeframe,
+                fee_bps_per_side=strategy_costs.get("fee_bps_per_side"),
+                slippage_bps_per_side=strategy_costs.get("slippage_bps_per_side"),
+                now=now,
+            )
+        except (TypeError, ValueError):
+            strategy = _blocked("strategy_evaluator", "STRATEGY_COST_INPUT_SCHEMA_INVALID")
     else:
         strategy = _blocked("strategy_evaluator", "VALIDATED_HISTORICAL_OHLC_AND_COST_ASSUMPTIONS_NOT_SUPPLIED")
     analysts.append(strategy)
