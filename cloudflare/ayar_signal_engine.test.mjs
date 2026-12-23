@@ -38,3 +38,23 @@ test("AYAR council blocks unverified turnover even when book limits are configur
  assert.ok(result.agents.liquidity.reasons.includes("VERIFIED_DAILY_TURNOVER_UNAVAILABLE"));
  assert.equal(result.signal,"NO_TRADE");
 });
+
+test("AYAR council rejects impossible calendar dates in daily history",()=>{
+ const now=Date.now(),h=history();
+ h.series[20].date="2026-02-30";
+ const result=runAyarAgentCouncil({market:market(now),history:h,now});
+ assert.equal(result.agents.data_quality.status,"BLOCKED");
+ assert.ok(result.agents.data_quality.reasons.includes("AT_LEAST_60_VALID_DAILY_CLOSINGS_REQUIRED"));
+ assert.equal(result.signal,"NO_TRADE");
+});
+
+test("AYAR council rejects invalid risk and NAV limits",()=>{
+ const now=Date.now();
+ const result=runAyarAgentCouncil({market:market(now),history:history(),now,config:{
+  max_spread_bps:20,min_bid_depth_rial:1000,min_ask_depth_rial:1000,
+  max_abs_nav_premium_pct:NaN,risk_per_trade_pct:-0.5
+ }});
+ assert.ok(result.agents.nav.reasons.includes("NAV_PREMIUM_LIMIT_INVALID"));
+ assert.ok(result.agents.risk.reasons.includes("RISK_PER_TRADE_LIMIT_INVALID"));
+ assert.equal(result.signal,"NO_TRADE");
+});
