@@ -3124,6 +3124,53 @@ export default {
       const market=await snapshot(env);
       return json(calculateGold18kParity(market));
     }
+    if(url.pathname==="/v1/market/history/ayar"&&request.method==="GET") {
+      const cacheKey="ayar";
+      const hit=historyCache.get(cacheKey);
+      if(hit && Date.now()-hit.at<HISTORY_TTL_MS) return json(hit.body);
+      try {
+        const identity=await discoverAyarInstrument();
+        if(identity?.status!=="IDENTIFIED"||!/^\\d{8,20}$/.test(String(identity.ins_code||"")))
+          return json({symbol:"AYAR",status:"UNAVAILABLE",source:"TSETMC",
+            reason:identity?.reason||"AYAR_INSTRUMENT_IDENTITY_UNVERIFIED",
+            note:"Instrument identity is not verified; no historical prices are inferred."},502);
+        const response=await fetch("https://cdn.tsetmc.com/api/ClosingPrice/GetClosingPriceDailyList/"+identity.ins_code+"/0",{
+          headers:{accept:"application/json","user-agent":"Mozilla/5.0 AyyarSmartTrader/1.0",
+            referer:"https://www.tsetmc.com/","origin":"https://www.tsetmc.com"},
+          signal:AbortSignal.timeout(10000)
+        });
+        if(!response.ok) throw new Error("TSETMC daily history HTTP "+response.status);
+        const payload=await response.json();
+        const raw=Array.isArray(payload)?payload:
+          Array.isArray(payload?.closingPriceDaily)?payload.closingPriceDaily:
+          Array.isArray(payload?.closingpricedaily)?payload.closingpricedaily:null;
+        if(!raw) throw new Error("TSETMC daily history schema is unrecognized");
+        const byDate=new Map();
+        for(const row of raw) {
+          const date=String(row?.dEven??"");
+          const rial=Number(row?.pClosing);
+          if(!/^\\d{8}$/.test(date)||!Number.isFinite(rial)||rial<=0) continue;
+          const y=Number(date.slice(0,4)),m=Number(date.slice(4,6)),d=Number(date.slice(6,8));
+          const check=new Date(Date.UTC(y,m-1,d));
+          if(check.getUTCFullYear()!==y||check.getUTCMonth()!==m-1||check.getUTCDate()!==d) continue;
+          byDate.set(date,{date:date.slice(0,4)+"-"+date.slice(4,6)+"-"+date.slice(6,8),price:rial/10});
+        }
+        const series=[...byDate.entries()].sort((a,b)=>a[0].localeCompare(b[0])).slice(-366).map(x=>x[1]);
+        if(!series.length) throw new Error("TSETMC daily history contains no valid closing prices");
+        const body={symbol:"AYAR",instrument_name:identity.instrument_name,source:"TSETMC",
+          source_url:"https://cdn.tsetmc.com/api/ClosingPrice/GetClosingPriceDailyList/"+identity.ins_code+"/0",
+          granularity:"1d",value_type:"daily_closing_price",currency:"IRT",unit:"تومان/واحد",
+          retrieved_at:new Date().toISOString(),series,
+          note:"قیمت پایانی روزانه صندوق عیار از TSETMC؛ تبدیل ریال به تومان. داده روزانه است، نه کندل درون‌روزی و نه قیمت اجرایی.",
+          attribution:"TSETMC"};
+        historyCache.set(cacheKey,{at:Date.now(),body});
+        return json(body);
+      } catch(error) {
+        return json({symbol:"AYAR",status:"UNAVAILABLE",source:"TSETMC",
+          reason:String(error?.message||"AYAR daily history unavailable").slice(0,220),
+          note:"تاریخچه روزانه عیار دریافت نشد؛ هیچ داده‌ای ساخته یا جایگزین نشده است."},502);
+      }
+    }
     if(url.pathname==="/v1/market/history"&&request.method==="GET") {
       const symbol=url.searchParams.get("symbol") || "gold-18k";
       if(!HISTORY_IDS.has(symbol)) return json({error:"Unsupported symbol",allowed_symbols:[...HISTORY_IDS]},400);
