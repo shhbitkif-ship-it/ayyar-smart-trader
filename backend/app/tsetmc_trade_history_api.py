@@ -8,7 +8,7 @@ separate session, corporate-action, and multi-day quality validation.
 from __future__ import annotations
 
 import urllib.error
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from .council.data_integrity import AYAR_INSCODE
 from .tsetmc_trade_candles import (
@@ -104,12 +104,20 @@ def fetch_ayar_trade_history_diagnostics(days: int = 5) -> dict:
                     and candle_quality.get("invalid_rows") == 0
                     and candle_quality.get("unknown_cancellation_rows") == 0
                 )
+                last_bar_interval_elapsed = False
+                if candles:
+                    last_bar_start = datetime.fromisoformat(candles[-1]["timestamp"])
+                    last_bar_interval_elapsed = (
+                        datetime.now(timezone.utc) >= last_bar_start + timedelta(minutes=interval)
+                    )
                 interval_data[f"{interval}m"] = {
                     "candles": candles,
                     "candle_count": len(candles),
                     "quality": candle_quality,
                     "reconciliation_status": "DATA_RECONCILED_RESEARCH_ONLY" if admitted else "DIAGNOSTIC_ONLY",
-                    "bar_completion_status": "NOT_VERIFIED",
+                    "bar_completion_status": "TIME_WINDOW_ELAPSED_FEED_UNVERIFIED" if last_bar_interval_elapsed else "INTERVAL_NOT_ELAPSED",
+                    "last_bar_interval_elapsed": last_bar_interval_elapsed,
+                    "feed_completeness_verified": False,
                     "indicator_eligible": False,
                     "gaps_filled": False,
                     "ohlc_from_executed_trades_only": True,
