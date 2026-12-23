@@ -108,3 +108,28 @@ def test_history_diagnostics_marks_missing_trade_history_field_invalid():
     assert result["results"][0]["status"] == "INVALID"
     assert result["results"][0]["reason"] == "TRADE_HISTORY_MISSING_OR_NOT_LIST"
     assert result["execution_enabled"] is False
+
+
+
+def test_reconciled_history_bars_remain_research_only_and_completion_unverified():
+    search = {"instrumentSearch": [{
+        "insCode": AYAR_INSCODE, "lVal18AFC": "عیار", "lVal30": "صندوق طلای عیار",
+    }]}
+    daily = {"closingPriceDaily": [{"dEven": "20261222", "qTotTran5J": 5, "zTotTran": 2}]}
+    trades = {"tradeHistory": [
+        {"nTran": 1, "hEven": 120010, "pTran": 700000, "qTitTran": 2, "canceled": 0},
+        {"nTran": 2, "hEven": 120020, "pTran": 701000, "qTitTran": 3, "canceled": 0},
+    ]}
+    def fake_get(path, timeout=8):
+        if path.startswith("Instrument/GetInstrumentSearch/"): return search
+        if path.startswith("ClosingPrice/GetClosingPriceDailyList/"): return daily
+        return trades
+    with patch("app.tsetmc_trade_history_api._get_json", side_effect=fake_get):
+        result = fetch_ayar_trade_history_diagnostics(days=1)
+    one_minute = result["results"][0]["intervals"]["1m"]
+    assert one_minute["reconciliation_status"] == "DATA_RECONCILED_RESEARCH_ONLY"
+    assert one_minute["bar_completion_status"] == "NOT_VERIFIED"
+    assert one_minute["indicator_eligible"] is False
+    assert result["candle_use_policy"] == "RESEARCH_ONLY_COMPLETION_NOT_VERIFIED"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
