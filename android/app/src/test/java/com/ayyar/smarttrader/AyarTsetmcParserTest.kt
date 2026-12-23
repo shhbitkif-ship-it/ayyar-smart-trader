@@ -38,6 +38,16 @@ class AyarTsetmcParserTest {
         }
     }
 
+    @Test fun acceptsOnlyExactTradableMarketState() {
+        assertEquals(true, AyarTsetmcParser.isTradableMarketState("مجاز"))
+        assertEquals(true, AyarTsetmcParser.isTradableMarketState(" مجاز "))
+        assertEquals(false, AyarTsetmcParser.isTradableMarketState(""))
+        assertEquals(false, AyarTsetmcParser.isTradableMarketState("غیرمجاز"))
+        assertEquals(false, AyarTsetmcParser.isTradableMarketState("ممنوع-متوقف"))
+        assertEquals(false, AyarTsetmcParser.isTradableMarketState("مجاز-متوقف"))
+        assertEquals(false, AyarTsetmcParser.isTradableMarketState("مجاز-محفوظ"))
+    }
+
     @Test fun parsesLiveQuoteOnlyForConfirmedInstrument() {
         val root = JSONObject().put("closingPriceInfo", JSONObject()
             .put("insCode", AyarTsetmcParser.CONFIRMED_INS_CODE)
