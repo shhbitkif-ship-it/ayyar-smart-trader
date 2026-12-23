@@ -1,0 +1,164 @@
+name: TSETMC Iran-network read-only probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  iran-network-probe:
+    name: Probe TSETMC from an Iran-based runner
+    # Requires a self-hosted runner physically/network-located in Iran,
+    # registered with the custom label "iran-network".
+    runs-on: [self-hosted, iran-network]
+    timeout-minutes: 3
+    steps:
+      - name: DNS, HTTPS and AYAR endpoint checks (GET only)
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import socket
+          import time
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+
+          UA = "AyyarSmartTrader-ReadOnlyIranProbe/1.0"
+          HEADERS = {
+              "User-Agent": UA,
+              "Accept": "application/json",
+              "Referer": "https://www.tse.ir/",
+          }
+          MAX_BODY = 1_000_000
+          TIMEOUT = 8
+
+          def normalize(value):
+              return str(value or "").replace("ي", "ی").replace("ك", "ک").strip()
+
+          def dns(host):
+              start = time.monotonic()
+              try:
+                  rows = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+                  return {
+                      "status": "RESOLVED",
+                      "elapsed_ms": round((time.monotonic() - start) * 1000, 1),
+                      "address_count": len({row[4][0] for row in rows}),
+                  }
+              except Exception as exc:
+                  return {
+                      "status": "FAILED",
+                      "elapsed_ms": round((time.monotonic() - start) * 1000, 1),
+                      "error_type": type(exc).__name__,
+                  }
+
+          def get_json(url):
+              start = time.monotonic()
+              request = urllib.request.Request(url, headers=HEADERS, method="GET")
+              try:
+                  with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+                      body = response.read(MAX_BODY + 1)
+                      result = {
+                          "status": "HTTP_OK" if 200 <= response.status < 300 else "HTTP_NON_2XX",
+                          "http_status": response.status,
+                          "elapsed_ms": round((time.monotonic() - start) * 1000, 1),
+                          "content_type": response.headers.get("Content-Type"),
+                          "bytes_read": min(len(body), MAX_BODY),
+                          "body_truncated": len(body) > MAX_BODY,
+                      }
+                      if len(body) > MAX_BODY:
+                          result["json_valid"] = False
+                          result["reason"] = "BODY_LIMIT_EXCEEDED"
+                          return result, None
+                      try:
+                          payload = json.loads(body.decode("utf-8-sig"))
+                          result["json_valid"] = True
+                          result["top_level_type"] = type(payload).__name__
+                          return result, payload
+                      except Exception as exc:
+                          result["json_valid"] = False
+                          result["json_error_type"] = type(exc).__name__
+                          return result, None
+              except urllib.error.HTTPError as exc:
+                  return {
+                      "status": "HTTP_ERROR",
+                      "http_status": exc.code,
+                      "elapsed_ms": round((time.monotonic() - start) * 1000, 1),
+                  }, None
+              except Exception as exc:
+                  return {
+                      "status": "NETWORK_ERROR",
+                      "elapsed_ms": round((time.monotonic() - start) * 1000, 1),
+                      "error_type": type(exc).__name__,
+                  }, None
+
+          def find_ayar_records(value, found):
+              if isinstance(value, dict):
+                  text_values = [normalize(v) for v in value.values() if isinstance(v, str)]
+                  # Match the exact ticker where available, or a record name containing
+                  # عیار and صندوق. Never select by a partial/ambiguous match.
+                  ticker_match = any(v == "عیار" for v in text_values)
+                  fund_name_match = any("عیار" in v and "صندوق" in v for v in text_values)
+                  if ticker_match or fund_name_match:
+                      instrument_id = value.get("instrumentId") or value.get("InstrumentId")
+                      name = value.get("instrument_Name") or value.get("instrumentName") or value.get("lVal30")
+                      if isinstance(instrument_id, str) and instrument_id.strip():
+                          found.append({"instrument_id": instrument_id.strip(), "name": normalize(name)})
+                  for child in value.values():
+                      find_ayar_records(child, found)
+              elif isinstance(value, list):
+                  for child in value:
+                      find_ayar_records(child, found)
+
+          results = {
+              "probe": "iran_network_read_only",
+              "method": "GET only; no secrets; no order/trading endpoints",
+              "hosts": {
+                  host: dns(host)
+                  for host in ("webgw.tse.ir", "cdn.tsetmc.com")
+              },
+          }
+
+          slider_url = "https://webgw.tse.ir/InstrumentProvider/api/v1/Instrument/InstrumentSliderQuery/fa"
+          slider_result, slider_payload = get_json(slider_url)
+          results["webgw_instrument_slider"] = slider_result
+
+          matches = []
+          if slider_payload is not None:
+              find_ayar_records(slider_payload, matches)
+          unique = {item["instrument_id"]: item for item in matches}
+          results["webgw_ayar_resolution"] = {
+              "candidate_count": len(unique),
+              "resolved": len(unique) == 1,
+          }
+
+          if len(unique) == 1:
+              instrument_id = next(iter(unique))
+              live_url = (
+                  "https://webgw.tse.ir/InstrumentProvider/api/v1/Instrument/"
+                  "LiveInstrumentByIdQuery/fa?InstrumentId="
+                  + urllib.parse.quote(instrument_id, safe="")
+              )
+              live_result, live_payload = get_json(live_url)
+              results["webgw_ayar_live_instrument"] = live_result
+              # Do not print prices or raw payloads; report only structural availability.
+              results["webgw_ayar_live_instrument"]["payload_nonempty"] = bool(live_payload)
+          else:
+              results["webgw_ayar_live_instrument"] = {
+                  "status": "SKIPPED",
+                  "reason": "AYAR instrument identity not uniquely resolved",
+              }
+
+          cdn_url = (
+              "https://cdn.tsetmc.com/api/Instrument/GetInstrumentSearch/"
+              + urllib.parse.quote("عیار", safe="")
+          )
+          cdn_result, cdn_payload = get_json(cdn_url)
+          results["cdn_ayar_search"] = cdn_result
+          if isinstance(cdn_payload, dict):
+              rows = cdn_payload.get("instrumentSearch")
+              results["cdn_ayar_search"]["candidate_rows"] = len(rows) if isinstance(rows, list) else None
+
+          print(json.dumps(results, ensure_ascii=False, indent=2))
+          PY
