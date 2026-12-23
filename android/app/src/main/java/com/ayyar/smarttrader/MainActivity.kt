@@ -68,7 +68,7 @@ data class SignalPerformanceUi(val horizons:List<SignalPerformanceHorizon>,val p
 private val bg=Color(0xFF080B12); private val panel=Color(0xFF151C27); private val gold=Color(0xFFE2B965); private val muted=Color(0xFF929EAF)
 private val historySymbols=listOf("gold-18k" to "طلای ۱۸ عیار","gold-24k" to "طلای ۲۴ عیار","gold-mesghal" to "مثقال طلا","coin-emami" to "سکه امامی","coin-half" to "نیم سکه","coin-quarter" to "ربع سکه","usd" to "دلار آزاد","xau" to "اونس جهانی")
 
-class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent { AyyarApp() }} }
+class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent { AyyarSimpleHome() }} }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun AyyarApp(){
@@ -1642,6 +1642,7 @@ fun AyyarSimpleHome() {
     var ayar by remember { mutableStateOf<Result<AyarQuoteUi>?>(null) }
     var ayarNav by remember { mutableStateOf<AyarNavUi?>(null) }
     var gold18 by remember { mutableStateOf<Result<QuoteUi>?>(null) }
+    var usd by remember { mutableStateOf<Result<QuoteUi>?>(null) }
 
     // Load the three independent sources concurrently so a slow AYAR/TSETMC
     // request cannot delay the reference 18K gold price or NAV status.
@@ -1656,6 +1657,12 @@ fun AyyarSimpleHome() {
         gold18 = runCatching { withContext(Dispatchers.IO) {
             fetchQuotes().firstOrNull { it.symbol == "GOLD18" }
                 ?: throw IllegalStateException("قیمت مرجع طلای ۱۸ عیار موجود نیست")
+        } }
+    }
+    LaunchedEffect(refresh) {
+        usd = runCatching { withContext(Dispatchers.IO) {
+            fetchQuotes().firstOrNull { it.symbol == "USD_IRT" }
+                ?: throw IllegalStateException("قیمت دلار موجود نیست")
         } }
     }
     LaunchedEffect(Unit) {
@@ -1699,10 +1706,12 @@ fun AyyarSimpleHome() {
                 contentPadding = PaddingValues(bottom = 28.dp)
             ) {
                 item {
-                    Text("مبنای تحلیل و سیگنال", color = muted, fontSize = 13.sp)
-                    Spacer(Modifier.height(5.dp))
-                    Text("صندوق طلای عیار (نماد عیار)", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text("این نماد از طریق کارگزاری و سامانه معاملاتی بورس قابل معامله است؛ قیمت هر واحد با قیمت هر گرم طلای ۱۸ عیار یکسان نیست.", color = muted, fontSize = 11.sp, lineHeight = 17.sp)
+                    val marketLabel = when (ayarValue?.marketStatus) { "OPEN" -> "بازار باز است"; "CLOSED" -> "بازار بسته است"; else -> "وضعیت بازار نامشخص است" }
+                    val marketColor = when (ayarValue?.marketStatus) { "OPEN" -> Color(0xFF63C98B); "CLOSED" -> Color(0xFFFFB86B); else -> muted }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("صندوق عیار", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text(marketLabel, color = marketColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
                 item {
                     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = panel)) {
@@ -1711,12 +1720,9 @@ fun AyyarSimpleHome() {
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Text("وضعیت سیگنال عیار", color = muted, fontSize = 13.sp)
+                            Text("تصمیم", color = muted, fontSize = 13.sp)
                             Text("فعلاً صبر کن", color = gold, fontSize = 32.sp, fontWeight = FontWeight.Black)
-                            Text(
-                                "قیمت لحظه‌ای صندوق به‌تنهایی برای صدور سیگنال کافی نیست. تا اعتبارسنجی تاریخچه و کندل‌های معاملاتی خود نماد عیار، خرید و فروش صادر نمی‌شود.",
-                                color = muted, fontSize = 12.sp, lineHeight = 19.sp
-                            )
+                            Text("هنوز داده معاملاتی معتبر برای صدور سیگنال تأیید نشده است.", color = muted, fontSize = 11.sp)
                         }
                     }
                 }
@@ -1740,52 +1746,19 @@ fun AyyarSimpleHome() {
                                 }
                                 ayarValue == null -> Text("پاسخ قیمت نماد عیار نامعتبر است.", color = Color(0xFFFFB86B), fontSize = 12.sp)
                                 else -> {
-                                    AyyarPriceRow(ayarValue.priceLabel, ayarValue.price + " " + ayarValue.unit)
-                                    AyyarPriceRow("وضعیت", if (ayarFresh) "داده زنده و تازه" else if (ayarValue.status == "HISTORICAL") "آخرین قیمت پایانی؛ غیرلحظه‌ای" else "فقط نمایشی؛ غیرقابل معامله")
-                                    AyyarPriceRow("منبع", ayarValue.source)
-                                    AyyarPriceRow(if (ayarValue.status == "HISTORICAL") "زمان ثبت قیمت پایانی" else "زمان آخرین معامله", formatLocalTimestamp(ayarValue.timestamp))
+                                    AyyarPriceRow("قیمت عیار", ayarValue.price + " " + ayarValue.unit)
                                 }
                             }
-                            AyyarPriceRow("وضعیت NAV", ayarNav?.label ?: "در حال بررسی…")
-                            Text(
-                                ayarNav?.note ?: "اعتبارسنجی زمان و هویت NAV در حال انجام است.",
-                                color = muted, fontSize = 10.sp, lineHeight = 16.sp
-                            )
-                            Text(
-                                "واحد قیمت نمایش‌داده‌شده: ${ayarValue?.unit ?: "نامشخص"}. این عدد قیمت هر گرم طلا نیست و تضمین‌کننده قیمت اجرای سفارش در کارگزاری هم نیست.",
-                                color = muted, fontSize = 10.sp, lineHeight = 16.sp
-                            )
+
                         }
                     }
                 }
                 item {
-                    Text("مرجع مقایسه طلای ۱۸ عیار", color = gold, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = panel)) {
-                        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            when {
-                                gold18 == null -> Text("در حال دریافت قیمت مرجع…", color = muted, fontSize = 12.sp)
-                                gold18?.isFailure == true -> Text("قیمت مرجع طلای ۱۸ عیار در دسترس نیست.", color = muted, fontSize = 12.sp)
-                                else -> {
-                                    val q = gold18!!.getOrThrow()
-                                    AyyarPriceRow("هر گرم طلای ۱۸ عیار", q.price + " " + q.unit)
-                                    AyyarPriceRow("منبع مرجع", q.source)
-                                    AyyarPriceRow("زمان ثبت", formatLocalTimestamp(q.timestamp))
-                                }
-                            }
-                            Text("این قیمت فقط برای مقایسه بازار است و وارد محاسبه مستقیم قیمت واحد صندوق نمی‌شود.", color = muted, fontSize = 10.sp)
-                        }
-                    }
-                }
-                item {
-                    Text("نقاط ورود و خروج", color = gold, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = panel)) {
+                    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = panel)) {
                         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            AyyarPriceRow("نقطه ورود", "—")
+                            AyyarPriceRow("دلار", usd?.getOrNull()?.let { it.price + " " + it.unit } ?: "در دسترس نیست")
                             Divider(color = Color(0xFF303746))
-                            AyyarPriceRow("حد سود", "—")
-                            Divider(color = Color(0xFF303746))
-                            AyyarPriceRow("حد ضرر", "—")
-                            Text("تا زمانی که OHLC معتبر خود نماد عیار و هزینه‌های واقعی معامله تأیید نشوند، این مقادیر خالی می‌مانند.", color = muted, fontSize = 11.sp)
+                            AyyarPriceRow("طلای ۱۸ عیار", gold18?.getOrNull()?.let { it.price + " " + it.unit } ?: "در دسترس نیست")
                         }
                     }
                 }
@@ -1795,11 +1768,9 @@ fun AyyarSimpleHome() {
                         Modifier.fillMaxWidth().height(54.dp),
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = gold, contentColor = bg)
-                    ) { Text("به‌روزرسانی قیمت عیار", fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+                    ) { Text("به‌روزرسانی", fontSize = 15.sp, fontWeight = FontWeight.Bold) }
                 }
-                item {
-                    Text("اجرای خودکار سفارش غیرفعال است. این نسخه صرفاً داده را نمایش می‌دهد و تا پایان اعتبارسنجی، سیگنال خرید/فروش تولید نمی‌کند.", color = muted, fontSize = 10.sp, lineHeight = 16.sp)
-                }
+
             }
         }
     }
