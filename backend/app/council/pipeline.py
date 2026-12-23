@@ -5,7 +5,7 @@ from copy import deepcopy
 from datetime import datetime
 import hashlib
 import json
-from typing import Any, Sequence
+from typing import Sequence
 
 from ..schemas import Candle
 from .challenger import challenge_ayar_council
@@ -53,7 +53,16 @@ def evaluate_ayar_council(
         "strategy_costs": deepcopy(strategy_costs),
         "as_of": now.isoformat() if now is not None else None,
     }
-    canonical = json.dumps(raw, sort_keys=True, separators=(",", ":"), default=str, allow_nan=True)
+    try:
+        canonical = json.dumps(raw, sort_keys=True, separators=(",", ":"), default=str, allow_nan=False)
+    except (TypeError, ValueError):
+        return {
+            "agent_id": "ayyar_council_pipeline", "agent_version": "0.1.0",
+            "instrument": AYAR_SYMBOL, "instrument_code": AYAR_INSCODE,
+            "status": "VETOED", "candidate": "WAIT",
+            "signal_eligible": False, "execution_enabled": False,
+            "blockers": ["SNAPSHOT_NOT_CANONICAL_OR_NON_FINITE"],
+        }
     snapshot_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
     data_audit = audit_ayar_quote(deepcopy(raw["quote_payload"]), now=now)
