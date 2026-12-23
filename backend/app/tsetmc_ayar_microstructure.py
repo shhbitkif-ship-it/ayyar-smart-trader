@@ -109,11 +109,16 @@ def normalize_trade_tape(payload: dict, *, expected_ins_code: str,
         if row_code is not None and str(row_code) != str(expected_ins_code):
             skipped_identity += 1
             continue
-        if row.get("canceled") is True:
+        cancel_state = row.get("canceled")
+        # TSETMC's observed wire schema is integer 0/1. Reject bool explicitly:
+        # bool is a subclass of int in Python, but it is not the exchange schema.
+        if type(cancel_state) is not int or cancel_state not in (0, 1):
+            unknown_cancel_state += 1
+            skipped_invalid += 1
+            continue
+        if cancel_state == 1:
             cancelled_count += 1
             continue
-        if row.get("canceled") is not False:
-            unknown_cancel_state += 1
         price = _number(row, "pTran")
         volume = _number(row, "qTitTran")
         trade_no = row.get("nTran")
@@ -129,14 +134,14 @@ def normalize_trade_tape(payload: dict, *, expected_ins_code: str,
             "time_hhmmss": row.get("hEven") if isinstance(row.get("hEven"), int) else None,
             "price_toman_per_unit": round(price / 10, 2),
             "volume_units": volume,
-            "cancel_state": "NOT_CANCELLED" if row.get("canceled") is False else "UNKNOWN",
+            "cancel_state": "NOT_CANCELLED",
         })
     normalized.sort(key=lambda item: item["trade_number"])
     latest = max(stamps) if stamps else None
     age = (now.astimezone(timezone.utc) - latest).total_seconds() if latest else None
     timestamp_valid = age is not None and -30 <= age <= MAX_TRADE_AGE_SECONDS
-    status = "LIVE" if normalized and timestamp_valid and not skipped_identity else (
-        "UNVERIFIED" if normalized else "EMPTY"
+    status = "LIVE" if normalized and timestamp_valid and not skipped_identity and not skipped_invalid else (
+        "UNVERIFIED" if normalized or skipped_invalid or skipped_identity else "EMPTY"
     )
     return {
         "status": status,
