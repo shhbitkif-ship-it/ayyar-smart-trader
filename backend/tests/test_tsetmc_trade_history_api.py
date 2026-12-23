@@ -250,3 +250,18 @@ def test_ayar_candle_audit_rejects_naive_timestamp():
     audit = _audit_ayar_candles(candles, 1)
     assert audit["invalid_candles"][0]["reason"] == "INVALID_OR_NAIVE_TIMESTAMP"
     assert audit["ordering_and_ohlc_valid"] is False
+
+
+
+def test_structural_audit_can_pass_with_observed_gap_without_claiming_completeness():
+    candles = [
+        {"timestamp": "2026-12-22T09:00:00+03:30", "open": 100, "high": 101,
+         "low": 99, "close": 100, "volume": 10, "trade_count": 1},
+        {"timestamp": "2026-12-22T09:05:00+03:30", "open": 100, "high": 102,
+         "low": 99, "close": 101, "volume": 11, "trade_count": 2},
+    ]
+    audit = _audit_ayar_candles(candles, 1)
+    assert audit["structural_audit_passed"] is True
+    assert audit["gap_count"] == 1
+    assert audit["audit_scope"] == "STRUCTURAL_ONLY_NOT_FEED_COMPLETENESS"
+    assert audit["gaps_filled"] is False
