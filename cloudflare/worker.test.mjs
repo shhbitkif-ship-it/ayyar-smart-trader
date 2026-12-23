@@ -5359,3 +5359,64 @@ test("AYAR discovery timeout fails closed with explicit display-only safety meta
     assert.equal(body.price,undefined);
   }finally{globalThis.fetch=originalFetch;}
 });
+
+test("AYAR daily history returns validated, deduplicated closing prices in toman",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?ayar-daily-history-valid-test")).default;
+  const originalFetch=globalThis.fetch;
+  const code="12345678901234567";
+  globalThis.fetch=async url=>{
+    const value=String(url);
+    if(value.includes("Instrument/GetInstrumentSearch"))
+      return new Response(JSON.stringify({instrumentSearch:[{lVal18AFC:"عیار",insCode:code}]}),{status:200});
+    if(value.includes("ClosingPrice/GetClosingPriceDailyList"))
+      return new Response(JSON.stringify({closingPriceDaily:[
+        {dEven:20261220,pClosing:6500000},
+        {dEven:20261221,pClosing:6510000},
+        {dEven:20261221,pClosing:6520000},
+        {dEven:20261340,pClosing:9999999},
+        {dEven:20261222,pClosing:0},
+        {dEven:20261223,pClosing:"invalid"}
+      ]}),{status:200});
+    throw new Error("Unexpected TSETMC URL "+value);
+  };
+  try{
+    const response=await isolatedWorker.fetch(new Request("https://unit.test/v1/market/history/ayar"));
+    const body=await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.status,undefined);
+    assert.equal(body.symbol,"AYAR");
+    assert.equal(body.source,"TSETMC");
+    assert.equal(body.granularity,"1d");
+    assert.equal(body.currency,"IRT");
+    assert.equal(body.series.length,2);
+    assert.deepEqual(body.series.map(row=>row.date),["2026-12-20","2026-12-21"]);
+    assert.deepEqual(body.series.map(row=>row.price),[650000,652000]);
+    assert.equal(body.value_type,"daily_closing_price");
+    assert.equal(body.execution_enabled,undefined);
+  }finally{globalThis.fetch=originalFetch;}
+});
+
+test("AYAR daily history fails closed when the TSETMC history provider is unavailable",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?ayar-daily-history-outage-test")).default;
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async url=>{
+    const value=String(url);
+    if(value.includes("Instrument/GetInstrumentSearch"))
+      return new Response(JSON.stringify({instrumentSearch:[{lVal18AFC:"عیار",insCode:"12345678901234567"}]}),{status:200});
+    if(value.includes("ClosingPrice/GetClosingPriceDailyList"))
+      return new Response("upstream unavailable",{status:503});
+    throw new Error("Unexpected TSETMC URL "+value);
+  };
+  try{
+    const response=await isolatedWorker.fetch(new Request("https://unit.test/v1/market/history/ayar"));
+    const body=await response.json();
+    assert.equal(response.status,502);
+    assert.equal(body.symbol,"AYAR");
+    assert.equal(body.status,"UNAVAILABLE");
+    assert.equal(body.source,"TSETMC");
+    assert.equal(body.series,undefined);
+    assert.match(body.reason,/HTTP 503/);
+    assert.match(body.note,/هیچ داده‌ای ساخته یا جایگزین نشده/);
+  }finally{globalThis.fetch=originalFetch;}
+});
+
