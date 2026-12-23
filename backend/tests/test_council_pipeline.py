@@ -61,3 +61,22 @@ def test_pipeline_handles_malformed_risk_inputs_without_crashing():
     assert result["risk_audit"]["cleared"] is False
     assert "RISK_INPUT_SCHEMA_INVALID" in result["risk_audit"]["blockers"]
     assert result["execution_enabled"] is False
+
+
+def test_pipeline_handles_malformed_strategy_costs_without_crashing():
+    result = evaluate_ayar_council(
+        quote_payload=quote(),
+        candles=[],
+        provenance={"symbol": "AYAR", "instrument_code": AYAR_INSCODE},
+        strategy_costs={
+            "fee_bps_per_side": 1,
+            "slippage_bps_per_side": 1,
+            "unexpected": True,
+        },
+        now=NOW,
+    )
+    strategy = next(item for item in result["analysts"] if item["agent_id"] == "strategy_evaluator")
+    assert strategy["status"] == "BLOCKED"
+    assert "STRATEGY_COST_INPUT_SCHEMA_INVALID" in strategy["blockers"]
+    assert result["candidate"] == "WAIT"
+    assert result["execution_enabled"] is False
