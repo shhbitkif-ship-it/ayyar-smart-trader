@@ -63,3 +63,48 @@ def test_history_diagnostics_rejects_duplicate_trade_ids_for_reconciliation():
         result = fetch_ayar_trade_history_diagnostics(days=1)
     assert result["results"][0]["intervals"]["1m"]["reconciliation_status"] == "DIAGNOSTIC_ONLY"
     assert result["execution_enabled"] is False
+
+
+
+def test_history_diagnostics_fails_closed_when_daily_history_schema_is_missing():
+    search = {"instrumentSearch": [{
+        "insCode": AYAR_INSCODE, "lVal18AFC": "عیار", "lVal30": "صندوق طلای عیار",
+    }]}
+    def fake_get(path, timeout=8):
+        if path.startswith("Instrument/GetInstrumentSearch/"): return search
+        return {}
+    with patch("app.tsetmc_trade_history_api._get_json", side_effect=fake_get):
+        result = fetch_ayar_trade_history_diagnostics(days=1)
+    assert result["status"] == "UNAVAILABLE"
+    assert result["stage"] == "DAILY_HISTORY_SCHEMA"
+    assert result["signal_eligible"] is False
+
+
+def test_history_diagnostics_fails_closed_when_daily_dates_are_duplicated():
+    search = {"instrumentSearch": [{
+        "insCode": AYAR_INSCODE, "lVal18AFC": "عیار", "lVal30": "صندوق طلای عیار",
+    }]}
+    duplicate_day = {"dEven": "20261222", "qTotTran5J": 5, "zTotTran": 2}
+    def fake_get(path, timeout=8):
+        if path.startswith("Instrument/GetInstrumentSearch/"): return search
+        return {"closingPriceDaily": [duplicate_day, duplicate_day]}
+    with patch("app.tsetmc_trade_history_api._get_json", side_effect=fake_get):
+        result = fetch_ayar_trade_history_diagnostics(days=1)
+    assert result["status"] == "UNAVAILABLE"
+    assert result["reason"] == "DUPLICATE_DAILY_DATE"
+
+
+def test_history_diagnostics_marks_missing_trade_history_field_invalid():
+    search = {"instrumentSearch": [{
+        "insCode": AYAR_INSCODE, "lVal18AFC": "عیار", "lVal30": "صندوق طلای عیار",
+    }]}
+    daily = {"closingPriceDaily": [{"dEven": "20261222", "qTotTran5J": 0, "zTotTran": 0}]}
+    def fake_get(path, timeout=8):
+        if path.startswith("Instrument/GetInstrumentSearch/"): return search
+        if path.startswith("ClosingPrice/GetClosingPriceDailyList/"): return daily
+        return {}
+    with patch("app.tsetmc_trade_history_api._get_json", side_effect=fake_get):
+        result = fetch_ayar_trade_history_diagnostics(days=1)
+    assert result["results"][0]["status"] == "INVALID"
+    assert result["results"][0]["reason"] == "TRADE_HISTORY_MISSING_OR_NOT_LIST"
+    assert result["execution_enabled"] is False
