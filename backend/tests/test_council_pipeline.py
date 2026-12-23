@@ -104,3 +104,16 @@ def test_pipeline_vetoes_malformed_candle_snapshot():
     assert result["candidate"] == "WAIT"
     assert result["execution_enabled"] is False
     assert "CANDLE_SNAPSHOT_SCHEMA_INVALID" in result["blockers"]
+
+
+
+def test_pipeline_rejects_non_json_serializable_snapshot_objects():
+    result = evaluate_ayar_council(
+        quote_payload=quote(),
+        provenance={"unexpected_object": object()},
+        now=NOW,
+    )
+    assert result["status"] == "VETOED"
+    assert result["candidate"] == "WAIT"
+    assert result["execution_enabled"] is False
+    assert "SNAPSHOT_NOT_CANONICAL_OR_NON_FINITE" in result["blockers"]

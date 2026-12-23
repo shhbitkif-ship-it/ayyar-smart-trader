@@ -81,6 +81,7 @@ def analyze_ayar_microstructure(snapshot: dict, *, now: datetime | None = None,
     if min(trade_age, book_age) < -30 or max(trade_age, book_age) > max_age_seconds:
         return {**base, "status": "STALE", "blockers": ["ORDER_BOOK_OR_TRADE_TAPE_STALE"]}
 
+    previous_trade_time = None
     for trade in trades:
         if not isinstance(trade, dict):
             return {**base, "status": "INVALID", "blockers": ["TRADE_TAPE_ROW_INVALID"]}
@@ -89,6 +90,20 @@ def analyze_ayar_microstructure(snapshot: dict, *, now: datetime | None = None,
             return {**base, "status": "INVALID", "blockers": ["TRADE_TAPE_NUMERIC_VALUE_INVALID"]}
         if trade.get("cancel_state") != "NOT_CANCELLED":
             return {**base, "status": "BLOCKED", "blockers": ["TRADE_CANCEL_STATE_UNVERIFIED"]}
+        try:
+            raw_stamp = trade.get("exchange_timestamp")
+            trade_stamp = datetime.fromisoformat(raw_stamp.replace("Z", "+00:00"))
+            if trade_stamp.tzinfo is None or trade_stamp.utcoffset() is None:
+                raise ValueError("trade timestamp must be timezone aware")
+            trade_stamp = trade_stamp.astimezone(timezone.utc)
+        except (AttributeError, TypeError, ValueError):
+            return {**base, "status": "INVALID", "blockers": ["TRADE_ROW_EXCHANGE_TIMESTAMP_INVALID"]}
+        if previous_trade_time is not None and trade_stamp < previous_trade_time:
+            return {**base, "status": "INVALID", "blockers": ["TRADE_TAPE_CHRONOLOGY_INVALID"]}
+        previous_trade_time = trade_stamp
+        row_age = (now.astimezone(timezone.utc) - trade_stamp).total_seconds()
+        if row_age < -30 or row_age > max_age_seconds:
+            return {**base, "status": "STALE", "blockers": ["TRADE_ROW_STALE_OR_FUTURE"]}
 
     imbalance = (bid_depth - ask_depth) / total_depth if total_depth else 0.0
     return {

@@ -40,7 +40,7 @@ def live_microstructure():
         },
         "trade_tape": {
             "status": "LIVE", "timestamp_quality": "EXCHANGE", "exchange_timestamp": iso,
-            "trades": [{"price_per_unit": 650050, "volume_units": 10, "cancel_state": "NOT_CANCELLED"}],
+            "trades": [{"price_per_unit": 650050, "volume_units": 10, "cancel_state": "NOT_CANCELLED", "exchange_timestamp": iso}],
         },
     }
 
@@ -119,3 +119,34 @@ def test_microstructure_rejects_unbounded_freshness_policy():
     result = analyze_ayar_microstructure(snapshot, now=NOW, max_age_seconds=999999)
     assert result["status"] == "INVALID"
     assert "MAX_AGE_POLICY_INVALID" in result["blockers"]
+
+
+
+def test_microstructure_rejects_missing_individual_trade_timestamp():
+    snapshot = live_microstructure()
+    snapshot["trade_tape"]["trades"][0].pop("exchange_timestamp")
+    result = analyze_ayar_microstructure(snapshot, now=NOW)
+    assert result["status"] == "INVALID"
+    assert "TRADE_ROW_EXCHANGE_TIMESTAMP_INVALID" in result["blockers"]
+
+
+def test_microstructure_rejects_out_of_order_trade_timestamps():
+    snapshot = live_microstructure()
+    first = snapshot["trade_tape"]["trades"][0]
+    first["exchange_timestamp"] = (NOW - timedelta(seconds=10)).isoformat()
+    snapshot["trade_tape"]["trades"].append({
+        "price_per_unit": 650060, "volume_units": 5,
+        "cancel_state": "NOT_CANCELLED",
+        "exchange_timestamp": (NOW - timedelta(seconds=20)).isoformat(),
+    })
+    result = analyze_ayar_microstructure(snapshot, now=NOW)
+    assert result["status"] == "INVALID"
+    assert "TRADE_TAPE_CHRONOLOGY_INVALID" in result["blockers"]
+
+
+def test_microstructure_rejects_stale_individual_trade_even_when_tape_header_is_fresh():
+    snapshot = live_microstructure()
+    snapshot["trade_tape"]["trades"][0]["exchange_timestamp"] = (NOW - timedelta(minutes=5)).isoformat()
+    result = analyze_ayar_microstructure(snapshot, now=NOW)
+    assert result["status"] == "STALE"
+    assert "TRADE_ROW_STALE_OR_FUTURE" in result["blockers"]
