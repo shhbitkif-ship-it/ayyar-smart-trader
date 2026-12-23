@@ -80,3 +80,15 @@ def test_pipeline_handles_malformed_strategy_costs_without_crashing():
     assert "STRATEGY_COST_INPUT_SCHEMA_INVALID" in strategy["blockers"]
     assert result["candidate"] == "WAIT"
     assert result["execution_enabled"] is False
+
+
+def test_pipeline_rejects_non_finite_snapshot_values():
+    result = evaluate_ayar_council(
+        quote_payload=quote(),
+        provenance={"unexpected_metric": float("nan")},
+        now=NOW,
+    )
+    assert result["status"] == "VETOED"
+    assert result["candidate"] == "WAIT"
+    assert result["execution_enabled"] is False
+    assert "SNAPSHOT_NOT_CANONICAL_OR_NON_FINITE" in result["blockers"]
