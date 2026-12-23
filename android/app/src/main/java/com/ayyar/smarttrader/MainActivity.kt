@@ -65,7 +65,7 @@ data class SignalPerformancePeriod(val period:String,val horizons:List<SignalPer
 data class SignalPerformanceRegime(val regime:String,val tradeable:Boolean,val horizons:List<SignalPerformancePeriodHorizon>)
 data class SignalPerformanceConfidence(val band:String,val horizons:List<SignalPerformancePeriodHorizon>)
 data class SignalPerformanceUi(val horizons:List<SignalPerformanceHorizon>,val periods:List<SignalPerformancePeriod>,val regimes:List<SignalPerformanceRegime>,val confidenceBands:List<SignalPerformanceConfidence>,val directionalSignals:Int,val pending:Int,val unavailable:Int,val lastCandle:String,val warning:String)
-private val bg=Color(0xFF090B10); private val panel=Color(0xFF171B24); private val gold=Color(0xFFD6AD55); private val muted=Color(0xFF9AA3B2)
+private val bg=Color(0xFF080B12); private val panel=Color(0xFF151C27); private val gold=Color(0xFFE2B965); private val muted=Color(0xFF929EAF)
 private val historySymbols=listOf("gold-18k" to "طلای ۱۸ عیار","gold-24k" to "طلای ۲۴ عیار","gold-mesghal" to "مثقال طلا","coin-emami" to "سکه امامی","coin-half" to "نیم سکه","coin-quarter" to "ربع سکه","usd" to "دلار آزاد","xau" to "اونس جهانی")
 
 class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent { AyyarApp() }} }
@@ -107,19 +107,42 @@ class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState
   Scaffold(
    containerColor=bg,
    bottomBar={
-    NavigationBar(containerColor=panel,contentColor=gold) {
-     NavigationBarItem(selected=selectedTab==0,onClick={selectedTab=0},icon={Text("◈",fontSize=18.sp)},label={Text("بازار")},alwaysShowLabel=true)
-     NavigationBarItem(selected=selectedTab==1,onClick={selectedTab=1},icon={Text("▣",fontSize=18.sp)},label={Text("حساب آزمایشی")},alwaysShowLabel=true)
-     NavigationBarItem(selected=selectedTab==2,onClick={selectedTab=2},icon={Text("⌁",fontSize=18.sp)},label={Text("تحلیل")},alwaysShowLabel=true)
-     NavigationBarItem(selected=selectedTab==3,onClick={selectedTab=3},icon={Text("◉",fontSize=18.sp)},label={Text("مدیریت ریسک")},alwaysShowLabel=true)
+    NavigationBar(containerColor=Color(0xFF101722),contentColor=gold,tonalElevation=10.dp) {
+     NavigationBarItem(selected=selectedTab==0,onClick={selectedTab=0},icon={Text("⌂",fontSize=19.sp,fontWeight=FontWeight.Bold)},label={Text("بازار",fontSize=10.sp)},alwaysShowLabel=true,colors=NavigationBarItemDefaults.colors(selectedIconColor=gold,selectedTextColor=gold,indicatorColor=Color(0xFF2A251B),unselectedIconColor=muted,unselectedTextColor=muted))
+     NavigationBarItem(selected=selectedTab==1,onClick={selectedTab=1},icon={Text("▤",fontSize=18.sp)},label={Text("آزمایشی",fontSize=10.sp)},alwaysShowLabel=true,colors=NavigationBarItemDefaults.colors(selectedIconColor=gold,selectedTextColor=gold,indicatorColor=Color(0xFF2A251B),unselectedIconColor=muted,unselectedTextColor=muted))
+     NavigationBarItem(selected=selectedTab==2,onClick={selectedTab=2},icon={Text("⌁",fontSize=19.sp)},label={Text("تحلیل",fontSize=10.sp)},alwaysShowLabel=true,colors=NavigationBarItemDefaults.colors(selectedIconColor=gold,selectedTextColor=gold,indicatorColor=Color(0xFF2A251B),unselectedIconColor=muted,unselectedTextColor=muted))
+     NavigationBarItem(selected=selectedTab==3,onClick={selectedTab=3},icon={Text("◉",fontSize=18.sp)},label={Text("ریسک",fontSize=10.sp)},alwaysShowLabel=true,colors=NavigationBarItemDefaults.colors(selectedIconColor=gold,selectedTextColor=gold,indicatorColor=Color(0xFF2A251B),unselectedIconColor=muted,unselectedTextColor=muted))
     }
    }
   ) { innerPadding ->
    LazyColumn(Modifier.fillMaxSize().padding(innerPadding).padding(horizontal=16.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
     item {
-     Text("عیار هوشمند",color=gold,fontSize=25.sp,fontWeight=FontWeight.Bold)
-     Text("Ayyar Smart Trader • نسخه ${BuildConfig.VERSION_NAME}",color=muted,fontSize=11.sp)
-     Text(when(selectedTab){0->"بازار و قیمت‌ها";1->"حساب و معاملات آزمایشی";2->"تحلیل و ارزیابی استراتژی";else->"مدیریت سرمایه و کنترل ریسک"},color=Color.White,fontSize=14.sp,fontWeight=FontWeight.SemiBold)
+     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+      Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+       Surface(shape=RoundedCornerShape(14.dp),color=Color(0xFF2A251B),modifier=Modifier.size(46.dp)) {
+        Box(contentAlignment=Alignment.Center) { Text("A",color=gold,fontSize=25.sp,fontWeight=FontWeight.Black) }
+       }
+       Column(verticalArrangement=Arrangement.spacedBy(2.dp)) {
+        Text("عیار هوشمند",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold)
+        Text("AYYAR SMART TRADER  •  v${BuildConfig.VERSION_NAME}",color=muted,fontSize=9.sp)
+       }
+      }
+      OutlinedButton(onClick={refresh++},contentPadding=PaddingValues(horizontal=12.dp,vertical=7.dp),shape=RoundedCornerShape(12.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF3B414D))) {
+       Text("↻  تازه‌سازی",color=gold,fontSize=11.sp)
+      }
+     }
+     Spacer(Modifier.height(8.dp))
+     Surface(color=Color(0xFF111923),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth()) {
+      Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+       Column(verticalArrangement=Arrangement.spacedBy(2.dp)) {
+        Text(when(selectedTab){0->"بازار ایران";1->"معاملات آزمایشی";2->"مرکز تحلیل";else->"مدیریت سرمایه"},color=Color.White,fontSize=14.sp,fontWeight=FontWeight.SemiBold)
+        Text(when(selectedTab){0->"تمرکز معاملاتی: صندوق طلای عیار";1->"محیط شبیه‌سازی • بدون سفارش واقعی";2->"تحلیل و ارزیابی داده‌ها";else->"کنترل ریسک و اندازه موقعیت"},color=muted,fontSize=10.sp)
+       }
+       Surface(color=Color(0xFF2A251B),shape=RoundedCornerShape(20.dp)) {
+        Text("AYAR",modifier=Modifier.padding(horizontal=11.dp,vertical=6.dp),color=gold,fontSize=10.sp,fontWeight=FontWeight.Bold)
+       }
+      }
+     }
     }
     if(selectedTab==0) {
          item { Card(colors=CardDefaults.cardColors(containerColor=panel),shape=RoundedCornerShape(18.dp)){ Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
