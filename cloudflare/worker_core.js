@@ -3194,17 +3194,30 @@ export default {
           const date=String(row?.dEven??"");
           const rial=Number(row?.pClosing);
           if(!/^\d{8}$/.test(date)||!Number.isFinite(rial)||rial<=0) continue;
+          if(row?.insCode!==undefined&&String(row.insCode)!==String(identity.ins_code)) continue;
           const y=Number(date.slice(0,4)),m=Number(date.slice(4,6)),d=Number(date.slice(6,8));
           const check=new Date(Date.UTC(y,m-1,d));
           if(check.getUTCFullYear()!==y||check.getUTCMonth()!==m-1||check.getUTCDate()!==d) continue;
-          byDate.set(date,{date:date.slice(0,4)+"-"+date.slice(4,6)+"-"+date.slice(6,8),price:rial/10});
+          const tradedValue=Number(row?.qTotCap),tradedVolume=Number(row?.qTotTran5J),tradeCount=Number(row?.zTotTran);
+          byDate.set(date,{date:date.slice(0,4)+"-"+date.slice(4,6)+"-"+date.slice(6,8),price:rial/10,
+            traded_value_rial:Number.isFinite(tradedValue)&&tradedValue>0?tradedValue:null,
+            traded_volume:Number.isFinite(tradedVolume)&&tradedVolume>0?tradedVolume:null,
+            trade_count:Number.isFinite(tradeCount)&&tradeCount>0?tradeCount:null});
         }
-        const series=[...byDate.entries()].sort((a,b)=>a[0].localeCompare(b[0])).slice(-366).map(x=>x[1]);
+        const ordered=[...byDate.entries()].sort((a,b)=>a[0].localeCompare(b[0])).slice(-366);
+        const series=ordered.map(x=>x[1]);
         if(!series.length) throw new Error("TSETMC daily history contains no valid closing prices");
+        const liquidityWindow=ordered.slice(-20).map(x=>x[1].traded_value_rial);
+        const completeTurnover=liquidityWindow.length===20&&liquidityWindow.every(v=>Number.isFinite(v)&&v>0);
+        const liquiditySummary={source:"TSETMC_CLOSING_PRICE_DAILY",field:"qTotCap",
+          average_daily_traded_value_rial:completeTurnover?
+            liquidityWindow.reduce((sum,value)=>sum+value,0)/liquidityWindow.length:null,
+          sample_count:liquidityWindow.filter(v=>Number.isFinite(v)&&v>0).length,
+          window_trading_days:20,status:completeTurnover?"VERIFIED":"INSUFFICIENT_HISTORY"};
         const body={symbol:"AYAR",instrument_name:identity.instrument_name,source:"TSETMC",
           source_url:"https://cdn.tsetmc.com/api/ClosingPrice/GetClosingPriceDailyList/"+identity.ins_code+"/0",
           granularity:"1d",value_type:"daily_closing_price",currency:"IRT",unit:"تومان/واحد",
-          retrieved_at:new Date().toISOString(),series,
+          retrieved_at:new Date().toISOString(),liquidity_summary:liquiditySummary,series,
           note:"قیمت پایانی روزانه صندوق عیار از TSETMC؛ تبدیل ریال به تومان. داده روزانه است، نه کندل درون‌روزی و نه قیمت اجرایی.",
           attribution:"TSETMC"};
         historyCache.set(cacheKey,{at:Date.now(),body});
