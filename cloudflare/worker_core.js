@@ -2781,7 +2781,8 @@ export default {
       return {status:"DIAGNOSTIC_ONLY",market_diagnostic:marketDiagnostic,
         execution_enabled:false,signal_eligible:false};
     }
-    return runScheduledPaperMonitor(env,scheduledTime);
+    return {status:"DISABLED",reason:"XAU/USD scheduled paper monitoring is retired.",
+      execution_enabled:false,signal_eligible:false,mode:"REFERENCE_ONLY"};
   },
   async fetch(request, env) {
     const url=new URL(request.url);
@@ -3540,15 +3541,9 @@ export default {
       }
     }
     if(url.pathname==="/v1/paper/monitor/status"&&request.method==="GET") {
-      if(!env?.SIGNAL_HISTORY) return json({status:"UNAVAILABLE",error:"Monitor status storage is not configured",execution_enabled:false},503);
-      try {
-        const record=await env.SIGNAL_HISTORY.get("paper-monitor:latest","json");
-        return json({status:record?.status||"NOT_RUN",monitor:record||null,
-          schedule:"*/5 * * * * UTC",monitor_interval:"15m completed candles",
-          execution_enabled:false,mode:"PAPER_ONLY"});
-      } catch(e) {
-        return json({status:"UNAVAILABLE",error:"Monitor status could not be read",execution_enabled:false},503);
-      }
+      return json({status:"DISABLED",monitor:null,schedule:"DISABLED",
+        reason:"XAU/USD is reference-only; scheduled paper monitoring has been retired.",
+        execution_enabled:false,signal_eligible:false,mode:"REFERENCE_ONLY"});
     }
     if(url.pathname==="/v1/market/status"&&request.method==="GET") {
       const s=await snapshot(env);

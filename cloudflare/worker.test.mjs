@@ -3694,105 +3694,17 @@ test("paper account monitor rejects malformed OHLC values before updating positi
   assert.equal(env.__accounts.get(account.account_id).trades?.length||0,0);
 });
 
-test("scheduled monitor checks every registered paper account using fresh completed XAUS candle",async()=>{
-  const statusStore=new Map();
+test("retired scheduled XAU paper monitor does not fetch candles or mutate paper accounts",async()=>{
   const env=paperAccountEnv();
-  env.SIGNAL_HISTORY={put:async(key,value)=>statusStore.set(key,JSON.parse(value)),
-    get:async(key)=>statusStore.get(key)||null};
-  const created=await worker.fetch(new Request("https://unit.test/v1/paper/accounts",{
-    method:"POST",headers:{"content-type":"application/json","cf-connecting-ip":"192.0.2.55"},
-    body:JSON.stringify({starting_capital:10000})
-  }),env);
-  const account=await created.json();
-  const tradeUrl="https://unit.test/v1/paper/accounts/"+account.account_id+"/trades";
-  const opened=await worker.fetch(new Request(tradeUrl,{method:"POST",
-    headers:{"content-type":"application/json",authorization:"Bearer "+account.access_token},
-    body:JSON.stringify({symbol:"XAUUSD",side:"BUY",quantity:0.1,entry_price:2000,stop_loss:1990,take_profit:2020})
-  }),env);
-  assert.equal(opened.status,201);
-  const scheduledAt=Date.parse("2026-12-02T15:00:00Z");
-  const originalNow=Date.now;
-  Date.now=()=>scheduledAt;
-  const intervalMs=900000,lastClosed=Math.floor(Date.now()/intervalMs)*intervalMs-intervalMs;
-  const candles=Array.from({length:70},(_,i)=>{
-    const close=2000+i*.01;
-    return {timestamp:new Date(lastClosed-(69-i)*intervalMs).toISOString(),open:close,high:close+.5,low:close-.5,close};
-  });
-  Object.assign(candles.at(-1),{open:2000,high:2005,low:1985,close:1995});
-  env.__accounts.get(account.account_id).trades[0].opened_at=new Date(Date.parse(candles.at(-1).timestamp)-900000).toISOString();
   const originalFetch=globalThis.fetch;
-  globalThis.fetch=async()=>new Response(JSON.stringify(xausChartFixture(candles)),{status:200});
+  globalThis.fetch=async()=>{throw new Error("retired monitor must not fetch providers");};
   try{
-    const result=await worker.scheduled({cron:"*/5 * * * *",scheduledTime:scheduledAt},env);
-    assert.equal(result.status,"OK");
-    assert.equal(result.accounts_checked,1);
-    assert.equal(result.closed_trades,1,JSON.stringify(result));
-    assert.equal(result.provider,"XAUS");
+    const result=await worker.scheduled({cron:"*/5 * * * *",scheduledTime:Date.parse("2026-12-02T15:00:00Z")},env);
+    assert.equal(result.status,"DISABLED");
+    assert.equal(result.mode,"REFERENCE_ONLY");
+    assert.equal(result.signal_eligible,false);
     assert.equal(result.execution_enabled,false);
-    assert.equal(statusStore.get("paper-monitor:latest").status,"OK");
-    const statusResponse=await worker.fetch(new Request("https://unit.test/v1/paper/monitor/status"),env);
-    const statusBody=await statusResponse.json();
-    assert.equal(statusResponse.status,200);
-    assert.equal(statusBody.status,"OK");
-    assert.equal(statusBody.monitor.closed_trades,1);
-    assert.equal(statusBody.execution_enabled,false);
-  }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
-});
-
-test("scheduled paper monitor persists classified provider failures without touching paper positions",async()=>{
-  const statusStore=new Map();
-  const env=paperAccountEnv();
-  env.SIGNAL_HISTORY={put:async(key,value)=>statusStore.set(key,JSON.parse(value)),
-    get:async(key)=>statusStore.get(key)||null};
-  const created=await worker.fetch(new Request("https://unit.test/v1/paper/accounts",{
-    method:"POST",headers:{"content-type":"application/json","cf-connecting-ip":"192.0.2.57"},
-    body:JSON.stringify({starting_capital:10000})
-  }),env);
-  assert.equal(created.status,201);
-  const originalFetch=globalThis.fetch;
-  globalThis.fetch=async()=>new Response("upstream unavailable",{status:503});
-  try{
-    await assert.rejects(
-      worker.scheduled({cron:"*/5 * * * *",scheduledTime:Date.parse("2026-11-27T21:00:00Z")},env),
-      /XAUS unavailable:.*BIQUOTE fallback unavailable:/
-    );
-    const status=statusStore.get("paper-monitor:latest");
-    assert.equal(status.status,"ERROR");
-    assert.deepEqual(status.provider_failures.map(item=>item.provider),["XAUS","BIQUOTE"]);
-    assert.deepEqual(status.provider_failures.map(item=>item.failure_class),["PROVIDER_UNAVAILABLE","PROVIDER_UNAVAILABLE"]);
-    assert.equal(status.execution_enabled,false);
-    assert.equal(env.__accounts.size,1);
-  }finally{globalThis.fetch=originalFetch;}
-});
-
-test("scheduled paper monitor records estimated weekend closure without fetching stale candles or changing open positions",async()=>{
-  const statusStore=new Map();
-  const env=paperAccountEnv();
-  env.SIGNAL_HISTORY={put:async(key,value)=>statusStore.set(key,JSON.parse(value)),
-    get:async(key)=>statusStore.get(key)||null};
-  const created=await worker.fetch(new Request("https://unit.test/v1/paper/accounts",{
-    method:"POST",headers:{"content-type":"application/json","cf-connecting-ip":"192.0.2.56"},
-    body:JSON.stringify({starting_capital:10000})
-  }),env);
-  const account=await created.json();
-  const opened=await worker.fetch(new Request("https://unit.test/v1/paper/accounts/"+account.account_id+"/trades",{
-    method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+account.access_token},
-    body:JSON.stringify({symbol:"XAUUSD",side:"BUY",quantity:0.1,entry_price:2000,stop_loss:1990,take_profit:2020})
-  }),env);
-  assert.equal(opened.status,201);
-  const originalFetch=globalThis.fetch;
-  globalThis.fetch=async()=>{throw new Error("provider fetch must not run during estimated weekend closure");};
-  try{
-    const scheduledAt=Date.parse("2026-11-28T12:00:00Z");
-    const result=await worker.scheduled({cron:"*/5 * * * *",scheduledTime:scheduledAt},env);
-    assert.equal(result.status,"MARKET_CLOSED");
-    assert.equal(result.market_session.is_weekend_closed_estimate,true);
-    assert.equal(result.accounts_checked,0);
-    assert.equal(result.execution_enabled,false);
-    const state=env.__accounts.get(account.account_id);
-    assert.equal(state.trades.length,1);
-    assert.equal(state.trades[0].status,"OPEN");
-    assert.equal(statusStore.get("paper-monitor:latest").status,"MARKET_CLOSED");
+    assert.equal(env.__accounts.size,0);
   }finally{globalThis.fetch=originalFetch;}
 });
 
@@ -3800,7 +3712,7 @@ test("Wrangler config preserves signal history and declares SQLite paper account
   const config=JSON.parse(readFileSync(new URL("./wrangler.jsonc",import.meta.url),"utf8"));
   assert.equal(config.name,"ayyar-smart-trader-api");
   assert.equal(config.main,"worker.js");
-  assert.deepEqual(config.triggers.crons,["*/5 * * * *","2 * * * *"]);
+  assert.deepEqual(config.triggers.crons,["2 * * * *"]);
   assert.deepEqual(config.kv_namespaces,[{
     binding:"SIGNAL_HISTORY",id:"e3de061386ae467aae8f4d8da1e0e408"
   }]);
@@ -4256,119 +4168,6 @@ test("BIQUOTE fallback rejects stale completed candles instead of fabricating a 
     assert.equal(body.execution_enabled,false);
     assert.deepEqual(body.candles,[]);
   }finally{globalThis.fetch=originalFetch;}
-});
-
-
-test("scheduled paper monitor accepts known XAUUSD market closures but still monitors open paper positions",async()=>{
-  const statusStore=new Map();
-  const env=paperAccountEnv();
-  env.SIGNAL_HISTORY={put:async(key,value)=>statusStore.set(key,JSON.parse(value)),
-    get:async(key)=>statusStore.get(key)||null};
-  const created=await worker.fetch(new Request("https://unit.test/v1/paper/accounts",{
-    method:"POST",headers:{"content-type":"application/json","cf-connecting-ip":"192.0.2.57"},
-    body:JSON.stringify({starting_capital:10000})
-  }),env);
-  const account=await created.json();
-  const tradeUrl="https://unit.test/v1/paper/accounts/"+account.account_id+"/trades";
-  const opened=await worker.fetch(new Request(tradeUrl,{method:"POST",
-    headers:{"content-type":"application/json",authorization:"Bearer "+account.access_token},
-    body:JSON.stringify({symbol:"XAUUSD",side:"BUY",quantity:0.1,entry_price:2000,stop_loss:1000,take_profit:10000})
-  }),env);
-  assert.equal(opened.status,201);
-
-  const originalNow=Date.now,originalFetch=globalThis.fetch;
-  Date.now=()=>Date.parse("2026-11-25T18:00:00Z");
-  const intervalMs=15*60*1000,currentBucket=Math.floor(Date.now()/intervalMs)*intervalMs;
-  const sessionTime=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
-  const bars=[];
-  for(let i=0;i<250;i++){
-    const openTime=currentBucket-(i+1)*intervalMs;
-    const date=new Date(openTime);
-    const parts=Object.fromEntries(sessionTime.formatToParts(date).map(part=>[part.type,part.value]));
-    const hour=Number(parts.hour),minute=Number(parts.minute);
-    const closed=parts.weekday==="Sat"||(parts.weekday==="Sun"&&hour<18)||
-      (parts.weekday==="Fri"&&hour>=17)||
-      (["Mon","Tue","Wed","Thu"].includes(parts.weekday)&&hour===17);
-    if(closed) continue;
-    const open=3500+i*.05,close=open+.1;
-    bars.push({openTime:date.toISOString(),open,high:close+.1,low:open-.1,
-      close,volume:0,tickVolume:100+i,isOpen:false});
-  }
-  globalThis.fetch=async url=>{
-    if(String(url).includes("xaus.com/api/v1/chart"))
-      return new Response(JSON.stringify({data_state:{status:"stale",as_of:"2020-01-01T00:00:00Z",age_seconds:999999},points:[]}),
-        {status:200,headers:{"content-type":"application/json"}});
-    if(String(url).includes("biquote.io/api/XAUUSD/ohlc"))
-      return new Response(JSON.stringify({symbol:"XAUUSD",interval:"15m",bars}),
-        {status:200,headers:{"content-type":"application/json"}});
-    throw new Error("Unexpected provider URL: "+url);
-  };
-  try{
-    const result=await worker.scheduled({cron:"*/5 * * * *",scheduledTime:Date.now()},env);
-    const stored=env.__accounts.get(account.account_id).trades[0];
-    const status=statusStore.get("paper-monitor:latest");
-    assert.equal(result.status,"OK",JSON.stringify(result));
-    assert.equal(result.accounts_checked,1,JSON.stringify(result));
-    assert.equal(status.status,"OK",JSON.stringify(status));
-    assert.equal(stored.status,"OPEN");
-    assert.equal(status.execution_enabled,false);
-  }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
-});
-
-test("scheduled paper monitor refuses BIQUOTE candles with gaps and leaves open positions unchanged",async()=>{
-  const statusStore=new Map();
-  const env=paperAccountEnv();
-  env.SIGNAL_HISTORY={put:async(key,value)=>statusStore.set(key,JSON.parse(value)),
-    get:async(key)=>statusStore.get(key)||null};
-  const created=await worker.fetch(new Request("https://unit.test/v1/paper/accounts",{
-    method:"POST",headers:{"content-type":"application/json","cf-connecting-ip":"192.0.2.56"},
-    body:JSON.stringify({starting_capital:10000})
-  }),env);
-  const account=await created.json();
-  const tradeUrl="https://unit.test/v1/paper/accounts/"+account.account_id+"/trades";
-  const opened=await worker.fetch(new Request(tradeUrl,{method:"POST",
-    headers:{"content-type":"application/json",authorization:"Bearer "+account.access_token},
-    body:JSON.stringify({symbol:"XAUUSD",side:"BUY",quantity:0.1,entry_price:2000,stop_loss:1990,take_profit:2020})
-  }),env);
-  assert.equal(opened.status,201);
-  const scheduledAt=Date.parse("2026-11-27T21:00:00Z");
-  const originalNow=Date.now;
-  Date.now=()=>scheduledAt;
-  const intervalMs=900000,currentBucket=Math.floor(scheduledAt/intervalMs)*intervalMs;
-  const bars=[{openTime:new Date(currentBucket).toISOString(),open:2000,high:2001,low:1999,
-    close:2000,volume:0,tickVolume:10,isOpen:true}];
-  for(let i=0;i<70;i++){
-    if(i===35) continue;
-    const openTime=currentBucket-(i+1)*intervalMs;
-    const open=2000+i*.01,close=open+.1;
-    bars.push({openTime:new Date(openTime).toISOString(),open,high:close+.2,low:open-.2,
-      close,volume:0,tickVolume:100+i,isOpen:false});
-  }
-  const originalFetch=globalThis.fetch;
-  globalThis.fetch=async(url)=>{
-    if(String(url).includes("xaus.com/api/v1/chart"))
-      return new Response(JSON.stringify({data_state:{status:"stale",as_of:"2020-01-01T00:00:00Z",age_seconds:999999},points:[]}),
-        {status:200,headers:{"content-type":"application/json"}});
-    if(String(url).includes("biquote.io/api/XAUUSD/ohlc"))
-      return new Response(JSON.stringify({symbol:"XAUUSD",interval:"15m",bars}),
-        {status:200,headers:{"content-type":"application/json"}});
-    throw new Error("Unexpected provider URL: "+url);
-  };
-  try{
-    await assert.rejects(
-      worker.scheduled({cron:"*/5 * * * *",scheduledTime:Date.parse("2026-11-27T21:00:00Z")},env),
-      /candle gap\(s\)/
-    );
-    const stored=env.__accounts.get(account.account_id).trades[0];
-    assert.equal(stored.status,"OPEN");
-    assert.equal(statusStore.get("paper-monitor:latest").status,"ERROR");
-    assert.match(statusStore.get("paper-monitor:latest").error,/1 unexpected candle gap/);
-    assert.equal(statusStore.get("paper-monitor:latest").provider_failures[0].provider,"BIQUOTE");
-    assert.equal(statusStore.get("paper-monitor:latest").provider_failures[0].failure_class,"OHLC_DATA_QUALITY_REJECTED");
-    assert.equal(statusStore.get("paper-monitor:latest").data_quality_diagnostics.unexpected_gap_count,1);
-    assert.equal(statusStore.get("paper-monitor:latest").data_quality_diagnostics.unexpected_missing_intervals,1);
-    assert.equal(statusStore.get("paper-monitor:latest").execution_enabled,false);
-  }finally{globalThis.fetch=originalFetch;Date.now=originalNow;}
 });
 
 
@@ -5296,7 +5095,7 @@ test("five-minute paper-monitor cron does not run the hourly SiftingIO diagnosti
   },PAPER_ACCOUNTS:{getByName(){return {async listAccountIds(){return [];}}}}};
   const result=await worker.scheduled({cron:"*/5 * * * *",
     scheduledTime:Date.parse("2026-12-01T12:05:00Z")},env);
-  assert.equal(result.status,"IDLE");
+  assert.equal(result.status,"DISABLED");
   assert.equal(result.market_diagnostic,undefined);
   assert.equal([...store.keys()].some(key=>key.startsWith("market-diagnostic:siftingio:")),false);
 });
@@ -5371,4 +5170,16 @@ test("AYAR discovery timeout fails closed with explicit display-only safety meta
     assert.equal(body.ins_code,undefined);
     assert.equal(body.price,undefined);
   }finally{globalThis.fetch=originalFetch;}
+});
+
+
+test("retired XAU paper monitor status is explicitly disabled",async()=>{
+  const response=await worker.fetch(new Request("https://unit.test/v1/paper/monitor/status"),{});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.status,"DISABLED");
+  assert.equal(body.schedule,"DISABLED");
+  assert.equal(body.mode,"REFERENCE_ONLY");
+  assert.equal(body.signal_eligible,false);
+  assert.equal(body.execution_enabled,false);
 });
