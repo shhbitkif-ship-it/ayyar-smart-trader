@@ -3299,7 +3299,10 @@ export default {
         note:"No synthetic candles are generated. Signals remain disabled when real completed OHLC data is unavailable."},502); }
     }
     if(url.pathname==="/v1/signals/multi-timeframe"&&request.method==="GET") {
-      const symbol=url.searchParams.get("symbol")||"xau";
+      const requestedSymbol=(url.searchParams.get("symbol")||"xau").trim().toLowerCase();
+      if(requestedSymbol!=="xau") return json({error:"UNSUPPORTED_SIGNAL_SYMBOL",symbol:requestedSymbol,
+        signal:"NO_TRADE",signal_eligible:false,execution_enabled:false},400);
+      const symbol="xau";
       const intervals=["15m","60m","1d"];
       try {
         const markets=await Promise.all(intervals.map(interval=>fetchGoldCandlesWithConsensus(symbol,interval,env)));
@@ -3369,6 +3372,7 @@ export default {
           {id:"signal_temporal_stability",passed:!candidateAligned||stability.confirmed}
         ];
         const result={
+          symbol,
           signal:aligned?intraday:"NO_TRADE",
           signal_eligible:aligned===true,
           signal_quality:{status:aligned?"PASSED":"BLOCKED",checks:qualityChecks,
@@ -3429,6 +3433,7 @@ export default {
           reason
         }]));
         return json({
+          symbol,
           signal:"NO_TRADE",confidence:0,signal_quality:{status:"BLOCKED",
             checks:[{id:"all_timeframe_data_quality_and_source_consensus",passed:false}],
             passed_checks:0,required_checks:1,
