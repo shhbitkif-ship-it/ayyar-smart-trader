@@ -1162,16 +1162,18 @@ private fun fetchQuotes():List<QuoteUi>{
 }
 
 private fun fetchHistory(symbol:String):HistoryUi{
- val connection=URL(BuildConfig.API_BASE_URL+"/v1/market/history?symbol="+symbol).openConnection() as HttpURLConnection
+ val path=if(symbol=="ayar") "/v1/market/history/ayar" else "/v1/market/history?symbol="+symbol
+ val connection=URL(BuildConfig.API_BASE_URL+path).openConnection() as HttpURLConnection
  connection.requestMethod="GET"; connection.connectTimeout=10000; connection.readTimeout=15000
  try {
    if(connection.responseCode !in 200..299) throw IllegalStateException("History HTTP "+connection.responseCode)
    val root=JSONObject(connection.inputStream.bufferedReader().use{it.readText()})
-   val series=root.optJSONObject("series") ?: JSONObject()
+   val series=root.opt("series") ?: JSONObject()
    val points=mutableListOf<HistoryPoint>()
    collectHistory(series,points)
-   val unique=points.filter{it.value>0 && it.value.isFinite()}.distinctBy{it.date}.sortedBy{it.date}
-   return HistoryUi(symbol,unique,root.optString("note","میانگین روزانه بازار؛ نه کندل OHLC. منبع: NerkhAra"))
+   val unique=points.filter{it.value>0 && it.value.isFinite()}.distinctBy{it.date}.sortedBy{it.date}.takeLast(366)
+   if(unique.isEmpty()) throw IllegalStateException("تاریخچه روزانه معتبر دریافت نشد")
+   return HistoryUi(symbol,unique,root.optString("note","داده روزانه؛ نه کندل OHLC."))
  } finally { connection.disconnect() }
 }
 
@@ -1804,6 +1806,44 @@ fun AyyarSimpleHome() {
                     item { HistorySeriesCard("دلار آزاد", usdHistory, chartRangeDays) }
                 }
 
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistorySeriesCard(title: String, result: Result<HistoryUi>?, days: Int) {
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = panel)
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            when {
+                result == null -> Text("در حال دریافت تاریخچه روزانه…", color = muted, fontSize = 11.sp)
+                result.isFailure -> Text(
+                    "تاریخچه معتبر فعلاً در دسترس نیست؛ نمودار با داده ساختگی نمایش داده نمی‌شود.",
+                    color = Color(0xFFFFB86B), fontSize = 11.sp, lineHeight = 16.sp
+                )
+                else -> {
+                    val history = result.getOrThrow()
+                    val points = history.points.takeLast(days)
+                    if (points.size >= 2) {
+                        HistoryChart(points)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("ابتدا: " + points.first().date.take(10), color = muted, fontSize = 9.sp)
+                            Text("آخرین: " + points.last().date.take(10), color = muted, fontSize = 9.sp)
+                        }
+                        Text("آخرین مقدار: " + String.format(Locale.US, "%,.2f", points.last().value), color = gold, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text("\${points.size} مشاهده روزانه • \${history.note}", color = muted, fontSize = 9.sp, lineHeight = 14.sp)
+                    } else {
+                        Text("برای این بازه داده روزانه کافی وجود ندارد.", color = muted, fontSize = 11.sp)
+                    }
+                }
             }
         }
     }
