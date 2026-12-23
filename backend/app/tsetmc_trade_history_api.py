@@ -89,6 +89,8 @@ def _audit_ayar_candles(candles: list, interval_minutes: int) -> dict:
         "observed_spacing_gaps": gaps,
         "gap_count": len(gaps),
         "ordering_and_ohlc_valid": not invalid,
+        "structural_audit_passed": not invalid,
+        "audit_scope": "STRUCTURAL_ONLY_NOT_FEED_COMPLETENESS",
         "gap_interpretation": "DIAGNOSTIC_ONLY_NO_OFFICIAL_SESSION_ASSUMPTION",
         "gaps_filled": False,
     }
