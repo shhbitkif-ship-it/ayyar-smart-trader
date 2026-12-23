@@ -109,11 +109,17 @@ def normalize_trade_tape(payload: dict, *, expected_ins_code: str,
         if row_code is not None and str(row_code) != str(expected_ins_code):
             skipped_identity += 1
             continue
-        if row.get("canceled") is True:
+        # TSETMC Trade/GetTradeHistory reports canceled as integer 0/1.
+        # Accept only exact integers: bool is a subclass of int in Python,
+        # but must not be treated as an exchange cancellation flag.
+        cancellation = row.get("canceled")
+        if type(cancellation) is int and cancellation == 1:
             cancelled_count += 1
             continue
-        if row.get("canceled") is not False:
+        if type(cancellation) is not int or cancellation != 0:
             unknown_cancel_state += 1
+            skipped_invalid += 1
+            continue
         price = _number(row, "pTran")
         volume = _number(row, "qTitTran")
         trade_no = row.get("nTran")
@@ -129,15 +135,16 @@ def normalize_trade_tape(payload: dict, *, expected_ins_code: str,
             "time_hhmmss": row.get("hEven") if isinstance(row.get("hEven"), int) else None,
             "price_toman_per_unit": round(price / 10, 2),
             "volume_units": volume,
-            "cancel_state": "NOT_CANCELLED" if row.get("canceled") is False else "UNKNOWN",
+            "cancel_state": "NOT_CANCELLED",
         })
     normalized.sort(key=lambda item: item["trade_number"])
     latest = max(stamps) if stamps else None
     age = (now.astimezone(timezone.utc) - latest).total_seconds() if latest else None
     timestamp_valid = age is not None and -30 <= age <= MAX_TRADE_AGE_SECONDS
-    status = "LIVE" if normalized and timestamp_valid and not skipped_identity else (
-        "UNVERIFIED" if normalized else "EMPTY"
-    )
+    status = "LIVE" if (
+        normalized and timestamp_valid and not skipped_identity
+        and not unknown_cancel_state and not skipped_invalid
+    ) else ("UNVERIFIED" if normalized or unknown_cancel_state or skipped_invalid else "EMPTY")
     return {
         "status": status,
         "trades": normalized[-30:],
