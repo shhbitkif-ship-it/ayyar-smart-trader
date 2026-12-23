@@ -5430,7 +5430,7 @@ test("AYAR daily history exposes a 20-session verified TSETMC turnover summary",
     return {dEven:Number(date),pClosing:6500000+i,qTotCap:1000000*(i+1),
       qTotTran5J:10000*(i+1),zTotTran:i+1,insCode:code};
   });
-  sessions.push({dEven:20261121,pClosing:7000000,qTotCap:999999999,
+  sessions.push({dEven:20261120,pClosing:7000000,qTotCap:999999999,
     qTotTran5J:999999,zTotTran:99,insCode:"OTHER-INSTRUMENT"});
   globalThis.fetch=async url=>{
     const value=String(url);
