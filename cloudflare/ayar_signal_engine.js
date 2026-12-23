@@ -17,13 +17,13 @@ export function runAyarAgentCouncil({market,history,now=Date.now(),config={}}={}
   const prices = rows.map(row=>Number(row?.price));
   const dates = rows.map(row=>String(row?.date||""));
   const validHistory = rows.length>=60 && prices.every(v=>Number.isFinite(v)&&v>0) &&
-    dates.every((d,i)=>/^\\d{4}-\\d{2}-\\d{2}$/.test(d)&&(i===0||d>dates[i-1]));
+    dates.every((d,i)=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&(i===0||d>dates[i-1]));
   const quoteAt = Date.parse(market?.quote_at||"");
   const navAt = Date.parse(market?.nav_at||"");
   const quoteAge = Number.isFinite(quoteAt)?(now-quoteAt)/1000:null;
   const navAge = Number.isFinite(navAt)?(now-navAt)/1000:null;
   const dataReasons=[];
-  if(market?.symbol!=="AYAR" || !/^\\d{8,20}$/.test(String(market?.ins_code||""))) dataReasons.push("AYAR_IDENTITY_NOT_VERIFIED");
+  if(market?.symbol!=="AYAR" || !/^\d{8,20}$/.test(String(market?.ins_code||""))) dataReasons.push("AYAR_IDENTITY_NOT_VERIFIED");
   if(market?.status!=="LIVE") dataReasons.push("LIVE_TSETMC_SNAPSHOT_REQUIRED");
   if(!Number.isFinite(quoteAge)||quoteAge< -30||quoteAge>120) dataReasons.push("QUOTE_STALE_OR_INVALID");
   if(!Number.isFinite(navAge)||navAge< -30||navAge>120) dataReasons.push("NAV_STALE_OR_INVALID");
