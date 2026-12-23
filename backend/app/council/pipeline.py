@@ -56,19 +56,20 @@ def evaluate_ayar_council(
             "signal_eligible": False, "execution_enabled": False,
             "blockers": ["CANDLE_SNAPSHOT_SCHEMA_INVALID"],
         }
-    raw = {
-        "quote_payload": deepcopy(quote_payload),
-        "candles": candle_payload,
-        "provenance": deepcopy(provenance),
-        "timeframe": timeframe,
-        "microstructure_snapshot": deepcopy(microstructure_snapshot),
-        "risk_inputs": deepcopy(risk_inputs),
-        "strategy_costs": deepcopy(strategy_costs),
-        "as_of": now.isoformat() if now is not None else None,
-    }
     try:
-        canonical = json.dumps(raw, sort_keys=True, separators=(",", ":"), default=str, allow_nan=False)
-    except (TypeError, ValueError):
+        raw = {
+            "quote_payload": deepcopy(quote_payload),
+            "candles": candle_payload,
+            "provenance": deepcopy(provenance),
+            "timeframe": timeframe,
+            "microstructure_snapshot": deepcopy(microstructure_snapshot),
+            "risk_inputs": deepcopy(risk_inputs),
+            "strategy_costs": deepcopy(strategy_costs),
+            "as_of": now.isoformat() if now is not None else None,
+        }
+        # Strict JSON only: never fingerprint arbitrary objects via repr/str.
+        canonical = json.dumps(raw, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    except (TypeError, ValueError, RecursionError):
         return {
             "agent_id": "ayyar_council_pipeline", "agent_version": "0.1.0",
             "instrument": AYAR_SYMBOL, "instrument_code": AYAR_INSCODE,
