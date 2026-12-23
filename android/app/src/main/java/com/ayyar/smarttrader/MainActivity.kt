@@ -1839,7 +1839,7 @@ private fun HistorySeriesCard(title: String, result: Result<HistoryUi>?, days: I
                             Text("آخرین: " + points.last().date.take(10), color = muted, fontSize = 9.sp)
                         }
                         Text("آخرین مقدار: " + String.format(Locale.US, "%,.2f", points.last().value), color = gold, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        Text("\${points.size} مشاهده روزانه • \${history.note}", color = muted, fontSize = 9.sp, lineHeight = 14.sp)
+                        Text("${points.size} مشاهده روزانه • ${history.note}", color = muted, fontSize = 9.sp, lineHeight = 14.sp)
                     } else {
                         Text("برای این بازه داده روزانه کافی وجود ندارد.", color = muted, fontSize = 11.sp)
                     }
