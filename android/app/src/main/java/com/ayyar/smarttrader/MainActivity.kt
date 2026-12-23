@@ -107,11 +107,12 @@ class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState
   Scaffold(
    containerColor=bg,
    bottomBar={
-    NavigationBar(containerColor=Color(0xFF101722),contentColor=gold,tonalElevation=10.dp) {
-     NavigationBarItem(selected=selectedTab==0,onClick={selectedTab=0},icon={Text("⌂",fontSize=19.sp,fontWeight=FontWeight.Bold)},label={Text("بازار",fontSize=10.sp)},alwaysShowLabel=true,colors=NavigationBarItemDefaults.colors(selectedIconColor=gold,selectedTextColor=gold,indicatorColor=Color(0xFF2A251B),unselectedIconColor=muted,unselectedTextColor=muted))
-     NavigationBarItem(selected=selectedTab==1,onClick={selectedTab=1},icon={Text("▤",fontSize=18.sp)},label={Text("آزمایشی",fontSize=10.sp)},alwaysShowLabel=true,colors=NavigationBarItemDefaults.colors(selectedIconColor=gold,selectedTextColor=gold,indicatorColor=Color(0xFF2A251B),unselectedIconColor=muted,unselectedTextColor=muted))
-     NavigationBarItem(selected=selectedTab==2,onClick={selectedTab=2},icon={Text("⌁",fontSize=19.sp)},label={Text("تحلیل",fontSize=10.sp)},alwaysShowLabel=true,colors=NavigationBarItemDefaults.colors(selectedIconColor=gold,selectedTextColor=gold,indicatorColor=Color(0xFF2A251B),unselectedIconColor=muted,unselectedTextColor=muted))
-     NavigationBarItem(selected=selectedTab==3,onClick={selectedTab=3},icon={Text("◉",fontSize=18.sp)},label={Text("ریسک",fontSize=10.sp)},alwaysShowLabel=true,colors=NavigationBarItemDefaults.colors(selectedIconColor=gold,selectedTextColor=gold,indicatorColor=Color(0xFF2A251B),unselectedIconColor=muted,unselectedTextColor=muted))
+    NavigationBar(containerColor=Color(0xFF0D141E),contentColor=gold,tonalElevation=0.dp,windowInsets=WindowInsets.navigationBars) {
+     val navColors=NavigationBarItemDefaults.colors(selectedIconColor=gold,selectedTextColor=gold,indicatorColor=Color(0xFF302819),unselectedIconColor=muted,unselectedTextColor=muted)
+     NavigationBarItem(selected=selectedTab==0,onClick={selectedTab=0},icon={Text(if(selectedTab==0) "◆" else "◇",fontSize=17.sp,fontWeight=FontWeight.Bold)},label={Text("بازار",fontSize=10.sp,fontWeight=if(selectedTab==0) FontWeight.Bold else FontWeight.Normal)},alwaysShowLabel=true,colors=navColors)
+     NavigationBarItem(selected=selectedTab==1,onClick={selectedTab=1},icon={Text(if(selectedTab==1) "▣" else "▢",fontSize=17.sp)},label={Text("شبیه‌سازی",fontSize=10.sp,fontWeight=if(selectedTab==1) FontWeight.Bold else FontWeight.Normal)},alwaysShowLabel=true,colors=navColors)
+     NavigationBarItem(selected=selectedTab==2,onClick={selectedTab=2},icon={Text(if(selectedTab==2) "⌁" else "∿",fontSize=19.sp,fontWeight=FontWeight.Bold)},label={Text("تحلیل",fontSize=10.sp,fontWeight=if(selectedTab==2) FontWeight.Bold else FontWeight.Normal)},alwaysShowLabel=true,colors=navColors)
+     NavigationBarItem(selected=selectedTab==3,onClick={selectedTab=3},icon={Text(if(selectedTab==3) "◉" else "◎",fontSize=17.sp)},label={Text("ریسک",fontSize=10.sp,fontWeight=if(selectedTab==3) FontWeight.Bold else FontWeight.Normal)},alwaysShowLabel=true,colors=navColors)
     }
    }
   ) { innerPadding ->
