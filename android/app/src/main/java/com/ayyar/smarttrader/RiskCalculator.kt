@@ -49,8 +49,8 @@ fun RiskCalculator() {
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val gold = Color(0xFFD6AD55)
-    val muted = Color(0xFF9AA3B2)
+    val gold = Color(0xFFE2B965)
+    val muted = Color(0xFF929EAF)
 
     fun number(raw: String): Double? =
         raw.trim().replace(" ", "").replace(",", ".").toDoubleOrNull()
@@ -120,7 +120,7 @@ fun RiskCalculator() {
                 },
                 enabled = !loading,
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = gold, contentColor = Color(0xFF090B10))
+                colors = ButtonDefaults.buttonColors(containerColor = gold, contentColor = Color(0xFF080B12))
             ) {
                 Text(if (loading) "در حال محاسبه…" else "محاسبه حجم و ریسک")
             }
@@ -189,13 +189,13 @@ private fun RiskInput(label: String, value: String, onValue: (String) -> Unit, h
         singleLine = true,
         shape = RoundedCornerShape(13.dp),
         colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = Color(0xFFD6AD55),
-            unfocusedBorderColor = Color(0xFF3B4656),
-            focusedLabelColor = Color(0xFFD6AD55),
-            unfocusedLabelColor = Color(0xFF9AA3B2),
+            focusedBorderColor = Color(0xFFE2B965),
+            unfocusedBorderColor = Color(0xFF3B414D),
+            focusedLabelColor = Color(0xFFE2B965),
+            unfocusedLabelColor = Color(0xFF929EAF),
             focusedTextColor = Color.White,
             unfocusedTextColor = Color.White,
-            cursorColor = Color(0xFFD6AD55)
+            cursorColor = Color(0xFFE2B965)
         ),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         modifier = Modifier.fillMaxWidth()
