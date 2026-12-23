@@ -227,3 +227,26 @@ def test_ayar_candle_audit_rejects_non_finite_ohlc_and_volume():
     assert audit["invalid_candle_count"] == 2
     assert audit["invalid_candles"][0]["reason"] == "NON_NUMERIC_OHLC"
     assert audit["invalid_candles"][1]["reason"] == "INVALID_VOLUME"
+
+
+def test_ayar_candle_audit_rejects_nonpositive_volume_and_invalid_trade_count():
+    candles = [
+        {"timestamp": "2026-12-22T09:00:00+03:30", "open": 100, "high": 101,
+         "low": 99, "close": 100, "volume": 0, "trade_count": 1},
+        {"timestamp": "2026-12-22T09:01:00+03:30", "open": 100, "high": 101,
+         "low": 99, "close": 100, "volume": 10, "trade_count": True},
+    ]
+    audit = _audit_ayar_candles(candles, 1)
+    assert audit["invalid_candle_count"] == 2
+    assert audit["invalid_candles"][0]["reason"] == "INVALID_VOLUME"
+    assert audit["invalid_candles"][1]["reason"] == "INVALID_TRADE_COUNT"
+
+
+def test_ayar_candle_audit_rejects_naive_timestamp():
+    candles = [
+        {"timestamp": "2026-12-22T09:00:00", "open": 100, "high": 101,
+         "low": 99, "close": 100, "volume": 10, "trade_count": 1},
+    ]
+    audit = _audit_ayar_candles(candles, 1)
+    assert audit["invalid_candles"][0]["reason"] == "INVALID_OR_NAIVE_TIMESTAMP"
+    assert audit["ordering_and_ohlc_valid"] is False
