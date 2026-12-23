@@ -17,12 +17,17 @@ def analyze_ayar_microstructure(snapshot: dict, *, now: datetime | None = None,
         "signal_eligible": False,
         "execution_enabled": False,
     }
+    if isinstance(max_age_seconds, bool) or not isinstance(max_age_seconds, int) or not 1 <= max_age_seconds <= 180:
+        return {**base, "status": "INVALID", "blockers": ["MAX_AGE_POLICY_INVALID"]}
     if not isinstance(snapshot, dict):
         return {**base, "status": "INVALID", "blockers": ["SNAPSHOT_NOT_OBJECT"]}
     if snapshot.get("symbol") != AYAR_SYMBOL or str(snapshot.get("instrument_code")) != AYAR_INSCODE:
         return {**base, "status": "BLOCKED", "blockers": ["AYAR_INSTRUMENT_IDENTITY_NOT_VERIFIED"]}
     if snapshot.get("status") != "LIVE":
         return {**base, "status": "NOT_LIVE", "blockers": ["MICROSTRUCTURE_SNAPSHOT_NOT_LIVE"]}
+    price_unit = snapshot.get("price_unit")
+    if price_unit not in {"IRR_PER_UNIT", "TOMAN_PER_UNIT"}:
+        return {**base, "status": "BLOCKED", "blockers": ["PRICE_UNIT_NOT_EXPLICITLY_VERIFIED"]}
     book = snapshot.get("order_book")
     tape = snapshot.get("trade_tape")
     if not isinstance(book, dict) or not isinstance(tape, dict):
@@ -79,7 +84,7 @@ def analyze_ayar_microstructure(snapshot: dict, *, now: datetime | None = None,
     for trade in trades:
         if not isinstance(trade, dict):
             return {**base, "status": "INVALID", "blockers": ["TRADE_TAPE_ROW_INVALID"]}
-        price, volume = trade.get("price_toman_per_unit"), trade.get("volume_units")
+        price, volume = trade.get("price_per_unit"), trade.get("volume_units")
         if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v <= 0 for v in (price, volume)):
             return {**base, "status": "INVALID", "blockers": ["TRADE_TAPE_NUMERIC_VALUE_INVALID"]}
         if trade.get("cancel_state") != "NOT_CANCELLED":
