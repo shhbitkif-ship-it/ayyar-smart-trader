@@ -16,8 +16,13 @@ export function runAyarAgentCouncil({market,history,now=Date.now(),config={}}={}
   const rows = Array.isArray(history?.series) ? history.series : [];
   const prices = rows.map(row=>Number(row?.price));
   const dates = rows.map(row=>String(row?.date||""));
+  const isRealDate = value => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const parsed = new Date(value + "T00:00:00.000Z");
+    return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0,10) === value;
+  };
   const validHistory = rows.length>=60 && prices.every(v=>Number.isFinite(v)&&v>0) &&
-    dates.every((d,i)=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&(i===0||d>dates[i-1]));
+    dates.every((d,i)=>isRealDate(d)&&(i===0||d>dates[i-1]));
   const quoteAt = Date.parse(market?.quote_at||"");
   const navAt = Date.parse(market?.nav_at||"");
   const quoteAge = Number.isFinite(quoteAt)?(now-quoteAt)/1000:null;
@@ -81,7 +86,8 @@ export function runAyarAgentCouncil({market,history,now=Date.now(),config={}}={}
   if(!technical||technical.candidate==="NO_TRADE") riskReasons.push("NO_CONFIRMED_DAILY_TREND_SETUP");
   if(!finite(market?.price)||Number(market.price)<=0) riskReasons.push("VALID_LIVE_PRICE_REQUIRED");
   const riskPct=Number(config.risk_per_trade_pct??1);
-  if(!Number.isFinite(riskPct)||riskPct<=0) riskReasons.push("RISK_PER_TRADE_LIMIT_INVALID");\n  else if(riskPct>1) riskReasons.push("RISK_PER_TRADE_ABOVE_1_PERCENT");
+  if(!Number.isFinite(riskPct)||riskPct<=0) riskReasons.push("RISK_PER_TRADE_LIMIT_INVALID");
+  else if(riskPct>1) riskReasons.push("RISK_PER_TRADE_ABOVE_1_PERCENT");
   agents.risk=riskReasons.length?blocked("Risk Manager Agent",riskReasons,{risk_per_trade_pct:Number.isFinite(riskPct)?riskPct:null})
     :{agent:"Risk Manager Agent",status:"PASS",reasons:[],metrics:{risk_per_trade_pct:riskPct}};
 
