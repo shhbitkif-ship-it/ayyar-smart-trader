@@ -128,7 +128,7 @@ async def ayar_council_review():
                     "price_per_unit": row.get("price_toman_per_unit"),
                     "volume_units": row.get("volume_units"),
                     "cancel_state": row.get("cancel_state"),
-                    "exchange_timestamp": row.get("timestamp"),
+                    "exchange_timestamp": row.get("exchange_timestamp", row.get("timestamp")),
                 }
                 for row in raw_trades if isinstance(row, dict)
             ],
