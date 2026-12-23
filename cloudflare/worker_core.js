@@ -3130,7 +3130,7 @@ export default {
       if(hit && Date.now()-hit.at<HISTORY_TTL_MS) return json(hit.body);
       try {
         const identity=await discoverAyarInstrument();
-        if(identity?.status!=="IDENTIFIED"||!/^\\d{8,20}$/.test(String(identity.ins_code||"")))
+        if(identity?.status!=="IDENTIFIED"||!/^\d{8,20}$/.test(String(identity.ins_code||"")))
           return json({symbol:"AYAR",status:"UNAVAILABLE",source:"TSETMC",
             reason:identity?.reason||"AYAR_INSTRUMENT_IDENTITY_UNVERIFIED",
             note:"Instrument identity is not verified; no historical prices are inferred."},502);
@@ -3149,7 +3149,7 @@ export default {
         for(const row of raw) {
           const date=String(row?.dEven??"");
           const rial=Number(row?.pClosing);
-          if(!/^\\d{8}$/.test(date)||!Number.isFinite(rial)||rial<=0) continue;
+          if(!/^\d{8}$/.test(date)||!Number.isFinite(rial)||rial<=0) continue;
           const y=Number(date.slice(0,4)),m=Number(date.slice(4,6)),d=Number(date.slice(6,8));
           const check=new Date(Date.UTC(y,m-1,d));
           if(check.getUTCFullYear()!==y||check.getUTCMonth()!==m-1||check.getUTCDate()!==d) continue;
