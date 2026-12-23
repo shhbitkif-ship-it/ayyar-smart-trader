@@ -48,8 +48,8 @@ def analyze_ayar_microstructure(snapshot: dict, *, now: datetime | None = None,
     for row in levels:
         if not isinstance(row, dict):
             return {**base, "status": "INVALID", "blockers": ["ORDER_BOOK_LEVEL_INVALID"]}
-        bp, bv, ap, av = (row.get("bid_price_toman"), row.get("bid_volume_units"),
-                          row.get("ask_price_toman"), row.get("ask_volume_units"))
+        bp, bv, ap, av = (row.get("bid_price"), row.get("bid_volume_units"),
+                          row.get("ask_price"), row.get("ask_volume_units"))
         for value in (bp, bv, ap, av):
             if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0):
                 return {**base, "status": "INVALID", "blockers": ["ORDER_BOOK_NUMERIC_VALUE_INVALID"]}
@@ -96,10 +96,10 @@ def analyze_ayar_microstructure(snapshot: dict, *, now: datetime | None = None,
         "status": "OBSERVATION_ONLY",
         "blockers": ["MICROSTRUCTURE_FEATURES_NOT_VALIDATED_FOR_SIGNALING"],
         "features": {
-            "best_bid_toman": best_bid,
-            "best_ask_toman": best_ask,
-            "mid_price_toman": mid,
-            "spread_toman": spread,
+            "price_unit": price_unit,\n            "best_bid": best_bid,
+            "best_ask": best_ask,
+            "mid_price": mid,
+            "spread": spread,
             "spread_bps": spread / mid * 10000,
             "bid_depth_units": bid_depth,
             "ask_depth_units": ask_depth,
