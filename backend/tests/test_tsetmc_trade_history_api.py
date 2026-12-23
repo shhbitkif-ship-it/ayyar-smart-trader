@@ -128,7 +128,9 @@ def test_reconciled_history_bars_remain_research_only_and_completion_unverified(
         result = fetch_ayar_trade_history_diagnostics(days=1)
     one_minute = result["results"][0]["intervals"]["1m"]
     assert one_minute["reconciliation_status"] == "DATA_RECONCILED_RESEARCH_ONLY"
-    assert one_minute["bar_completion_status"] == "NOT_VERIFIED"
+    assert one_minute["bar_completion_status"] == "TIME_WINDOW_ELAPSED_FEED_UNVERIFIED"
+    assert one_minute["last_bar_interval_elapsed"] is True
+    assert one_minute["feed_completeness_verified"] is False
     assert one_minute["indicator_eligible"] is False
     assert result["candle_use_policy"] == "RESEARCH_ONLY_COMPLETION_NOT_VERIFIED"
     assert result["signal_eligible"] is False
