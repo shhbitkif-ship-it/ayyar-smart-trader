@@ -69,18 +69,21 @@ export function runAyarAgentCouncil({market,history,now=Date.now(),config={}}={}
     :{agent:"Liquidity Agent",status:"PASS",reasons:[],metrics:{spread_bps:round(spread),bid_depth_rial:round(bidDepth),ask_depth_rial:round(askDepth),daily_traded_value_rial:round(turnover)}};
 
   const premium=Number(market?.premium_discount_pct);
+  const maxPremium=Number(config.max_abs_nav_premium_pct??1.5);
   const navReasons=[];
   if(!Number.isFinite(premium)) navReasons.push("NAV_PREMIUM_DISCOUNT_UNAVAILABLE");
-  else if(Math.abs(premium)>Number(config.max_abs_nav_premium_pct??1.5)) navReasons.push("NAV_PREMIUM_DISCOUNT_OUTSIDE_LIMIT");
-  agents.nav=navReasons.length?blocked("NAV & Premium Agent",navReasons,{premium_discount_pct:round(premium)})
-    :{agent:"NAV & Premium Agent",status:"PASS",reasons:[],metrics:{premium_discount_pct:round(premium)}};
+  if(!Number.isFinite(maxPremium)||maxPremium<0) navReasons.push("NAV_PREMIUM_LIMIT_INVALID");
+  else if(Number.isFinite(premium)&&Math.abs(premium)>maxPremium) navReasons.push("NAV_PREMIUM_DISCOUNT_OUTSIDE_LIMIT");
+  agents.nav=navReasons.length?blocked("NAV & Premium Agent",navReasons,{premium_discount_pct:round(premium),max_abs_premium_pct:round(maxPremium)})
+    :{agent:"NAV & Premium Agent",status:"PASS",reasons:[],metrics:{premium_discount_pct:round(premium),max_abs_premium_pct:round(maxPremium)}};
 
   const riskReasons=[];
   if(!technical||technical.candidate==="NO_TRADE") riskReasons.push("NO_CONFIRMED_DAILY_TREND_SETUP");
   if(!finite(market?.price)||Number(market.price)<=0) riskReasons.push("VALID_LIVE_PRICE_REQUIRED");
-  const riskPct=Number(config.risk_per_trade_pct??1);\n  if(!Number.isFinite(riskPct)||riskPct<=0) riskReasons.push("RISK_PER_TRADE_LIMIT_INVALID");\n  else if(riskPct>1) riskReasons.push("RISK_PER_TRADE_ABOVE_1_PERCENT");
-  agents.risk=riskReasons.length?blocked("Risk Manager Agent",riskReasons,{risk_per_trade_pct:Number(config.risk_per_trade_pct??1)})
-    :{agent:"Risk Manager Agent",status:"PASS",reasons:[],metrics:{risk_per_trade_pct:Number(config.risk_per_trade_pct??1)}};
+  const riskPct=Number(config.risk_per_trade_pct??1);
+  if(!Number.isFinite(riskPct)||riskPct<=0) riskReasons.push("RISK_PER_TRADE_LIMIT_INVALID");\n  else if(riskPct>1) riskReasons.push("RISK_PER_TRADE_ABOVE_1_PERCENT");
+  agents.risk=riskReasons.length?blocked("Risk Manager Agent",riskReasons,{risk_per_trade_pct:Number.isFinite(riskPct)?riskPct:null})
+    :{agent:"Risk Manager Agent",status:"PASS",reasons:[],metrics:{risk_per_trade_pct:riskPct}};
 
   const hardGates=["data_quality","liquidity","nav","risk"];
   const failures=hardGates.filter(name=>agents[name].status!=="PASS");
