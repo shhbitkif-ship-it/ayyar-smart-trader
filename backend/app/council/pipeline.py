@@ -43,9 +43,22 @@ def evaluate_ayar_council(
     receives a defensive copy; no reviewer can mutate another reviewer's input.
     Missing optional evidence is represented as blocked, never fabricated.
     """
+    try:
+        candle_payload = (
+            [Candle.model_validate(item).model_dump(mode="json") for item in candles]
+            if candles is not None else None
+        )
+    except (TypeError, ValueError, AttributeError):
+        return {
+            "agent_id": "ayyar_council_pipeline", "agent_version": "0.1.0",
+            "instrument": AYAR_SYMBOL, "instrument_code": AYAR_INSCODE,
+            "status": "VETOED", "candidate": "WAIT",
+            "signal_eligible": False, "execution_enabled": False,
+            "blockers": ["CANDLE_SNAPSHOT_SCHEMA_INVALID"],
+        }
     raw = {
         "quote_payload": deepcopy(quote_payload),
-        "candles": [c.model_dump(mode="json") for c in candles] if candles is not None else None,
+        "candles": candle_payload,
         "provenance": deepcopy(provenance),
         "timeframe": timeframe,
         "microstructure_snapshot": deepcopy(microstructure_snapshot),
