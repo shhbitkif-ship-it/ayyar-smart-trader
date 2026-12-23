@@ -92,3 +92,15 @@ def test_pipeline_rejects_non_finite_snapshot_values():
     assert result["candidate"] == "WAIT"
     assert result["execution_enabled"] is False
     assert "SNAPSHOT_NOT_CANONICAL_OR_NON_FINITE" in result["blockers"]
+
+
+def test_pipeline_vetoes_malformed_candle_snapshot():
+    result = evaluate_ayar_council(
+        quote_payload=quote(),
+        candles=[{"timestamp": "not-a-date", "open": 1}],
+        now=NOW,
+    )
+    assert result["status"] == "VETOED"
+    assert result["candidate"] == "WAIT"
+    assert result["execution_enabled"] is False
+    assert "CANDLE_SNAPSHOT_SCHEMA_INVALID" in result["blockers"]
