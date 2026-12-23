@@ -17,6 +17,31 @@ from .strategy_evaluator import evaluate_registered_ema_strategy
 from .technical_analyst import analyze_ayar_candles
 
 
+def _canonical_json_value(value):
+    """Convert supported snapshot values to strict JSON primitives.
+
+    Datetimes are represented explicitly as ISO-8601 strings; arbitrary objects,
+    non-string mapping keys, and unsupported containers are rejected.
+    """
+    if isinstance(value, datetime):
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("naive datetime is not canonical")
+        return value.isoformat()
+    if value is None or isinstance(value, (str, bool, int)):
+        return value
+    if isinstance(value, float):
+        if not __import__("math").isfinite(value):
+            raise ValueError("non-finite float")
+        return value
+    if isinstance(value, dict):
+        if any(not isinstance(key, str) for key in value):
+            raise TypeError("snapshot mapping keys must be strings")
+        return {key: _canonical_json_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_canonical_json_value(item) for item in value]
+    raise TypeError(f"unsupported snapshot value type: {type(value).__name__}")
+
+
 def _blocked(agent_id: str, blocker: str) -> dict:
     return {
         "agent_id": agent_id, "agent_version": "0.1.0",
@@ -68,7 +93,7 @@ def evaluate_ayar_council(
             "as_of": now.isoformat() if now is not None else None,
         }
         # Strict JSON only: never fingerprint arbitrary objects via repr/str.
-        canonical = json.dumps(raw, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        canonical = json.dumps(_canonical_json_value(raw), sort_keys=True, separators=(",", ":"), allow_nan=False)
     except (TypeError, ValueError, RecursionError):
         return {
             "agent_id": "ayyar_council_pipeline", "agent_version": "0.1.0",
