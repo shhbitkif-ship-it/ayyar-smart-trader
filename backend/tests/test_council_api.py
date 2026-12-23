@@ -46,6 +46,7 @@ def _live_microstructure():
                 "price_toman_per_unit": 65305.0,
                 "volume_units": 100.0,
                 "cancel_state": "NOT_CANCELLED",
+                "exchange_timestamp": now,
             }],
         },
     }
