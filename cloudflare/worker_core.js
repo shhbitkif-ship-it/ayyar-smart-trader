@@ -2781,7 +2781,8 @@ export default {
       return {status:"DIAGNOSTIC_ONLY",market_diagnostic:marketDiagnostic,
         execution_enabled:false,signal_eligible:false};
     }
-    return runScheduledPaperMonitor(env,scheduledTime);
+    return {status:"DISABLED",reason:"XAU/USD scheduled paper monitoring is retired.",
+      execution_enabled:false,signal_eligible:false,mode:"REFERENCE_ONLY"};
   },
   async fetch(request, env) {
     const url=new URL(request.url);
