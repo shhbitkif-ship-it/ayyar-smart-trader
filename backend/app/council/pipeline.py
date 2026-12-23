@@ -78,12 +78,17 @@ def evaluate_ayar_council(
     )
     analysts = [technical, microstructure]
 
-    if (strategy_costs is not None and candles is not None and provenance is not None\n            and isinstance(strategy_costs, dict)\n            and {"fee_bps_per_side", "slippage_bps_per_side"}.issubset(strategy_costs)):
+    if strategy_costs is not None and (
+        not isinstance(strategy_costs, dict)
+        or set(strategy_costs) != {"fee_bps_per_side", "slippage_bps_per_side"}
+    ):
+        strategy = _blocked("strategy_evaluator", "STRATEGY_COST_INPUT_SCHEMA_INVALID")
+    elif candles is not None and provenance is not None and strategy_costs is not None:
         try:
             strategy = evaluate_registered_ema_strategy(
                 candle_rows, deepcopy(provenance), timeframe=timeframe,
-                fee_bps_per_side=strategy_costs.get("fee_bps_per_side"),
-                slippage_bps_per_side=strategy_costs.get("slippage_bps_per_side"),
+                fee_bps_per_side=strategy_costs["fee_bps_per_side"],
+                slippage_bps_per_side=strategy_costs["slippage_bps_per_side"],
                 now=now,
             )
         except (TypeError, ValueError):
