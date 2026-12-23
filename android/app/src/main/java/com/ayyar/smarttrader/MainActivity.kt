@@ -91,7 +91,6 @@ class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState
  val snapshot by produceState<Result<List<QuoteUi>>?>(null, refresh) { value = runCatching { withContext(Dispatchers.IO) { fetchQuotes() } } }
  val ayarQuote by produceState<Result<AyarQuoteUi>?>(null, refresh) { value = runCatching { withContext(Dispatchers.IO) { fetchAyarQuote() } } }
  val marketHealth by produceState<Result<MarketDataHealthUi>?>(null, refresh) { value=runCatching { withContext(Dispatchers.IO) { fetchMarketDataHealth() } } }
- val paperMonitor by produceState<Result<PaperMonitorStatusUi>?>(null, refresh) { value=runCatching { withContext(Dispatchers.IO) { fetchPaperMonitorStatus() } } }
  val signal by produceState<Result<SignalUi>?>(null, refresh) { value = runCatching { withContext(Dispatchers.IO) { fetchLatestSignal() } } }
  val history by produceState<Result<HistoryUi>?>(null, selectedSymbol, historyRefresh) { value=runCatching { withContext(Dispatchers.IO) { fetchHistory(selectedSymbol) } } }
  val backtest by produceState<Result<BacktestUi>?>(null, backtestRefresh,backtestInterval,backtestFast,backtestSlow,backtestSpread) { if(backtestRefresh>0) value=runCatching { withContext(Dispatchers.IO) { fetchLiveBacktest(backtestInterval,backtestFast,backtestSlow,backtestSpread.toDoubleOrNull() ?: Double.NaN) } } }
@@ -263,8 +262,8 @@ class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState
            }
           }
          }
-         item { PaperMonitorHealthCard(paperMonitor) }
-         item { PaperAccountCard(signal?.getOrNull()) }
+         item { Card(colors=CardDefaults.cardColors(containerColor=panel),shape=RoundedCornerShape(18.dp)){ Text("پایش و معاملات XAU/USD صرفاً پژوهشی و مرجع هستند؛ تا آماده‌شدن داده مستقل و معتبر OHLC نماد عیار، ثبت و پایش معامله در این بخش غیرفعال است.",modifier=Modifier.padding(16.dp),color=muted,fontSize=11.sp,lineHeight=17.sp) } }
+         item { PaperAccountCard() }
     }
     if(selectedTab==2) {
          item {
@@ -1332,14 +1331,14 @@ private fun paperApi(method:String,path:String,token:String?=null,body:JSONObjec
  }
 }
 
-@Composable private fun PaperAccountCard(currentSignal:SignalUi?){
+@Composable private fun PaperAccountCard(){
  val context=LocalContext.current
  val prefs=remember{runCatching{securePaperPrefs(context)}.getOrNull()}
  var accountId by remember{mutableStateOf(prefs?.getString("account_id","")?:"")}
  var token by remember{mutableStateOf(prefs?.getString("access_token","")?:"")}
  var capital by remember{mutableStateOf("10000")}
  var currency by remember{mutableStateOf("USD")}
- var symbol by remember{mutableStateOf("XAUUSD")}
+ var symbol by remember{mutableStateOf("AYAR")}
  var side by remember{mutableStateOf("BUY")}
  var quantity by remember{mutableStateOf("0.01")}
  var entry by remember{mutableStateOf("")}
@@ -1416,41 +1415,12 @@ private fun paperApi(method:String,path:String,token:String?=null,body:JSONObjec
      Text("معاملات باز: ${s.optInt("open_trades")} • بسته: ${s.optInt("closed_trades")}",color=muted,fontSize=11.sp)
     }
     OutlinedButton(onClick={reload()},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("به‌روزرسانی حساب و دفتر معاملات")}
-    OutlinedButton(enabled=!busy,onClick={
-     scope.launch{
-      busy=true
-      try{
-       val result=withContext(Dispatchers.IO){
-        paperApi("POST","/v1/paper/accounts/$accountId/monitor",token,JSONObject())
-       }
-       val closed=result.optInt("closed")
-       status="پایش کندل ۱۵ دقیقه‌ای XAUS انجام شد؛ $closed معامله با حد ضرر/سود بسته شد."
-       val refreshed=withContext(Dispatchers.IO){
-        val s=paperApi("GET","/v1/paper/accounts/$accountId",token)
-        val t=paperApi("GET","/v1/paper/accounts/$accountId/trades",token)
-        Pair(s,t.optJSONArray("trades")?:JSONArray())
-       }
-       summary=refreshed.first;trades=refreshed.second
-      }catch(e:Exception){status=e.message?:"داده بازار در دسترس نیست؛ هیچ معامله‌ای بسته نشد."}
-      finally{busy=false}
-     }
-    },modifier=Modifier.fillMaxWidth()){Text("پایش حد ضرر و حد سود با کندل زنده")}
-    Text("این دکمه آخرین کندل کامل ۱۵ دقیقه‌ای XAU/USD را بررسی می‌کند؛ پایش خودکار سرور هر ۵ دقیقه فعال است؛ بستن معامله بر اساس کندل کامل ۱۵ دقیقه‌ای ممکن است تا بسته‌شدن کندل تأخیر داشته باشد.",color=muted,fontSize=10.sp)
+    Text("پایش XAU/USD در این حساب فقط مرجع پژوهشی است و برای معامله AYAR استفاده نمی‌شود؛ پایش موقعیت‌ها تا اتصال فید مستقل و معتبر OHLC عیار غیرفعال است.",color=muted,fontSize=10.sp,lineHeight=16.sp)
+
     Divider(color=Color(0xFF303746))
     Text("ثبت موقعیت فرضی",color=gold,fontWeight=FontWeight.SemiBold)
-    val usableSignal=currentSignal?.takeIf{it.signalId.isNotBlank()&&it.status=="LIVE"&&it.qualityStatus=="PASSED"&&it.signal in listOf("BUY","SELL")&&it.entry.toDoubleOrNull()?.let{v->v>0}==true&&it.stop.toDoubleOrNull()?.let{v->v>0}==true&&it.target.toDoubleOrNull()?.let{v->v>0}==true}
-    if(usableSignal!=null){
-     Text("سیگنال معتبر فعلی • ${if(usableSignal.signal=="BUY")"خرید" else "فروش"} • شناسه آماده اتصال",color=Color(0xFF8FD6A8),fontSize=11.sp,fontWeight=FontWeight.SemiBold)
-     OutlinedButton(enabled=!busy,onClick={
-      symbol="XAUUSD";side=usableSignal.signal
-      entry=usableSignal.entry;stop=usableSignal.stop;target=usableSignal.target
-      strategyId="MTF_XAU";signalId=usableSignal.signalId
-      status="پارامترهای سیگنال فعلی در فرم آزمایشی قرار گرفت؛ پیش از ثبت، حجم و قیمت‌ها را بررسی کن."
-     },modifier=Modifier.fillMaxWidth()){Text("استفاده از سیگنال فعلی")}
-    }else{
-     Text("سیگنال زنده و تأییدشده برای اتصال به فرم موجود نیست؛ ثبت دستی همچنان ممکن است.",color=muted,fontSize=10.sp)
-    }
-    OutlinedTextField(value=symbol,onValueChange={symbol=it.uppercase(Locale.US)},label={Text("نماد (مثلاً XAUUSD)")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+    Text("سیگنال‌های XAU/USD فقط برای مطالعه بازار مرجع هستند و به فرم معاملات منتقل نمی‌شوند. تا تأیید داده کندلی مستقل AYAR، ایجاد موقعیت آزمایشی نیز غیرفعال است.",color=muted,fontSize=10.sp,lineHeight=16.sp)
+
     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
      FilterChip(selected=side=="BUY",onClick={side="BUY"},label={Text("خرید")})
      FilterChip(selected=side=="SELL",onClick={side="SELL"},label={Text("فروش")})
@@ -1504,7 +1474,7 @@ private fun paperApi(method:String,path:String,token:String?=null,body:JSONObjec
     }
     if(directional&&balance>0&&estimatedRisk>balance*0.01)
      Text("ریسک این موقعیت از سقف ۱٪ موجودی بیشتر است؛ حجم یا فاصله حد ضرر را کاهش بده.",color=Color(0xFFFF8D8D),fontSize=10.sp)
-    Button(enabled=!busy&&valid,onClick={
+    Button(enabled=false,onClick={
      scope.launch{
       busy=true
       try{
@@ -1524,7 +1494,7 @@ private fun paperApi(method:String,path:String,token:String?=null,body:JSONObjec
       }catch(e:Exception){status=e.message?:"ثبت موقعیت ناموفق بود."}
       finally{busy=false}
      }
-    },modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=gold,contentColor=bg)){Text("ثبت معامله آزمایشی")}
+    },modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=gold,contentColor=bg)){Text("ثبت معامله تا اتصال داده معتبر AYAR غیرفعال است")}
     Text("ریسک هر موقعیت حداکثر ۱٪ موجودی است؛ قیمت‌ها را فقط از داده معتبر بازار وارد کن.",color=muted,fontSize=10.sp)
     OutlinedTextField(value=exitPrice,onValueChange={exitPrice=it},label={Text("قیمت خروج برای بستن موقعیت")},modifier=Modifier.fillMaxWidth(),singleLine=true)
     Text("دفتر معاملات",color=gold,fontWeight=FontWeight.SemiBold)
