@@ -56,18 +56,24 @@ fun RiskCalculator() {
         raw.trim().replace(" ", "").replace(",", ".").toDoubleOrNull()
 
     Card(
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF171B24)),
-        shape = RoundedCornerShape(18.dp)
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF151D29)),
+        shape = RoundedCornerShape(20.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF293342))
     ) {
         Column(
             Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
-            Text("ماشین‌حساب مدیریت ریسک", color = gold, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("ماشین‌حساب مدیریت ریسک", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Text(
-                "حجم محاسباتی بر اساس فاصله ورود تا حد ضرر؛ این ابزار سفارش ثبت نمی‌کند.",
+                "برآورد اندازه موقعیت و کنترل حدود ریسک؛ این ابزار سفارش ثبت نمی‌کند.",
                 color = muted, fontSize = 11.sp
             )
+            Surface(color = Color(0xFF2A251B), shape = RoundedCornerShape(12.dp)) {
+                Text("محاسبه‌گر آموزشی • بدون اجرای معامله", modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp), color = gold, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+            }
+            HorizontalDivider(color = Color(0xFF343B49))
+            Text("۱. اندازه موقعیت و ریسک معامله", color = gold, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             RiskInput("سرمایه حساب", equity, { equity = it }, "مثلاً 100000000")
             RiskInput("قیمت ورود", entry, { entry = it }, "قیمت ورود")
             RiskInput("قیمت حد ضرر", stop, { stop = it }, "قیمت حد ضرر")
@@ -131,7 +137,7 @@ fun RiskCalculator() {
                 Text(r.reason, color = muted, fontSize = 11.sp)
             }
             HorizontalDivider(color = Color(0xFF343B49))
-            Text("کنترل ریسک کل پرتفوی", color = gold, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("۲. کنترل ریسک کل پرتفوی", color = gold, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             Text("اطلاعات واردشده دستی و تأییدنشده است؛ تا اتصال امن منبع حساب/کارگزاری، نتیجه فقط نمایشی است و مجوز معامله صادر نمی‌شود.", color = Color(0xFFFFB86B), fontSize = 11.sp)
             RiskInput("سرمایه ابتدای روز", dayStartEquity, { dayStartEquity = it }, "موجودی ابتدای روز")
             RiskInput("بالاترین سرمایه ثبت‌شده", peakEquity, { peakEquity = it }, "اوج سرمایه حساب")
@@ -181,6 +187,16 @@ private fun RiskInput(label: String, value: String, onValue: (String) -> Unit, h
         label = { Text(label) },
         placeholder = { Text(hint) },
         singleLine = true,
+        shape = RoundedCornerShape(13.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = Color(0xFFD6AD55),
+            unfocusedBorderColor = Color(0xFF3B4656),
+            focusedLabelColor = Color(0xFFD6AD55),
+            unfocusedLabelColor = Color(0xFF9AA3B2),
+            focusedTextColor = Color.White,
+            unfocusedTextColor = Color.White,
+            cursorColor = Color(0xFFD6AD55)
+        ),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         modifier = Modifier.fillMaxWidth()
     )
