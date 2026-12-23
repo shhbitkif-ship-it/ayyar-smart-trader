@@ -5095,7 +5095,7 @@ test("five-minute paper-monitor cron does not run the hourly SiftingIO diagnosti
   },PAPER_ACCOUNTS:{getByName(){return {async listAccountIds(){return [];}}}}};
   const result=await worker.scheduled({cron:"*/5 * * * *",
     scheduledTime:Date.parse("2026-12-01T12:05:00Z")},env);
-  assert.equal(result.status,"IDLE");
+  assert.equal(result.status,"DISABLED");
   assert.equal(result.market_diagnostic,undefined);
   assert.equal([...store.keys()].some(key=>key.startsWith("market-diagnostic:siftingio:")),false);
 });
