@@ -132,6 +132,8 @@ def fetch_ayar_trade_history_diagnostics(days: int = 5) -> dict:
                 return _unavailable("DAILY_HISTORY_SCHEMA", "DUPLICATE_DAILY_DATE")
             by_date[raw_date] = row
         dates = sorted(by_date)[-days:]
+        if not dates:
+            return _unavailable("DAILY_HISTORY", "NO_DAILY_TRADING_DATES_RETURNED")
     except TsetmcResponseError as error:
         return _unavailable("TSETMC_RESPONSE", "UPSTREAM_RESPONSE_REJECTED", error.diagnostic)
     except (urllib.error.URLError, TimeoutError, OSError) as error:
@@ -148,6 +150,28 @@ def fetch_ayar_trade_history_diagnostics(days: int = 5) -> dict:
                 continue
             trades = payload["tradeHistory"]
             daily_row = by_date[date]
+            if not trades:
+                daily_volume = daily_row.get("qTotTran5J")
+                daily_count = daily_row.get("zTotTran")
+                if (
+                    type(daily_volume) in (int, float)
+                    and math.isfinite(daily_volume)
+                    and daily_volume > 0
+                ) or (
+                    type(daily_count) in (int, float)
+                    and math.isfinite(daily_count)
+                    and daily_count > 0
+                ):
+                    results.append({
+                        "date": date,
+                        "status": "UNAVAILABLE",
+                        "reason": "EMPTY_TRADE_HISTORY_WITH_NONZERO_DAILY_TOTALS",
+                        "daily_volume": daily_volume,
+                        "daily_trade_count": daily_count,
+                        "trade_row_count": 0,
+                        "feed_completeness_verified": False,
+                    })
+                    continue
             volume_audit = _reconcile_daily_volume(daily_row, trades)
             unique_audit = _reconcile_unique_transaction_numbers(daily_row, trades)
             duplicate_audit = _summarize_trade_timing_and_duplicates(trades)
