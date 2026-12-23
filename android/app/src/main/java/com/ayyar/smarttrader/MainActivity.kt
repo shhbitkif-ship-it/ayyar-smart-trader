@@ -173,7 +173,7 @@ class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState
               Text("بدون معامله",modifier=Modifier.padding(horizontal=12.dp,vertical=7.dp),color=Color(0xFFFFC078),fontSize=12.sp,fontWeight=FontWeight.Bold)
              }
             }
-            Text("WAIT  /  در انتظار تأیید شورای تحلیل",color=gold,fontSize=21.sp,fontWeight=FontWeight.ExtraBold)
+            Text(if (quoteStatus == "HISTORICAL") "WAIT  /  داده عیار تاریخی است؛ سیگنال مسدود" else if (quoteStatus == "UNAVAILABLE") "WAIT  /  قیمت معتبر عیار در دسترس نیست" else "WAIT  /  در انتظار تأیید شورای تحلیل",color=gold,fontSize=19.sp,fontWeight=FontWeight.ExtraBold)
             Surface(color=quoteColor.copy(alpha=0.10f),shape=RoundedCornerShape(10.dp)) {
              Column(Modifier.fillMaxWidth().padding(11.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
               Text(quoteLabel,color=quoteColor,fontSize=11.sp,fontWeight=FontWeight.SemiBold)
