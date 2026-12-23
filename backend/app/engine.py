@@ -101,7 +101,7 @@ def evaluate(request: EvaluateRequest, now: datetime | None = None) -> SignalRes
     if any(confirm[i].timestamp > confirm[i + 1].timestamp for i in range(len(confirm)-1)):
         return SignalResponse(**base,action="NO_TRADE",status="STALE",reason="Confirmation candle timestamps are out of order; input history must be strictly chronological.")
     confirm_time=confirm[-1].timestamp.astimezone(timezone.utc)
-    confirmation_timeframes = {"15m": "1h", "1h": "1d"}
+    confirmation_timeframes = ({"1m": "5m"} if request.symbol.upper() == "AYAR" else {"15m": "1h", "1h": "1d"})
     confirmation_timeframe = confirmation_timeframes.get(request.timeframe)
     confirmation_interval_minutes = TIMEFRAME_MINUTES.get(confirmation_timeframe, TIMEFRAME_MINUTES[request.timeframe])
     confirmation_max_age = TIMEFRAME_AGE.get(confirmation_timeframe, max_age * 2)
