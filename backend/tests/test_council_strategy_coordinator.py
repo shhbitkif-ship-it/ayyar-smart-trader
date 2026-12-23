@@ -78,3 +78,17 @@ def test_coordinator_never_converts_analyst_votes_to_live_signal():
     assert result["signal_eligible"] is False
     assert result["execution_enabled"] is False
     assert "COUNCIL_RELEASE_POLICY_IS_WAIT_ONLY" in result["blockers"]
+
+
+def test_coordinator_rejects_malformed_clearance_objects():
+    audit = {"status": "VALID_FOR_DISPLAY", "instrument": "AYAR", "instrument_code": AYAR_INSCODE}
+    analyst = {"instrument": "AYAR", "candidate": "WAIT", "signal_eligible": False,
+               "execution_enabled": False, "blockers": []}
+    result = coordinate_ayar_council(
+        data_audit=audit, analyst_results=[analyst],
+        risk_clearance="yes", challenger_clearance=[],
+    )
+    assert result["status"] == "REVIEW_ONLY"
+    assert "INDEPENDENT_RISK_CLEARANCE_MISSING" in result["blockers"]
+    assert "INDEPENDENT_CHALLENGER_CLEARANCE_MISSING" in result["blockers"]
+    assert result["execution_enabled"] is False
