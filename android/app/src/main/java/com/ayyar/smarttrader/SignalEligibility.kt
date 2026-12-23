@@ -14,6 +14,7 @@ data class SignalSourceEvidence(
 
 data class SignalGateEvidence(
     val httpStatus: Int,
+    val responseSymbol: String,
     val signal: String,
     val serverEligible: Boolean,
     val marketDataStatus: String,
@@ -35,6 +36,7 @@ object SignalEligibility {
 
     fun isEligible(e: SignalGateEvidence): Boolean {
         if (e.httpStatus !in 200..299 ||
+            e.responseSymbol != "xau" ||
             !e.serverEligible ||
             e.signal !in setOf("BUY", "SELL") ||
             e.marketDataStatus != "LIVE" ||
