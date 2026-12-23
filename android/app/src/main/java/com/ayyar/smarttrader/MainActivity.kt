@@ -210,11 +210,11 @@ class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState
          } } }
          item { MarketDataHealthCard(marketHealth) }
          if(snapshot?.isSuccess==true){ items(snapshot!!.getOrThrow()){ q -> QuoteCard(q) } }
-         item { Text("تاریخچه و نمودار روزانه",color=gold,fontWeight=FontWeight.Bold,fontSize=18.sp) }
+         item { Column(verticalArrangement=Arrangement.spacedBy(4.dp)) { Text("تاریخچه دارایی‌های مرجع",color=gold,fontWeight=FontWeight.Bold,fontSize=18.sp); Text("این نمودارها مربوط به بازارهای مرجع هستند؛ تاریخچه و سیگنال معاملاتی صندوق عیار محسوب نمی‌شوند.",color=muted,fontSize=10.sp,lineHeight=15.sp) } }
          item { Card(colors=CardDefaults.cardColors(containerColor=panel),shape=RoundedCornerShape(18.dp)){ Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
             var expanded by remember { mutableStateOf(false) }
             ExposedDropdownMenuBox(expanded=expanded,onExpandedChange={expanded=it}) {
-              OutlinedTextField(value=historySymbols.first{it.first==selectedSymbol}.second,onValueChange={},readOnly=true,label={Text("بازار")},modifier=Modifier.fillMaxWidth().menuAnchor())
+              OutlinedTextField(value=historySymbols.first{it.first==selectedSymbol}.second,onValueChange={},readOnly=true,label={Text("دارایی مرجع • غیرمعاملاتی")},modifier=Modifier.fillMaxWidth().menuAnchor())
               ExposedDropdownMenu(expanded=expanded,onDismissRequest={expanded=false}) { historySymbols.forEach { (id,label) -> DropdownMenuItem(text={Text(label)},onClick={selectedSymbol=id;expanded=false}) } }
             }
             when {
