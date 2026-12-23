@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-from app.tsetmc_trade_history_api import fetch_ayar_trade_history_diagnostics
+from app.tsetmc_trade_history_api import fetch_ayar_trade_history_diagnostics, _audit_ayar_candles
 from app.council.data_integrity import AYAR_INSCODE
 
 
@@ -160,3 +160,32 @@ def test_reconciled_bar_reports_elapsed_interval_without_claiming_feed_completen
     assert one_minute["indicator_eligible"] is False
     assert result["signal_eligible"] is False
     assert result["execution_enabled"] is False
+
+
+
+def test_ayar_candle_audit_detects_ohlc_violation_and_spacing_without_filling():
+    candles = [
+        {"timestamp": "2026-12-22T09:00:00+03:30", "open": 100, "high": 105,
+         "low": 99, "close": 104, "volume": 10, "trade_count": 2},
+        {"timestamp": "2026-12-22T09:05:00+03:30", "open": 110, "high": 108,
+         "low": 107, "close": 109, "volume": 8, "trade_count": 1},
+    ]
+    audit = _audit_ayar_candles(candles, 1)
+    assert audit["invalid_candle_count"] == 1
+    assert audit["invalid_candles"][0]["reason"] == "OHLC_INVARIANT_VIOLATION"
+    assert audit["gap_count"] == 1
+    assert audit["observed_spacing_gaps"][0]["status"] == "OBSERVED_SPACING_GAP_NOT_PROVEN_MISSING"
+    assert audit["gaps_filled"] is False
+    assert audit["gap_interpretation"] == "DIAGNOSTIC_ONLY_NO_OFFICIAL_SESSION_ASSUMPTION"
+
+
+def test_ayar_candle_audit_rejects_non_increasing_timestamps():
+    candles = [
+        {"timestamp": "2026-12-22T09:01:00+03:30", "open": 100, "high": 101,
+         "low": 99, "close": 100, "volume": 10, "trade_count": 1},
+        {"timestamp": "2026-12-22T09:00:00+03:30", "open": 100, "high": 101,
+         "low": 99, "close": 100, "volume": 10, "trade_count": 1},
+    ]
+    audit = _audit_ayar_candles(candles, 1)
+    assert audit["invalid_candles"][0]["reason"] == "NON_INCREASING_TIMESTAMP"
+    assert audit["ordering_and_ohlc_valid"] is False
