@@ -7,6 +7,7 @@ separate session, corporate-action, and multi-day quality validation.
 """
 from __future__ import annotations
 
+import math
 import urllib.error
 from datetime import datetime, timedelta, timezone
 
@@ -68,14 +69,14 @@ def _audit_ayar_candles(candles: list, interval_minutes: int) -> dict:
         previous = (index, stamp)
 
         values = [candle.get(key) for key in ("open", "high", "low", "close")]
-        if any(type(value) not in (int, float) for value in values):
+        if any(type(value) not in (int, float) or not math.isfinite(value) for value in values):
             invalid.append({"index": index, "reason": "NON_NUMERIC_OHLC"})
             continue
         opening, high, low, close = values
         if not (low > 0 and high > 0 and low <= min(opening, close) <= max(opening, close) <= high):
             invalid.append({"index": index, "reason": "OHLC_INVARIANT_VIOLATION"})
             continue
-        if type(candle.get("volume")) not in (int, float) or candle["volume"] <= 0:
+        if type(candle.get("volume")) not in (int, float) or not math.isfinite(candle["volume"]) or candle["volume"] <= 0:
             invalid.append({"index": index, "reason": "INVALID_VOLUME"})
             continue
         if type(candle.get("trade_count")) is not int or candle["trade_count"] <= 0:
