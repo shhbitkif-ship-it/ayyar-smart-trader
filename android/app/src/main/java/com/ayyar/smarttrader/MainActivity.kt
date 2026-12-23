@@ -89,6 +89,7 @@ class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState
  var performanceRefresh by remember { mutableIntStateOf(0) }
  LaunchedEffect(Unit) { while (true) { delay(60000); refresh++ } }
  val snapshot by produceState<Result<List<QuoteUi>>?>(null, refresh) { value = runCatching { withContext(Dispatchers.IO) { fetchQuotes() } } }
+ val ayarQuote by produceState<Result<AyarQuoteUi>?>(null, refresh) { value = runCatching { withContext(Dispatchers.IO) { fetchAyarQuote() } } }
  val marketHealth by produceState<Result<MarketDataHealthUi>?>(null, refresh) { value=runCatching { withContext(Dispatchers.IO) { fetchMarketDataHealth() } } }
  val paperMonitor by produceState<Result<PaperMonitorStatusUi>?>(null, refresh) { value=runCatching { withContext(Dispatchers.IO) { fetchPaperMonitorStatus() } } }
  val signal by produceState<Result<SignalUi>?>(null, refresh) { value = runCatching { withContext(Dispatchers.IO) { fetchLatestSignal() } } }
@@ -147,8 +148,22 @@ class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState
     }
     if(selectedTab==0) {
          item {
+          val quote = ayarQuote?.getOrNull()
+          val quoteStatus = quote?.status ?: "UNAVAILABLE"
+          val quoteColor = when(quoteStatus) {
+           "LIVE" -> Color(0xFF78D6A0)
+           "HISTORICAL" -> Color(0xFFE7B85D)
+           "PARTIAL", "DISPLAY_ONLY" -> Color(0xFFE7B85D)
+           else -> Color(0xFFFFB86B)
+          }
+          val quoteLabel = when(quoteStatus) {
+           "LIVE" -> "داده زنده دریافت شد • هنوز مجوز سیگنال نیست"
+           "HISTORICAL" -> "آخرین قیمت پایانی • تاریخی"
+           "PARTIAL", "DISPLAY_ONLY" -> "داده ناقص / فقط نمایشی"
+           else -> "قیمت معتبر عیار در دسترس نیست"
+          }
           Card(colors=CardDefaults.cardColors(containerColor=Color(0xFF171D27)),shape=RoundedCornerShape(22.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF514329))) {
-           Column(Modifier.fillMaxWidth().padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+           Column(Modifier.fillMaxWidth().padding(18.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
              Column(verticalArrangement=Arrangement.spacedBy(3.dp)) {
               Text("صندوق طلای عیار مفید",color=Color.White,fontWeight=FontWeight.Bold,fontSize=17.sp)
@@ -158,8 +173,21 @@ class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState
               Text("بدون معامله",modifier=Modifier.padding(horizontal=12.dp,vertical=7.dp),color=Color(0xFFFFC078),fontSize=12.sp,fontWeight=FontWeight.Bold)
              }
             }
-            Text("WAIT  /  در انتظار داده معتبر",color=gold,fontSize=23.sp,fontWeight=FontWeight.ExtraBold)
-            Text("فعلاً سیگنال خرید یا فروش صادر نمی‌شود. قیمت تازه و قابل‌تأیید AYAR برای تصمیم معاملاتی در دسترس نیست.",color=Color(0xFFFFC078),fontSize=12.sp)
+            Text("WAIT  /  در انتظار تأیید شورای تحلیل",color=gold,fontSize=21.sp,fontWeight=FontWeight.ExtraBold)
+            Surface(color=quoteColor.copy(alpha=0.10f),shape=RoundedCornerShape(10.dp)) {
+             Column(Modifier.fillMaxWidth().padding(11.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+              Text(quoteLabel,color=quoteColor,fontSize=11.sp,fontWeight=FontWeight.SemiBold)
+              if(quote != null) {
+               Text("${quote.price}  ${quote.unit}",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold)
+               Text("${quote.priceLabel} • ${quote.source}",color=muted,fontSize=10.sp)
+               Text("زمان دریافت/ثبت: ${quote.timestamp}",color=muted,fontSize=10.sp)
+               if(quote.notice.isNotBlank()) Text(quote.notice,color=quoteColor,fontSize=10.sp)
+              } else {
+               Text(ayarQuote?.exceptionOrNull()?.message ?: "در حال دریافت داده مستقیم و بررسی اعتبار قیمت…",color=quoteColor,fontSize=11.sp)
+              }
+             }
+            }
+            Text("قیمت زنده، حتی در صورت دریافت، به‌تنهایی مجوز خرید یا فروش نیست. تا تأیید هویت، زمان‌مندی، واحد و خروجی شورای تحلیل، ورود/حدضرر/هدف غیرفعال می‌ماند.",color=Color(0xFFFFC078),fontSize=11.sp)
             Divider(color=Color(0xFF343B48))
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
              Text("ورود",color=muted,fontSize=11.sp); Text("—",color=Color.White,fontSize=13.sp)
@@ -170,10 +198,9 @@ class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState
              Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
               Text("شورای تحلیل عیار",color=gold,fontWeight=FontWeight.SemiBold,fontSize=13.sp)
               Text("وضعیت هماهنگ‌کننده: WAIT • کنترل داده، تحلیل‌گر تکنیکال، ریزساختار و ممیزی ریسک",color=Color.White,fontSize=11.sp)
-              Text("تا تأیید هویت نماد، زمان‌مندی و واحد قیمت، همه خروجی‌ها غیرقابل معامله‌اند.",color=muted,fontSize=10.sp)
+              Text("دریافت قیمت از منبع، با تأیید سیگنال معاملاتی یکسان نیست.",color=muted,fontSize=10.sp)
              }
             }
-            Text("این پنل فقط وضعیت ایمنی فعلی را نشان می‌دهد؛ قیمت یا سیگنال ساختگی تولید نمی‌کند.",color=muted,fontSize=10.sp)
            }
           }
          }
