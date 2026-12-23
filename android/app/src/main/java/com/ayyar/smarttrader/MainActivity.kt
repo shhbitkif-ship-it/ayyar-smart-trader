@@ -1639,10 +1639,14 @@ private fun paperApi(method:String,path:String,token:String?=null,body:JSONObjec
 @Composable
 fun AyyarSimpleHome() {
     var refresh by remember { mutableIntStateOf(0) }
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var chartRefresh by remember { mutableIntStateOf(0) }
+    var chartRangeDays by remember { mutableIntStateOf(365) }
     var ayar by remember { mutableStateOf<Result<AyarQuoteUi>?>(null) }
     var ayarNav by remember { mutableStateOf<AyarNavUi?>(null) }
-    var gold18 by remember { mutableStateOf<Result<QuoteUi>?>(null) }
-    var usd by remember { mutableStateOf<Result<QuoteUi>?>(null) }
+    var ayarHistory by remember { mutableStateOf<Result<HistoryUi>?>(null) }
+    var gold18History by remember { mutableStateOf<Result<HistoryUi>?>(null) }
+    var usdHistory by remember { mutableStateOf<Result<HistoryUi>?>(null) }
 
     // Load the three independent sources concurrently so a slow AYAR/TSETMC
     // request cannot delay the reference 18K gold price or NAV status.
@@ -1653,17 +1657,10 @@ fun AyyarSimpleHome() {
         ayarNav = runCatching { withContext(Dispatchers.IO) { fetchAyarNavStatus() } }
             .getOrElse { AyarNavUi.unavailable() }
     }
-    LaunchedEffect(refresh) {
-        gold18 = runCatching { withContext(Dispatchers.IO) {
-            fetchQuotes().firstOrNull { it.symbol == "GOLD18" }
-                ?: throw IllegalStateException("قیمت مرجع طلای ۱۸ عیار موجود نیست")
-        } }
-    }
-    LaunchedEffect(refresh) {
-        usd = runCatching { withContext(Dispatchers.IO) {
-            fetchQuotes().firstOrNull { it.symbol == "USD_IRT" }
-                ?: throw IllegalStateException("قیمت دلار موجود نیست")
-        } }
+    LaunchedEffect(chartRefresh) {
+        launch { ayarHistory = runCatching { withContext(Dispatchers.IO) { fetchHistory("ayar") } } }
+        launch { gold18History = runCatching { withContext(Dispatchers.IO) { fetchHistory("gold-18k") } } }
+        launch { usdHistory = runCatching { withContext(Dispatchers.IO) { fetchHistory("usd") } } }
     }
     LaunchedEffect(Unit) {
         while (true) {
@@ -1698,6 +1695,22 @@ fun AyyarSimpleHome() {
                     }
                     Text("●", color = if (ayarFresh) Color(0xFF35C98A) else Color(0xFFFFB86B), fontSize = 12.sp)
                 }
+            },
+            bottomBar = {
+                NavigationBar(containerColor = panel, contentColor = gold) {
+                    NavigationBarItem(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        icon = { Text("⌂", fontSize = 18.sp) },
+                        label = { Text("خانه") }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1; chartRefresh++ },
+                        icon = { Text("▥", fontSize = 18.sp) },
+                        label = { Text("نمودارها") }
+                    )
+                }
             }
         ) { padding ->
             LazyColumn(
@@ -1705,6 +1718,7 @@ fun AyyarSimpleHome() {
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 contentPadding = PaddingValues(bottom = 28.dp)
             ) {
+                if (selectedTab == 0) {
                 item {
                     val marketLabel = when (ayarValue?.marketStatus) { "OPEN" -> "بازار باز است"; "CLOSED" -> "بازار بسته است"; else -> "وضعیت بازار نامشخص است" }
                     val marketColor = when (ayarValue?.marketStatus) { "OPEN" -> Color(0xFF63C98B); "CLOSED" -> Color(0xFFFFB86B); else -> muted }
@@ -1754,21 +1768,40 @@ fun AyyarSimpleHome() {
                     }
                 }
                 item {
-                    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = panel)) {
-                        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            AyyarPriceRow("دلار", usd?.getOrNull()?.let { it.price + " " + it.unit } ?: "در دسترس نیست")
-                            Divider(color = Color(0xFF303746))
-                            AyyarPriceRow("طلای ۱۸ عیار", gold18?.getOrNull()?.let { it.price + " " + it.unit } ?: "در دسترس نیست")
-                        }
-                    }
-                }
-                item {
                     Button(
                         onClick = { refresh++ },
                         Modifier.fillMaxWidth().height(54.dp),
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = gold, contentColor = bg)
                     ) { Text("به‌روزرسانی", fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+                }
+                } else {
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("روند روزانه بازار", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                            Text("مقایسه قیمت پایانی/میانگین روزانه در بازه انتخابی؛ نمودارها ابزار تحلیل‌اند و سیگنال خریدوفروش نیستند.", color = muted, fontSize = 11.sp, lineHeight = 16.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                listOf(30 to "۱ ماه", 90 to "۳ ماه", 180 to "۶ ماه", 365 to "۱ سال").forEach { (days, label) ->
+                                    FilterChip(
+                                        selected = chartRangeDays == days,
+                                        onClick = { chartRangeDays = days },
+                                        label = { Text(label, fontSize = 10.sp) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = Color(0xFF49351F),
+                                            selectedLabelColor = gold,
+                                            labelColor = muted
+                                        )
+                                    )
+                                }
+                            }
+                            OutlinedButton(onClick = { chartRefresh++ }, modifier = Modifier.fillMaxWidth()) {
+                                Text("به‌روزرسانی تاریخچه", color = gold)
+                            }
+                        }
+                    }
+                    item { HistorySeriesCard("صندوق طلای عیار (AYAR)", ayarHistory, chartRangeDays) }
+                    item { HistorySeriesCard("طلای ۱۸ عیار", gold18History, chartRangeDays) }
+                    item { HistorySeriesCard("دلار آزاد", usdHistory, chartRangeDays) }
                 }
 
             }
