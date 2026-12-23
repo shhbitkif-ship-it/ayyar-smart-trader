@@ -30,17 +30,17 @@ def live_microstructure():
     stamp = NOW - timedelta(seconds=5)
     iso = stamp.isoformat()
     return {
-        "status": "LIVE", "symbol": "AYAR", "instrument_code": AYAR_INSCODE,
+        "status": "LIVE", "symbol": "AYAR", "instrument_code": AYAR_INSCODE, "price_unit": "IRR_PER_UNIT",
         "order_book": {
             "status": "LIVE", "timestamp_quality": "EXCHANGE", "exchange_timestamp": iso,
             "levels": [
-                {"bid_price_toman": 65000, "bid_volume_units": 100, "ask_price_toman": 65010, "ask_volume_units": 80},
-                {"bid_price_toman": 64990, "bid_volume_units": 50, "ask_price_toman": 65020, "ask_volume_units": 70},
+                {"bid_price": 650000, "bid_volume_units": 100, "ask_price": 650100, "ask_volume_units": 80},
+                {"bid_price": 649900, "bid_volume_units": 50, "ask_price": 650200, "ask_volume_units": 70},
             ],
         },
         "trade_tape": {
             "status": "LIVE", "timestamp_quality": "EXCHANGE", "exchange_timestamp": iso,
-            "trades": [{"price_toman_per_unit": 65005, "volume_units": 10, "cancel_state": "NOT_CANCELLED"}],
+            "trades": [{"price_per_unit": 650050, "volume_units": 10, "cancel_state": "NOT_CANCELLED"}],
         },
     }
 
@@ -78,9 +78,9 @@ def test_technical_analyst_rejects_stale_candles():
 def test_microstructure_reports_spread_depth_and_imbalance_only():
     result = analyze_ayar_microstructure(live_microstructure(), now=NOW)
     assert result["status"] == "OBSERVATION_ONLY"
-    assert result["features"]["best_bid_toman"] == 65000
-    assert result["features"]["best_ask_toman"] == 65010
-    assert result["features"]["spread_toman"] == 10
+    assert result["features"]["best_bid"] == 650000
+    assert result["features"]["best_ask"] == 650100
+    assert result["features"]["spread"] == 100
     assert result["candidate"] == "WAIT"
     assert result["signal_eligible"] is False
 
@@ -94,7 +94,7 @@ def test_microstructure_rejects_untimestamped_book():
 
 def test_microstructure_rejects_crossed_book():
     snapshot = live_microstructure()
-    snapshot["order_book"]["levels"][0]["ask_price_toman"] = 64990
+    snapshot["order_book"]["levels"][0]["ask_price"] = 649900
     result = analyze_ayar_microstructure(snapshot, now=NOW)
     assert result["status"] == "INVALID"
 
@@ -104,3 +104,18 @@ def test_microstructure_rejects_unverified_trade_cancel_state():
     snapshot["trade_tape"]["trades"][0]["cancel_state"] = "UNKNOWN"
     result = analyze_ayar_microstructure(snapshot, now=NOW)
     assert result["status"] == "BLOCKED"
+
+
+def test_microstructure_rejects_missing_price_unit():
+    snapshot = live_microstructure()
+    snapshot.pop("price_unit")
+    result = analyze_ayar_microstructure(snapshot, now=NOW)
+    assert result["status"] == "BLOCKED"
+    assert "PRICE_UNIT_NOT_EXPLICITLY_VERIFIED" in result["blockers"]
+
+
+def test_microstructure_rejects_unbounded_freshness_policy():
+    snapshot = live_microstructure()
+    result = analyze_ayar_microstructure(snapshot, now=NOW, max_age_seconds=999999)
+    assert result["status"] == "INVALID"
+    assert "MAX_AGE_POLICY_INVALID" in result["blockers"]
