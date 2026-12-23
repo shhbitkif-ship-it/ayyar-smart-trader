@@ -3800,7 +3800,7 @@ test("Wrangler config preserves signal history and declares SQLite paper account
   const config=JSON.parse(readFileSync(new URL("./wrangler.jsonc",import.meta.url),"utf8"));
   assert.equal(config.name,"ayyar-smart-trader-api");
   assert.equal(config.main,"worker.js");
-  assert.deepEqual(config.triggers.crons,["*/5 * * * *","2 * * * *"]);
+  assert.deepEqual(config.triggers.crons,["2 * * * *"]);
   assert.deepEqual(config.kv_namespaces,[{
     binding:"SIGNAL_HISTORY",id:"e3de061386ae467aae8f4d8da1e0e408"
   }]);
@@ -5371,4 +5371,16 @@ test("AYAR discovery timeout fails closed with explicit display-only safety meta
     assert.equal(body.ins_code,undefined);
     assert.equal(body.price,undefined);
   }finally{globalThis.fetch=originalFetch;}
+});
+
+
+test("retired XAU paper monitor status is explicitly disabled",async()=>{
+  const response=await worker.fetch(new Request("https://unit.test/v1/paper/monitor/status"),{});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.status,"DISABLED");
+  assert.equal(body.schedule,"DISABLED");
+  assert.equal(body.mode,"REFERENCE_ONLY");
+  assert.equal(body.signal_eligible,false);
+  assert.equal(body.execution_enabled,false);
 });
