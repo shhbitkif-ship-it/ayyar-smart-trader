@@ -223,6 +223,19 @@ class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState
          } } }
     }
     if(selectedTab==1) {
+         item {
+          Card(colors=CardDefaults.cardColors(containerColor=Color(0xFF151D29)),shape=RoundedCornerShape(18.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF293342))) {
+           Column(Modifier.fillMaxWidth().padding(15.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+             Text("محیط معاملات آزمایشی",color=Color.White,fontSize=16.sp,fontWeight=FontWeight.Bold)
+             Surface(color=Color(0xFF20352D),shape=RoundedCornerShape(20.dp)) {
+              Text("بدون پول واقعی",modifier=Modifier.padding(horizontal=10.dp,vertical=5.dp),color=Color(0xFF8FD6A8),fontSize=10.sp,fontWeight=FontWeight.SemiBold)
+             }
+            }
+            Text("ثبت و ارزیابی معاملات شبیه‌سازی‌شده برای سنجش روش‌ها؛ این محیط به کارگزاری متصل نیست و سفارش واقعی ارسال نمی‌کند.",color=muted,fontSize=10.sp,lineHeight=15.sp)
+           }
+          }
+         }
          item { PaperMonitorHealthCard(paperMonitor) }
          item { PaperAccountCard(signal?.getOrNull()) }
     }
@@ -1022,8 +1035,8 @@ private fun fetchPaperMonitorStatus():PaperMonitorStatusUi{
 }
 
 @Composable private fun PaperMonitorHealthCard(state:Result<PaperMonitorStatusUi>?){
- Card(colors=CardDefaults.cardColors(containerColor=panel),shape=RoundedCornerShape(18.dp)){
-  Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
+ Card(colors=CardDefaults.cardColors(containerColor=Color(0xFF151D29)),shape=RoundedCornerShape(18.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF293342))){
+  Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
    Text("سلامت پایش خودکار معاملات",color=gold,fontWeight=FontWeight.Bold,fontSize=16.sp)
    when{
     state==null -> Text("در حال دریافت وضعیت موتور پایش…",color=muted,fontSize=12.sp)
