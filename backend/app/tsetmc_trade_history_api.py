@@ -53,13 +53,23 @@ def fetch_ayar_trade_history_diagnostics(days: int = 5) -> dict:
         if len(matches) != 1:
             return _unavailable("INSTRUMENT_SEARCH", "EXACT_AYAR_IDENTITY_NOT_UNIQUELY_CONFIRMED")
         daily = _get_json(f"ClosingPrice/GetClosingPriceDailyList/{AYAR_INSCODE}/0")
-        daily_rows = daily.get("closingPriceDaily", []) if isinstance(daily, dict) else []
-        by_date = {
-            str(row.get("dEven")): row for row in daily_rows
-            if isinstance(row, dict)
-            and str(row.get("dEven") or "").isdigit()
-            and len(str(row.get("dEven"))) == 8
-        }
+        if not isinstance(daily, dict) or not isinstance(daily.get("closingPriceDaily"), list):
+            return _unavailable("DAILY_HISTORY_SCHEMA", "CLOSING_PRICE_DAILY_LIST_MISSING_OR_INVALID")
+        daily_rows = daily["closingPriceDaily"]
+        by_date = {}
+        for row in daily_rows:
+            if not isinstance(row, dict):
+                return _unavailable("DAILY_HISTORY_SCHEMA", "NON_OBJECT_DAILY_ROW")
+            raw_date = str(row.get("dEven") or "")
+            if len(raw_date) != 8 or not raw_date.isdigit():
+                return _unavailable("DAILY_HISTORY_SCHEMA", "INVALID_DAILY_DATE")
+            try:
+                datetime.strptime(raw_date, "%Y%m%d")
+            except ValueError:
+                return _unavailable("DAILY_HISTORY_SCHEMA", "INVALID_DAILY_DATE")
+            if raw_date in by_date:
+                return _unavailable("DAILY_HISTORY_SCHEMA", "DUPLICATE_DAILY_DATE")
+            by_date[raw_date] = row
         dates = sorted(by_date)[-days:]
     except TsetmcResponseError as error:
         return _unavailable("TSETMC_RESPONSE", "UPSTREAM_RESPONSE_REJECTED", error.diagnostic)
@@ -72,10 +82,10 @@ def fetch_ayar_trade_history_diagnostics(days: int = 5) -> dict:
     for date in dates:
         try:
             payload = _get_json(f"Trade/GetTradeHistory/{AYAR_INSCODE}/{date}/false")
-            trades = payload.get("tradeHistory", []) if isinstance(payload, dict) else []
-            if not isinstance(trades, list):
-                results.append({"date": date, "status": "INVALID", "reason": "TRADE_HISTORY_NOT_LIST"})
+            if not isinstance(payload, dict) or not isinstance(payload.get("tradeHistory"), list):
+                results.append({"date": date, "status": "INVALID", "reason": "TRADE_HISTORY_MISSING_OR_NOT_LIST"})
                 continue
+            trades = payload["tradeHistory"]
             daily_row = by_date[date]
             volume_audit = _reconcile_daily_volume(daily_row, trades)
             unique_audit = _reconcile_unique_transaction_numbers(daily_row, trades)
