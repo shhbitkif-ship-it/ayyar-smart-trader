@@ -265,3 +265,54 @@ def test_structural_audit_can_pass_with_observed_gap_without_claiming_completene
     assert audit["gap_count"] == 1
     assert audit["audit_scope"] == "STRUCTURAL_ONLY_NOT_FEED_COMPLETENESS"
     assert audit["gaps_filled"] is False
+
+
+
+def test_empty_trade_history_with_nonzero_daily_totals_is_unavailable_not_no_trades():
+    search = {"instrumentSearch": [{
+        "insCode": AYAR_INSCODE, "lVal18AFC": "عیار", "lVal30": "صندوق طلای عیار",
+    }]}
+    daily = {"closingPriceDaily": [{"dEven": "20261222", "qTotTran5J": 250, "zTotTran": 12}]}
+    def fake_get(path, timeout=8):
+        if path.startswith("Instrument/GetInstrumentSearch/"): return search
+        if path.startswith("ClosingPrice/GetClosingPriceDailyList/"): return daily
+        return {"tradeHistory": []}
+    with patch("app.tsetmc_trade_history_api._get_json", side_effect=fake_get):
+        result = fetch_ayar_trade_history_diagnostics(days=1)
+    day = result["results"][0]
+    assert day["status"] == "UNAVAILABLE"
+    assert day["reason"] == "EMPTY_TRADE_HISTORY_WITH_NONZERO_DAILY_TOTALS"
+    assert day["feed_completeness_verified"] is False
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+
+
+def test_empty_trade_history_with_zero_daily_totals_is_reported_as_no_trades():
+    search = {"instrumentSearch": [{
+        "insCode": AYAR_INSCODE, "lVal18AFC": "عیار", "lVal30": "صندوق طلای عیار",
+    }]}
+    daily = {"closingPriceDaily": [{"dEven": "20261222", "qTotTran5J": 0, "zTotTran": 0}]}
+    def fake_get(path, timeout=8):
+        if path.startswith("Instrument/GetInstrumentSearch/"): return search
+        if path.startswith("ClosingPrice/GetClosingPriceDailyList/"): return daily
+        return {"tradeHistory": []}
+    with patch("app.tsetmc_trade_history_api._get_json", side_effect=fake_get):
+        result = fetch_ayar_trade_history_diagnostics(days=1)
+    assert result["results"][0]["status"] == "NO_TRADES"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+
+
+def test_empty_daily_history_is_unavailable_not_no_history():
+    search = {"instrumentSearch": [{
+        "insCode": AYAR_INSCODE, "lVal18AFC": "عیار", "lVal30": "صندوق طلای عیار",
+    }]}
+    def fake_get(path, timeout=8):
+        if path.startswith("Instrument/GetInstrumentSearch/"): return search
+        return {"closingPriceDaily": []}
+    with patch("app.tsetmc_trade_history_api._get_json", side_effect=fake_get):
+        result = fetch_ayar_trade_history_diagnostics(days=1)
+    assert result["status"] == "UNAVAILABLE"
+    assert result["reason"] == "NO_DAILY_TRADING_DATES_RETURNED"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
