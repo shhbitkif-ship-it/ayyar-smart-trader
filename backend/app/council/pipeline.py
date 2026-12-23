@@ -53,7 +53,7 @@ def evaluate_ayar_council(
         "strategy_costs": deepcopy(strategy_costs),
         "as_of": now.isoformat() if now is not None else None,
     }
-    canonical = json.dumps(raw, sort_keys=True, separators=(",", ":"), default=str, allow_nan=False)
+    canonical = json.dumps(raw, sort_keys=True, separators=(",", ":"), default=str, allow_nan=True)
     snapshot_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
     data_audit = audit_ayar_quote(deepcopy(raw["quote_payload"]), now=now)
@@ -69,7 +69,7 @@ def evaluate_ayar_council(
     )
     analysts = [technical, microstructure]
 
-    if strategy_costs is not None and candles is not None and provenance is not None:
+    if (strategy_costs is not None and candles is not None and provenance is not None\n            and isinstance(strategy_costs, dict)\n            and {"fee_bps_per_side", "slippage_bps_per_side"}.issubset(strategy_costs)):
         strategy = evaluate_registered_ema_strategy(
             candle_rows, deepcopy(provenance), timeframe=timeframe,
             fee_bps_per_side=strategy_costs.get("fee_bps_per_side"),
