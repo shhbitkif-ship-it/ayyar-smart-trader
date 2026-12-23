@@ -5420,3 +5420,38 @@ test("AYAR daily history fails closed when the TSETMC history provider is unavai
   }finally{globalThis.fetch=originalFetch;}
 });
 
+
+test("AYAR daily history exposes a 20-session verified TSETMC turnover summary",async()=>{
+  const isolatedWorker=(await import("./worker_core.js?ayar-turnover-history-test")).default;
+  const originalFetch=globalThis.fetch;
+  const code="12345678901234567";
+  const sessions=Array.from({length:20},(_,i)=>{
+    const date=new Date(Date.UTC(2026,10,1+i)).toISOString().slice(0,10).replaceAll("-","");
+    return {dEven:Number(date),pClosing:6500000+i,qTotCap:1000000*(i+1),
+      qTotTran5J:10000*(i+1),zTotTran:i+1,insCode:code};
+  });
+  sessions.push({dEven:20261121,pClosing:7000000,qTotCap:999999999,
+    qTotTran5J:999999,zTotTran:99,insCode:"OTHER-INSTRUMENT"});
+  globalThis.fetch=async url=>{
+    const value=String(url);
+    if(value.includes("Instrument/GetInstrumentSearch"))
+      return new Response(JSON.stringify({instrumentSearch:[{lVal18AFC:"عیار",insCode:code}]}),{status:200});
+    if(value.includes("ClosingPrice/GetClosingPriceDailyList"))
+      return new Response(JSON.stringify({closingPriceDaily:sessions}),{status:200});
+    throw new Error("Unexpected TSETMC URL "+value);
+  };
+  try{
+    const response=await isolatedWorker.fetch(new Request("https://unit.test/v1/market/history/ayar"));
+    const body=await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.series.length,20);
+    assert.equal(body.liquidity_summary.status,"VERIFIED");
+    assert.equal(body.liquidity_summary.source,"TSETMC_CLOSING_PRICE_DAILY");
+    assert.equal(body.liquidity_summary.field,"qTotCap");
+    assert.equal(body.liquidity_summary.sample_count,20);
+    assert.equal(body.liquidity_summary.window_trading_days,20);
+    assert.equal(body.liquidity_summary.average_daily_traded_value_rial,10500000);
+    assert.equal(body.series[0].traded_value_rial,1000000);
+    assert.equal(body.series[19].trade_count,20);
+  }finally{globalThis.fetch=originalFetch;}
+});
