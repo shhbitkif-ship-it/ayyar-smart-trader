@@ -205,7 +205,7 @@ class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState
          if(selectedAnalysisTab==1) {
          item { Text("سوابق سیگنال‌های ذخیره‌شده",color=gold,fontWeight=FontWeight.Bold,fontSize=18.sp) }
          item { Card(colors=CardDefaults.cardColors(containerColor=panel),shape=RoundedCornerShape(18.dp)){ Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Text("آرشیو سیگنال‌های چندتایم‌فریمی اونس جهانی",color=Color.White,fontWeight=FontWeight.SemiBold)
+            Text("آرشیو پژوهشی سیگنال‌های اونس جهانی (XAUS) • غیرقابل استفاده برای معامله AYAR",color=Color.White,fontWeight=FontWeight.SemiBold)
             Text("ثبت بر اساس کندل بسته‌شده • نگهداری ۹۰ روزه • بدون اجرای سفارش",color=muted,fontSize=11.sp)
             when {
               archiveRefresh==0 -> Text("برای مشاهده سوابق، دکمه دریافت تاریخچه را بزن.",color=muted,fontSize=12.sp)
@@ -487,8 +487,12 @@ class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState
 
          }
          if(selectedAnalysisTab==0) {
-         item { Card(colors=CardDefaults.cardColors(containerColor=panel),shape=RoundedCornerShape(18.dp)){ Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Text("موتور تحلیل اونس جهانی طلا • هم‌ترازی چندتایم‌فریمی",color=gold,fontWeight=FontWeight.Bold)
+         item { Card(colors=CardDefaults.cardColors(containerColor=Color(0xFF151D29)),shape=RoundedCornerShape(20.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF3A3324))){ Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+             Text("تحلیل مرجع اونس جهانی",color=gold,fontWeight=FontWeight.Bold,fontSize=16.sp)
+             Surface(color=Color(0xFF3A3324),shape=RoundedCornerShape(30.dp)){ Text("فقط مرجع",modifier=Modifier.padding(horizontal=10.dp,vertical=5.dp),color=gold,fontSize=10.sp,fontWeight=FontWeight.Bold) }
+            }
+            Text("این پنل سیگنال صندوق عیار نیست و مبنای خریدوفروش AYAR قرار نمی‌گیرد.",color=Color(0xFFFFC078),fontSize=11.sp,fontWeight=FontWeight.SemiBold)
             when {
               signal==null -> Text("در حال دریافت کندل‌های واقعی و ارزیابی بازار…",color=muted)
               signal!!.isFailure -> Text("دریافت سیگنال ناموفق بود؛ تا دریافت داده معتبر معامله‌ای پیشنهاد نمی‌شود.",color=Color(0xFFFFB86B))
@@ -510,7 +514,7 @@ class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState
                 Text("آخرین کندل بسته‌شده: ${formatLocalTimestamp(s.lastCandle)}",color=muted,fontSize=10.sp)
               }
             }
-            Text("منبع کندل: XAUS (XAU/USD). فقط اونس جهانی؛ برای طلای ۱۸ عیار و سکه ایران هنوز فید OHLC مستقل و معتبر متصل نشده است. امتیاز همگرایی احتمال موفقیت نیست. اجرای سفارش واقعی غیرفعال است.",color=muted,fontSize=11.sp)
+            Text("دارایی این تحلیل: XAUS (XAU/USD) • بازار مرجع جهانی، نه نماد AYAR. تا اتصال فید درون‌روزی مستقل و معتبر صندوق عیار، هیچ‌یک از این خروجی‌ها سیگنال قابل معامله برای بازار ایران نیست. امتیاز همگرایی احتمال موفقیت نیست؛ اجرای سفارش واقعی غیرفعال است.",color=muted,fontSize=11.sp)
          } } }
 
          }
