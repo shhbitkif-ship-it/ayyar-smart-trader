@@ -1150,12 +1150,19 @@ private fun fetchAyarQuoteDirectFromTsetmc(): AyarQuoteUi {
     val insCode = AyarTsetmcParser.findAyarInstrument(searchPayload)
     val zone = ZoneId.of("Asia/Tehran")
     val live = runCatching {
-        val parsed = AyarTsetmcParser.parseLiveQuote(
-            getJson("ClosingPrice/GetClosingPriceInfo/" + insCode)
-        )
+        val quotePayload = getJson("ClosingPrice/GetClosingPriceInfo/" + insCode)
+        val quoteBody = quotePayload.optJSONObject("closingPriceInfo")
+            ?: throw IllegalStateException("TSETMC AYAR quote body missing")
+        val marketState = quoteBody.optJSONObject("instrumentState")
+            ?.optString("cEtavalTitle").orEmpty()
+        require(marketState.isNotBlank() &&
+            marketState.contains("مجاز") &&
+            listOf("ممنوع", "متوقف", "تعلیق").none { marketState.contains(it) }
+        ) { "TSETMC AYAR market state is unknown or not tradable" }
+        val parsed = AyarTsetmcParser.parseLiveQuote(quotePayload)
         val instant = parsed.tradedAt.atZone(zone).toInstant()
         val age = java.time.Duration.between(instant, java.time.Instant.now()).seconds
-        require(age in 0L..1200L) { "TSETMC live AYAR quote is stale or future-dated" }
+        require(age in 0L..180L) { "TSETMC live AYAR quote is stale or future-dated" }
         AyarQuoteUi(
             "صندوق طلای عیار", String.format(Locale.US, "%,.0f", parsed.price),
             "ریال/واحد", "TSETMC مستقیم از گوشی", "LIVE",
