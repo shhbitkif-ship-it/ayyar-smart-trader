@@ -37,7 +37,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-data class AyarQuoteUi(val name:String,val price:String,val unit:String,val source:String,val status:String,val timestamp:String,val notice:String,val priceLabel:String = "قیمت آخرین معامله")
+data class AyarQuoteUi(val name:String,val price:String,val unit:String,val source:String,val status:String,val timestamp:String,val notice:String,val priceLabel:String = "قیمت آخرین معامله",val marketStatus:String = "UNKNOWN")
 data class QuoteUi(val symbol:String,val name:String,val price:String,val unit:String,val source:String,val status:String,val timestamp:String)
 data class HistoryPoint(val date:String,val value:Double)
 data class HistoryUi(val symbol:String,val points:List<HistoryPoint>,val note:String)
@@ -152,6 +152,22 @@ class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState
          }
          Surface(color=Color(0xFF49351F),shape=RoundedCornerShape(24.dp)) {
           Text("بدون معامله خودکار",modifier=Modifier.padding(horizontal=11.dp,vertical=7.dp),color=Color(0xFFFFC078),fontSize=10.sp)
+         }
+        }
+        val marketLabel = when(quote?.marketStatus) {
+         "OPEN" -> "بازار باز است"
+         "CLOSED" -> "بازار بسته است"
+         else -> "وضعیت بازار نامشخص است"
+        }
+        val marketColor = when(quote?.marketStatus) {
+         "OPEN" -> Color(0xFF63C98B)
+         "CLOSED" -> Color(0xFFFFB86B)
+         else -> muted
+        }
+        Surface(color=Color(0xFF101722),shape=RoundedCornerShape(14.dp)) {
+         Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=10.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+          Text("وضعیت بازار",color=muted,fontSize=12.sp)
+          Text(marketLabel,color=marketColor,fontSize=13.sp,fontWeight=FontWeight.Bold)
          }
         }
         Text(statusText,color=statusColor,fontSize=22.sp,fontWeight=FontWeight.ExtraBold)
@@ -1078,13 +1094,14 @@ private fun fetchAyarQuoteDirectFromTsetmc(): AyarQuoteUi {
 
     val insCode = AyarTsetmcParser.findAyarInstrument(searchPayload)
     val zone = ZoneId.of("Asia/Tehran")
+    var observedMarketState = ""
     val live = runCatching {
         val quotePayload = getJson("ClosingPrice/GetClosingPriceInfo/" + insCode)
         val quoteBody = quotePayload.optJSONObject("closingPriceInfo")
             ?: throw IllegalStateException("TSETMC AYAR quote body missing")
-        val marketState = quoteBody.optJSONObject("instrumentState")
+        observedMarketState = quoteBody.optJSONObject("instrumentState")
             ?.optString("cEtavalTitle").orEmpty()
-        require(AyarTsetmcParser.isTradableMarketState(marketState)) {
+        require(AyarTsetmcParser.isTradableMarketState(observedMarketState)) {
             "TSETMC AYAR market state is unknown or not tradable"
         }
         val parsed = AyarTsetmcParser.parseLiveQuote(quotePayload)
@@ -1096,7 +1113,8 @@ private fun fetchAyarQuoteDirectFromTsetmc(): AyarQuoteUi {
             "ریال/واحد", "TSETMC مستقیم از گوشی", "LIVE",
             parsed.tradedAt.format(DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss")),
             "قیمت آخرین معامله؛ عمر داده $age ثانیه. فقط نمایشی؛ بدون سیگنال و اجرای معامله.",
-            "قیمت آخرین معامله"
+            "قیمت آخرین معامله",
+            "OPEN"
         )
     }.getOrNull()
     if (live != null) return live
@@ -1119,7 +1137,10 @@ private fun fetchAyarQuoteDirectFromTsetmc(): AyarQuoteUi {
                 "ریال/واحد", "TSETMC آخرین قیمت پایانی", "HISTORICAL",
                 parsed.tradedAt.format(DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss")),
                 "این آخرین قیمت پایانی ثبت‌شده است، نه قیمت لحظه‌ای. فقط نمایشی؛ بدون سیگنال و اجرای معامله.",
-                "آخرین قیمت پایانی"
+                "آخرین قیمت پایانی",
+                if (observedMarketState.isNotBlank()) {
+                    if (AyarTsetmcParser.isTradableMarketState(observedMarketState)) "UNKNOWN" else "CLOSED"
+                } else "UNKNOWN"
             )
         }
         if (historical.isSuccess) return historical.getOrThrow()
