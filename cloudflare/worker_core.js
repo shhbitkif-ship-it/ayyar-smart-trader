@@ -2791,15 +2791,28 @@ async function fetchAyarDailyHistoryForSignal(insCode) {
   for(const row of raw) {
     const date=String(row?.dEven??""),rial=Number(row?.pClosing);
     if(!/^\d{8}$/.test(date)||!Number.isFinite(rial)||rial<=0) continue;
+    if(row?.insCode!==undefined&&String(row.insCode)!==String(insCode)) continue;
     const y=Number(date.slice(0,4)),m=Number(date.slice(4,6)),d=Number(date.slice(6,8));
     const check=new Date(Date.UTC(y,m-1,d));
     if(check.getUTCFullYear()!==y||check.getUTCMonth()!==m-1||check.getUTCDate()!==d) continue;
-    byDate.set(date,{date:date.slice(0,4)+"-"+date.slice(4,6)+"-"+date.slice(6,8),price:rial/10});
+    const tradedValue=Number(row?.qTotCap),tradedVolume=Number(row?.qTotTran5J),tradeCount=Number(row?.zTotTran);
+    byDate.set(date,{date:date.slice(0,4)+"-"+date.slice(4,6)+"-"+date.slice(6,8),price:rial/10,
+      traded_value_rial:Number.isFinite(tradedValue)&&tradedValue>0?tradedValue:null,
+      traded_volume:Number.isFinite(tradedVolume)&&tradedVolume>0?tradedVolume:null,
+      trade_count:Number.isFinite(tradeCount)&&tradeCount>0?tradeCount:null});
   }
-  const series=[...byDate.entries()].sort((a,b)=>a[0].localeCompare(b[0])).slice(-366).map(x=>x[1]);
+  const ordered=[...byDate.entries()].sort((a,b)=>a[0].localeCompare(b[0])).slice(-366);
+  const series=ordered.map(x=>x[1]);
   if(!series.length) throw new Error("TSETMC AYAR history has no valid daily closes");
+  const liquidityWindow=ordered.slice(-20).map(x=>x[1].traded_value_rial);
+  const completeTurnover=liquidityWindow.length===20&&liquidityWindow.every(v=>Number.isFinite(v)&&v>0);
+  const liquiditySummary={source:"TSETMC_CLOSING_PRICE_DAILY",field:"qTotCap",
+    average_daily_traded_value_rial:completeTurnover?
+      liquidityWindow.reduce((sum,value)=>sum+value,0)/liquidityWindow.length:null,
+    sample_count:liquidityWindow.filter(v=>Number.isFinite(v)&&v>0).length,
+    window_trading_days:20,status:completeTurnover?"VERIFIED":"INSUFFICIENT_HISTORY"};
   const body={symbol:"AYAR",source:"TSETMC",granularity:"1d",currency:"IRT",unit:"تومان/واحد",
-    retrieved_at:new Date().toISOString(),series};
+    retrieved_at:new Date().toISOString(),liquidity_summary:liquiditySummary,series};
   historyCache.set("ayar",{at:Date.now(),body});
   return body;
 }
@@ -3601,8 +3614,11 @@ export default {
           fetchAyarMarketSnapshot(identity.ins_code,now),
           fetchAyarDailyHistoryForSignal(identity.ins_code)
         ]);
+        market.daily_traded_value_rial=history.liquidity_summary?.status==="VERIFIED"
+          ?history.liquidity_summary.average_daily_traded_value_rial:null;
         const result=runAyarAgentCouncil({market,history,now,config:{
           max_spread_bps:env?.AYAR_MAX_SPREAD_BPS,
+          min_daily_traded_value_rial:env?.AYAR_MIN_DAILY_TRADED_VALUE_RIAL,
           min_bid_depth_rial:env?.AYAR_MIN_BID_DEPTH_RIAL,
           min_ask_depth_rial:env?.AYAR_MIN_ASK_DEPTH_RIAL,
           max_abs_nav_premium_pct:env?.AYAR_MAX_ABS_NAV_PREMIUM_PCT??1.5,
@@ -3613,7 +3629,7 @@ export default {
           market_snapshot:{status:market.status,quote_at:market.quote_at||null,nav_at:market.nav_at||null,
             quote_age_seconds:market.quote_age_seconds??null,nav_age_seconds:market.nav_age_seconds??null},
           history:{source:history.source,granularity:history.granularity,points:history.series.length,
-            last_date:history.series.at(-1)?.date||null},
+            last_date:history.series.at(-1)?.date||null,liquidity_summary:history.liquidity_summary},
           signal_eligible:result.signal!=="NO_TRADE",execution_enabled:false});
       } catch(error) {
         return json({symbol:"AYAR",status:"UNAVAILABLE",signal:"NO_TRADE",decision:"فعلاً صبر کن",
