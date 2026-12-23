@@ -1,0 +1,139 @@
+"""Read-only recent AYAR trade-history diagnostics from TSETMC.
+
+OHLC values are aggregated only from executed trade prints. This endpoint
+never fills gaps, never uses another instrument as a proxy, and never enables
+signals or execution. Even reconciled candles remain research-only pending
+separate session, corporate-action, and multi-day quality validation.
+"""
+from __future__ import annotations
+
+import urllib.error
+from datetime import datetime, timezone
+
+from .council.data_integrity import AYAR_INSCODE
+from .tsetmc_trade_candles import (
+    TsetmcResponseError,
+    _get_json,
+    _normalize,
+    _network_error_diagnostic,
+    _reconcile_daily_volume,
+    _reconcile_unique_transaction_numbers,
+    _summarize_trade_timing_and_duplicates,
+    aggregate_trade_candles,
+)
+
+def _unavailable(stage: str, reason: str, diagnostic: dict | None = None) -> dict:
+    return {
+        "status": "UNAVAILABLE",
+        "stage": stage,
+        "reason": reason,
+        "diagnostic": diagnostic,
+        "signal_eligible": False,
+        "execution_enabled": False,
+        "live_eligible": False,
+        "research_only": True,
+    }
+
+def fetch_ayar_trade_history_diagnostics(days: int = 5) -> dict:
+    """Fetch up to five recent AYAR trading dates and derive diagnostic bars."""
+    if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 10:
+        return _unavailable("INPUT", "DAYS_OUT_OF_RANGE")
+    try:
+        search = _get_json("Instrument/GetInstrumentSearch/%D8%B9%DB%8C%D8%A7%D8%B1")
+        rows = search if isinstance(search, list) else (
+            search.get("instrumentSearch") or search.get("instrumentsearch") or []
+        ) if isinstance(search, dict) else []
+        matches = [
+            row for row in rows
+            if isinstance(row, dict)
+            and _normalize(row.get("lVal18AFC")) == "عیار"
+            and "صندوق" in str(row.get("lVal30") or "")
+            and str(row.get("insCode") or "") == AYAR_INSCODE
+        ]
+        if len(matches) != 1:
+            return _unavailable("INSTRUMENT_SEARCH", "EXACT_AYAR_IDENTITY_NOT_UNIQUELY_CONFIRMED")
+        daily = _get_json(f"ClosingPrice/GetClosingPriceDailyList/{AYAR_INSCODE}/0")
+        daily_rows = daily.get("closingPriceDaily", []) if isinstance(daily, dict) else []
+        by_date = {
+            str(row.get("dEven")): row for row in daily_rows
+            if isinstance(row, dict)
+            and str(row.get("dEven") or "").isdigit()
+            and len(str(row.get("dEven"))) == 8
+        }
+        dates = sorted(by_date)[-days:]
+    except TsetmcResponseError as error:
+        return _unavailable("TSETMC_RESPONSE", "UPSTREAM_RESPONSE_REJECTED", error.diagnostic)
+    except (urllib.error.URLError, TimeoutError, OSError) as error:
+        return _unavailable("TSETMC_NETWORK", "UPSTREAM_NETWORK_FAILURE", _network_error_diagnostic(error))
+    except (TypeError, ValueError, KeyError) as error:
+        return _unavailable("TSETMC_SCHEMA", "UPSTREAM_SCHEMA_INVALID", {"error_type": type(error).__name__})
+
+    results = []
+    for date in dates:
+        try:
+            payload = _get_json(f"Trade/GetTradeHistory/{AYAR_INSCODE}/{date}/false")
+            trades = payload.get("tradeHistory", []) if isinstance(payload, dict) else []
+            if not isinstance(trades, list):
+                results.append({"date": date, "status": "INVALID", "reason": "TRADE_HISTORY_NOT_LIST"})
+                continue
+            daily_row = by_date[date]
+            volume_audit = _reconcile_daily_volume(daily_row, trades)
+            unique_audit = _reconcile_unique_transaction_numbers(daily_row, trades)
+            duplicate_audit = _summarize_trade_timing_and_duplicates(trades)
+            interval_data = {}
+            for interval in (1, 5, 15):
+                candles, candle_quality = aggregate_trade_candles(trades, date, interval)
+                # No bars are admitted as verified unless both independent
+                # volume/count checks reconcile, all trade rows are understood,
+                # and no duplicate transaction IDs remain.
+                admitted = (
+                    volume_audit.get("status") == "MATCH"
+                    and unique_audit.get("status") == "MATCH"
+                    and unique_audit.get("clock_conflicting_groups") == 0
+                    and unique_audit.get("duplicate_nTran_rows") == 0
+                    and candle_quality.get("invalid_rows") == 0
+                    and candle_quality.get("unknown_cancellation_rows") == 0
+                )
+                interval_data[f"{interval}m"] = {
+                    "candles": candles,
+                    "candle_count": len(candles),
+                    "quality": candle_quality,
+                    "reconciliation_status": "RECONCILED" if admitted else "DIAGNOSTIC_ONLY",
+                    "gaps_filled": False,
+                    "ohlc_from_executed_trades_only": True,
+                    "price_unit": "RIAL_PER_UNIT",
+                }
+            results.append({
+                "date": date,
+                "status": "AVAILABLE" if trades else "NO_TRADES",
+                "trade_row_count": len(trades),
+                "daily_volume_reconciliation": volume_audit,
+                "unique_transaction_reconciliation": unique_audit,
+                "duplicate_diagnostics": duplicate_audit,
+                "intervals": interval_data,
+            })
+        except TsetmcResponseError as error:
+            results.append({"date": date, "status": "UNAVAILABLE", "diagnostic": error.diagnostic})
+        except (urllib.error.URLError, TimeoutError, OSError) as error:
+            results.append({
+                "date": date, "status": "UNAVAILABLE",
+                "network_diagnostic": _network_error_diagnostic(error),
+            })
+        except (TypeError, ValueError, KeyError) as error:
+            results.append({"date": date, "status": "INVALID", "error_type": type(error).__name__})
+
+    return {
+        "status": "RESEARCH_ONLY" if results else "NO_HISTORY",
+        "symbol": "AYAR",
+        "instrument_code": AYAR_INSCODE,
+        "source": "TSETMC_TRADE_HISTORY",
+        "retrieved_at": datetime.now(timezone.utc).isoformat(),
+        "dates_requested": days,
+        "dates_returned": len(results),
+        "results": results,
+        "signal_eligible": False,
+        "execution_enabled": False,
+        "live_eligible": False,
+        "research_only": True,
+        "notice": "Trade-derived history is diagnostic only. No BUY/SELL signal, automated execution, gap filling, or proxy instrument is permitted.",
+    }
