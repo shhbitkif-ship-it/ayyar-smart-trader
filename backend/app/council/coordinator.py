@@ -36,9 +36,9 @@ def coordinate_ayar_council(*, data_audit: dict, analyst_results: list[dict], ri
             blockers.append("ANALYST_ATTEMPTED_TO_BYPASS_SAFETY_POLICY")
         if result.get("blockers"):
             blockers.extend(str(item) for item in result["blockers"])
-    if risk_clearance is None or risk_clearance.get("cleared") is not True:
+    if not isinstance(risk_clearance, dict) or risk_clearance.get("cleared") is not True:
         blockers.append("INDEPENDENT_RISK_CLEARANCE_MISSING")
-    if challenger_clearance is None or challenger_clearance.get("cleared") is not True:
+    if not isinstance(challenger_clearance, dict) or challenger_clearance.get("cleared") is not True:
         blockers.append("INDEPENDENT_CHALLENGER_CLEARANCE_MISSING")
     blockers.append("COUNCIL_RELEASE_POLICY_IS_WAIT_ONLY")
     return {
