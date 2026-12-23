@@ -60,9 +60,12 @@ export function runAyarAgentCouncil({market,history,now=Date.now(),config={}}={}
   const turnover=Number(market?.daily_traded_value_rial);
   const liquidityReasons=[];
   const maxSpread=Number(config.max_spread_bps);
+  const minDailyTurnover=Number(config.min_daily_traded_value_rial);
   const minBid=Number(config.min_bid_depth_rial),minAsk=Number(config.min_ask_depth_rial);
   if(!Number.isFinite(maxSpread)||maxSpread<=0) liquidityReasons.push("MAX_SPREAD_LIMIT_NOT_CONFIGURED");
   else if(!Number.isFinite(spread)||spread>maxSpread) liquidityReasons.push("SPREAD_LIMIT_FAILED");
+  if(!Number.isFinite(minDailyTurnover)||minDailyTurnover<=0) liquidityReasons.push("MIN_DAILY_TURNOVER_LIMIT_NOT_CONFIGURED");
+  else if(!Number.isFinite(turnover)||turnover<minDailyTurnover) liquidityReasons.push("DAILY_TURNOVER_BELOW_LIMIT");
   if(!Number.isFinite(minBid)||minBid<=0||!Number.isFinite(minAsk)||minAsk<=0) liquidityReasons.push("ORDER_BOOK_DEPTH_LIMITS_NOT_CONFIGURED");
   else {
     if(!Number.isFinite(bidDepth)||bidDepth<minBid) liquidityReasons.push("BID_DEPTH_FAILED");
@@ -71,7 +74,7 @@ export function runAyarAgentCouncil({market,history,now=Date.now(),config={}}={}
   if(!Number.isFinite(turnover)||turnover<=0) liquidityReasons.push("VERIFIED_DAILY_TURNOVER_UNAVAILABLE");
   agents.liquidity=liquidityReasons.length
     ?blocked("Liquidity Agent",liquidityReasons,{spread_bps:round(spread),bid_depth_rial:round(bidDepth),ask_depth_rial:round(askDepth),daily_traded_value_rial:round(turnover)})
-    :{agent:"Liquidity Agent",status:"PASS",reasons:[],metrics:{spread_bps:round(spread),bid_depth_rial:round(bidDepth),ask_depth_rial:round(askDepth),daily_traded_value_rial:round(turnover)}};
+    :{agent:"Liquidity Agent",status:"PASS",reasons:[],metrics:{spread_bps:round(spread),bid_depth_rial:round(bidDepth),ask_depth_rial:round(askDepth),daily_traded_value_rial:round(turnover),min_daily_traded_value_rial:round(minDailyTurnover)}};
 
   const premium=Number(market?.premium_discount_pct);
   const maxPremium=Number(config.max_abs_nav_premium_pct??1.5);
