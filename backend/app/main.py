@@ -1,4 +1,5 @@
 import asyncio
+import math
 from datetime import datetime, timezone
 from fastapi import FastAPI, HTTPException
 from .engine import evaluate
@@ -14,6 +15,7 @@ from .risk import PositionSizeRequest, calculate_position_size, TradePlanRequest
 from .backtest import BacktestRequest, WalkForwardRequest, backtest, run_walk_forward_backtest
 from .historical_quality import CandleQualityRequest, inspect_candle_series
 from .historical_session_audit import audit_session_candles
+from .council.pipeline import evaluate_ayar_council
 
 app = FastAPI(
     title="Ayyar Smart Trader API",
@@ -60,6 +62,91 @@ async def ayar_market_microstructure():
 async def ayar_nav_snapshot():
     """Read-only AYAR redemption/subscription NAV diagnostics; no premium signal."""
     return await fetch_ayar_nav_snapshot()
+
+
+
+@app.get("/v1/council/ayar")
+async def ayar_council_review():
+    """Run the zero-cost AYAR reviewer council on current read-only observations.
+
+    This endpoint does not fetch or infer AYAR OHLC candles, does not call an
+    external LLM, and can never produce a directional signal or authorize trades.
+    """
+    quote_observation, microstructure_observation = await asyncio.gather(
+        fetch_ayar_shadow_quote(), fetch_ayar_microstructure()
+    )
+    now = datetime.now(timezone.utc)
+
+    raw_price = quote_observation.get("price") if isinstance(quote_observation, dict) else None
+    price_rial = (
+        float(raw_price) * 10
+        if isinstance(raw_price, (int, float)) and not isinstance(raw_price, bool)
+        and math.isfinite(float(raw_price)) and float(raw_price) > 0
+        else None
+    )
+    quote_payload = {
+        "symbol": "AYAR",
+        "instrument_code": str(quote_observation.get("instrument_code", "")) if isinstance(quote_observation, dict) else "",
+        "source": "TSETMC",
+        "status": quote_observation.get("status", "UNAVAILABLE") if isinstance(quote_observation, dict) else "UNAVAILABLE",
+        "price": price_rial,
+        "unit": "IRR_PER_UNIT",
+        "source_timestamp": quote_observation.get("timestamp") if isinstance(quote_observation, dict) else None,
+        "retrieved_at": now,
+    }
+
+    observed = microstructure_observation if isinstance(microstructure_observation, dict) else {}
+    raw_book = observed.get("order_book") if isinstance(observed.get("order_book"), dict) else {}
+    raw_tape = observed.get("trade_tape") if isinstance(observed.get("trade_tape"), dict) else {}
+    raw_levels = raw_book.get("levels") if isinstance(raw_book.get("levels"), list) else []
+    raw_trades = raw_tape.get("trades") if isinstance(raw_tape.get("trades"), list) else []
+    microstructure_snapshot = {
+        "symbol": "AYAR" if observed.get("symbol") in {"AYAR", "عیار"} else observed.get("symbol"),
+        "instrument_code": observed.get("instrument_code"),
+        "status": observed.get("status", "UNAVAILABLE"),
+        "price_unit": "TOMAN_PER_UNIT",
+        "order_book": {
+            "status": raw_book.get("status", "UNAVAILABLE"),
+            "exchange_timestamp": raw_book.get("exchange_timestamp"),
+            "timestamp_quality": raw_book.get("timestamp_quality", "MISSING"),
+            "levels": [
+                {
+                    "bid_price": row.get("bid_price_toman"),
+                    "bid_volume_units": row.get("bid_volume_units"),
+                    "ask_price": row.get("ask_price_toman"),
+                    "ask_volume_units": row.get("ask_volume_units"),
+                }
+                for row in raw_levels if isinstance(row, dict)
+            ],
+        },
+        "trade_tape": {
+            "status": raw_tape.get("status", "UNAVAILABLE"),
+            "exchange_timestamp": raw_tape.get("exchange_timestamp"),
+            "timestamp_quality": raw_tape.get("timestamp_quality", "MISSING"),
+            "trades": [
+                {
+                    "price_per_unit": row.get("price_toman_per_unit"),
+                    "volume_units": row.get("volume_units"),
+                    "cancel_state": row.get("cancel_state"),
+                }
+                for row in raw_trades if isinstance(row, dict)
+            ],
+        },
+    }
+
+    result = evaluate_ayar_council(
+        quote_payload=quote_payload,
+        microstructure_snapshot=microstructure_snapshot,
+        now=now,
+    )
+    result["generated_at"] = now.isoformat()
+    result["source_observations"] = {
+        "quote_status": quote_observation.get("status") if isinstance(quote_observation, dict) else "UNAVAILABLE",
+        "quote_reason": quote_observation.get("reason") if isinstance(quote_observation, dict) else "QUOTE_RESPONSE_INVALID",
+        "microstructure_status": observed.get("status", "UNAVAILABLE"),
+        "microstructure_reason": observed.get("reason"),
+    }
+    return result
 
 
 @app.get("/v1/market/iran-gold-context")
