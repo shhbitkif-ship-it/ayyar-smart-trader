@@ -228,7 +228,20 @@ class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState
     }
     if(selectedTab==2) {
          item {
-          ScrollableTabRow(selectedTabIndex=selectedAnalysisTab,edgePadding=0.dp,containerColor=bg,contentColor=gold) {
+          Card(colors=CardDefaults.cardColors(containerColor=Color(0xFF151D29)),shape=RoundedCornerShape(18.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF293342))) {
+           Column(Modifier.fillMaxWidth().padding(15.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+             Text("مرکز تحلیل عیار",color=Color.White,fontSize=16.sp,fontWeight=FontWeight.Bold)
+             Surface(color=Color(0xFF2A251B),shape=RoundedCornerShape(20.dp)) {
+              Text("پژوهشی",modifier=Modifier.padding(horizontal=10.dp,vertical=5.dp),color=gold,fontSize=10.sp,fontWeight=FontWeight.SemiBold)
+             }
+            }
+            Text("بررسی سیگنال، آرشیو، عملکرد تاریخی و آزمون راهبردها؛ خروجی‌ها تا تأیید داده و کنترل ریسک صرفاً پژوهشی‌اند.",color=muted,fontSize=10.sp,lineHeight=15.sp)
+           }
+          }
+         }
+         item {
+          ScrollableTabRow(selectedTabIndex=selectedAnalysisTab,edgePadding=0.dp,containerColor=Color(0xFF101722),contentColor=gold) {
            listOf("سیگنال","آرشیو","کارنامه","بک‌تست","مقایسه","Walk-forward").forEachIndexed { index,label ->
             Tab(selected=selectedAnalysisTab==index,onClick={selectedAnalysisTab=index},text={Text(label,maxLines=1)})
            }
@@ -553,7 +566,19 @@ class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState
          item { Text("منبع و زمان به‌روزرسانی کنار هر قیمت درج شده است. داده‌های شاخصی جایگزین قیمت اجرایی کارگزاری نیستند؛ تا زمان اتصال و آزمون داده کندلی درون‌روزی، سیگنال نوسان‌گیری و اجرای معامله غیرفعال می‌ماند.",color=muted,fontSize=11.sp) }
     }
     if(selectedTab==3) {
-         item { Text("مدیریت سرمایه و کنترل ریسک",color=gold,fontWeight=FontWeight.Bold,fontSize=18.sp) }
+         item {
+          Card(colors=CardDefaults.cardColors(containerColor=Color(0xFF151D29)),shape=RoundedCornerShape(18.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF293342))) {
+           Column(Modifier.fillMaxWidth().padding(15.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+             Text("مدیریت سرمایه و کنترل ریسک",color=Color.White,fontWeight=FontWeight.Bold,fontSize=16.sp)
+             Surface(color=Color(0xFF49351F),shape=RoundedCornerShape(20.dp)) {
+              Text("محافظه‌کارانه",modifier=Modifier.padding(horizontal=10.dp,vertical=5.dp),color=Color(0xFFFFC078),fontSize=10.sp,fontWeight=FontWeight.SemiBold)
+             }
+            }
+            Text("محاسبه سناریو و اندازه موقعیت برای ارزیابی ریسک؛ این بخش سفارش واقعی ارسال نمی‌کند.",color=muted,fontSize=10.sp,lineHeight=15.sp)
+           }
+          }
+         }
          item { RiskCalculator() }
     }
    }
