@@ -374,3 +374,39 @@ def test_network_error_diagnostic_classifies_sanitized_transport_failures():
     ])
     assert bool_flag["duplicate_extra_executed_quantity_sum"] == 0
     assert bool_flag["duplicate_extra_invalid_quantity_rows"] == 0
+
+def test_get_json_propagates_timeout_for_fail_closed_caller_handling():
+    timeout = urllib.error.URLError(TimeoutError("upstream timed out"))
+    with patch("app.tsetmc_trade_candles.urllib.request.urlopen", side_effect=timeout):
+        try:
+            _get_json("test")
+        except urllib.error.URLError as error:
+            assert isinstance(error.reason, TimeoutError)
+        else:
+            raise AssertionError("transport timeout must propagate to fail-closed caller")
+
+
+def test_get_json_propagates_dns_failure_for_fail_closed_caller_handling():
+    import socket
+
+    failure = urllib.error.URLError(socket.gaierror(-2, "DNS lookup failed"))
+    with patch("app.tsetmc_trade_candles.urllib.request.urlopen", side_effect=failure):
+        try:
+            _get_json("test")
+        except urllib.error.URLError as error:
+            assert isinstance(error.reason, socket.gaierror)
+        else:
+            raise AssertionError("DNS failure must propagate to fail-closed caller")
+
+
+def test_get_json_classifies_malformed_json_without_exposing_body():
+    response = _FakeResponse(b'{"partial":', {"Content-Type": "application/json"})
+    with patch("app.tsetmc_trade_candles.urllib.request.urlopen", return_value=response):
+        try:
+            _get_json("test")
+        except TsetmcResponseError as error:
+            assert error.diagnostic["kind"] == "INVALID_JSON"
+            assert error.diagnostic["content_type"] == "application/json"
+            assert "partial" not in str(error.diagnostic)
+        else:
+            raise AssertionError("malformed JSON must be rejected")
