@@ -3,7 +3,7 @@ from app.tsetmc_ayar import normalize_ayar_quote, _date_time_stamp, _find_ayar_i
 
 NOW = datetime(2026, 12, 2, 8, 0, 0, tzinfo=timezone.utc)
 SEARCH = {"instrumentSearch": [{
-    "insCode": "12345678901234567",
+    "insCode": "34144395039913458",
     "lVal18AFC": "عیار",
     "lVal30": "صندوق طلای عیار مفید",
 }]}
@@ -13,7 +13,7 @@ def _quote(*, age_seconds=20, state="مجاز", price=700000):
     stamp = NOW - timedelta(seconds=age_seconds)
     tehran = stamp.astimezone(__import__("zoneinfo").ZoneInfo("Asia/Tehran"))
     return {"closingPriceInfo": {
-        "insCode": "12345678901234567",
+        "insCode": "34144395039913458",
         "pDrCotVal": price,
         "pClosing": 699000,
         "finalLastDate": int(tehran.strftime("%Y%m%d")),
