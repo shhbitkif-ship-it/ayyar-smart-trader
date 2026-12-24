@@ -6,7 +6,7 @@ from app.tsetmc_ayar_nav import normalize_ayar_nav
 NOW = datetime(2026, 12, 2, 8, 0, 0, tzinfo=timezone.utc)
 TEHRAN = ZoneInfo("Asia/Tehran")
 SEARCH = {"instrumentSearch": [{
-    "insCode": "12345678901234567",
+    "insCode": "34144395039913458",
     "lVal18AFC": "عیار",
     "lVal30": "صندوق طلای عیار مفید",
 }]}
@@ -16,7 +16,7 @@ def _nav(*, age_seconds=60, redemption=700000, subscription=701000):
     stamp = NOW - timedelta(seconds=age_seconds)
     local = stamp.astimezone(TEHRAN)
     return {"etf": {
-        "insCode": "12345678901234567",
+        "insCode": "34144395039913458",
         "deven": int(local.strftime("%Y%m%d")),
         "hEven": int(local.strftime("%H%M%S")),
         "pRedTran": redemption,
