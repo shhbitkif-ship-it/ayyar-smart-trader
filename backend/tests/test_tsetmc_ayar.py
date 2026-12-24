@@ -75,3 +75,10 @@ def test_invalid_price_and_missing_source_timestamp_fail_closed():
     assert bad_price["status"] == "UNAVAILABLE"
     assert missing_time["status"] == "STALE"
     assert missing_time["price"] is None
+
+def test_ayar_instrument_lookup_rejects_noncanonical_instrument_code():
+    wrong_identity = {"instrumentSearch": [{
+        **SEARCH["instrumentSearch"][0],
+        "insCode": "12345678901234567",
+    }]}
+    assert _find_ayar_instrument(wrong_identity) is None
