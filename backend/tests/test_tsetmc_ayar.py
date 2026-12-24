@@ -23,7 +23,7 @@ def _quote(*, age_seconds=20, state="مجاز", price=700000):
 
 
 def test_ayar_quote_requires_exact_unique_instrument_identity():
-    assert _find_ayar_instrument(SEARCH)["insCode"] == "12345678901234567"
+    assert _find_ayar_instrument(SEARCH)["insCode"] == "34144395039913458"
     assert _find_ayar_instrument({"instrumentSearch": SEARCH["instrumentSearch"] * 2}) is None
     assert _find_ayar_instrument({"instrumentSearch": [{
         **SEARCH["instrumentSearch"][0], "lVal18AFC": "عیار2"
