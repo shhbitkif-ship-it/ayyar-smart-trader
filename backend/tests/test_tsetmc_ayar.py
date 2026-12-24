@@ -3,7 +3,7 @@ from app.tsetmc_ayar import normalize_ayar_quote, _date_time_stamp, _find_ayar_i
 
 NOW = datetime(2026, 12, 2, 8, 0, 0, tzinfo=timezone.utc)
 SEARCH = {"instrumentSearch": [{
-    "insCode": "12345678901234567",
+    "insCode": "34144395039913458",
     "lVal18AFC": "عیار",
     "lVal30": "صندوق طلای عیار مفید",
 }]}
@@ -13,7 +13,7 @@ def _quote(*, age_seconds=20, state="مجاز", price=700000):
     stamp = NOW - timedelta(seconds=age_seconds)
     tehran = stamp.astimezone(__import__("zoneinfo").ZoneInfo("Asia/Tehran"))
     return {"closingPriceInfo": {
-        "insCode": "12345678901234567",
+        "insCode": "34144395039913458",
         "pDrCotVal": price,
         "pClosing": 699000,
         "finalLastDate": int(tehran.strftime("%Y%m%d")),
@@ -23,7 +23,7 @@ def _quote(*, age_seconds=20, state="مجاز", price=700000):
 
 
 def test_ayar_quote_requires_exact_unique_instrument_identity():
-    assert _find_ayar_instrument(SEARCH)["insCode"] == "12345678901234567"
+    assert _find_ayar_instrument(SEARCH)["insCode"] == "34144395039913458"
     assert _find_ayar_instrument({"instrumentSearch": SEARCH["instrumentSearch"] * 2}) is None
     assert _find_ayar_instrument({"instrumentSearch": [{
         **SEARCH["instrumentSearch"][0], "lVal18AFC": "عیار2"
@@ -75,3 +75,10 @@ def test_invalid_price_and_missing_source_timestamp_fail_closed():
     assert bad_price["status"] == "UNAVAILABLE"
     assert missing_time["status"] == "STALE"
     assert missing_time["price"] is None
+
+def test_ayar_instrument_lookup_rejects_noncanonical_instrument_code():
+    wrong_identity = {"instrumentSearch": [{
+        **SEARCH["instrumentSearch"][0],
+        "insCode": "12345678901234567",
+    }]}
+    assert _find_ayar_instrument(wrong_identity) is None

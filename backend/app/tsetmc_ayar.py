@@ -12,6 +12,8 @@ from urllib.parse import quote
 
 import httpx
 
+from .council.data_integrity import AYAR_INSCODE
+
 API_BASE = "https://cdn.tsetmc.com/api"
 SYMBOL = "عیار"
 EXPECTED_NAME_PART = "عیار"
@@ -65,6 +67,7 @@ def _find_ayar_instrument(search_payload: dict) -> dict | None:
             and "صندوق" in name
             and isinstance(ins_code, (str, int))
             and str(ins_code).isdigit()
+            and str(ins_code) == AYAR_INSCODE
         ):
             matches.append(row)
     # Ambiguous symbol resolution is a hard failure; never guess among matches.

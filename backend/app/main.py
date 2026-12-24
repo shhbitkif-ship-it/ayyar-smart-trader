@@ -16,6 +16,8 @@ from .backtest import BacktestRequest, WalkForwardRequest, backtest, run_walk_fo
 from .historical_quality import CandleQualityRequest, inspect_candle_series
 from .historical_session_audit import audit_session_candles
 from .council.pipeline import evaluate_ayar_council
+from .tsetmc_trade_history_api import fetch_ayar_trade_history_diagnostics
+from .ayar_data_health import assess_ayar_quote_health
 
 app = FastAPI(
     title="Ayyar Smart Trader API",
@@ -52,6 +54,13 @@ async def ayar_market_quote():
     return await fetch_ayar_shadow_quote()
 
 
+@app.get("/v1/market/ayar/health")
+async def ayar_market_data_health():
+    """Read-only AYAR source freshness and identity diagnostics; never signal-eligible."""
+    quote = await fetch_ayar_shadow_quote()
+    return assess_ayar_quote_health(quote)
+
+
 @app.get("/v1/market/ayar-microstructure")
 async def ayar_market_microstructure():
     """Read-only Ayar order-book and trade-tape snapshot; never signal-eligible."""
@@ -63,6 +72,12 @@ async def ayar_nav_snapshot():
     """Read-only AYAR redemption/subscription NAV diagnostics; no premium signal."""
     return await fetch_ayar_nav_snapshot()
 
+
+
+@app.get("/v1/research/ayar-trade-history")
+async def ayar_trade_history_diagnostics():
+    """Read-only recent AYAR trade-derived candles; never signal or execution eligible."""
+    return await asyncio.to_thread(fetch_ayar_trade_history_diagnostics)
 
 
 @app.get("/v1/council/ayar")
