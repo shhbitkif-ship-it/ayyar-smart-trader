@@ -153,15 +153,22 @@ def fetch_ayar_trade_history_diagnostics(days: int = 5) -> dict:
             if not trades:
                 daily_volume = daily_row.get("qTotTran5J")
                 daily_count = daily_row.get("zTotTran")
-                if (
-                    type(daily_volume) in (int, float)
-                    and math.isfinite(daily_volume)
-                    and daily_volume > 0
-                ) or (
-                    type(daily_count) in (int, float)
-                    and math.isfinite(daily_count)
-                    and daily_count > 0
-                ):
+                totals_valid = all(
+                    type(value) in (int, float) and math.isfinite(value) and value >= 0
+                    for value in (daily_volume, daily_count)
+                )
+                if not totals_valid:
+                    results.append({
+                        "date": date,
+                        "status": "UNAVAILABLE",
+                        "reason": "EMPTY_TRADE_HISTORY_WITH_MISSING_OR_INVALID_DAILY_TOTALS",
+                        "daily_volume": daily_volume,
+                        "daily_trade_count": daily_count,
+                        "trade_row_count": 0,
+                        "feed_completeness_verified": False,
+                    })
+                    continue
+                if daily_volume > 0 or daily_count > 0:
                     results.append({
                         "date": date,
                         "status": "UNAVAILABLE",
