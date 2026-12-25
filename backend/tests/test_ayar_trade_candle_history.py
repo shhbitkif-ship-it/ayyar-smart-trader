@@ -28,6 +28,9 @@ def test_reconciled_short_history_is_not_promoted_to_signal():
     }
     result = build_ayar_trade_candle_history([day], now=NOW)
     assert result["candle_count"] == 1
+    assert result["day_diagnostics"][0]["aggregation_reconciled"] is True
+    assert result["day_diagnostics"][0]["aggregated_volume"] == 10
+    assert result["day_diagnostics"][0]["aggregated_trade_count"] == 1
     assert "INSUFFICIENT_5M_EXECUTED_TRADE_HISTORY" in result["blockers"]
     assert "AUTHORITATIVE_AYAR_INSTRUMENT_IDENTITY_NOT_VERIFIED" in result["blockers"]
     assert result["gaps_filled"] is False
