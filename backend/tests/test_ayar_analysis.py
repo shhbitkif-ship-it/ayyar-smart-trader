@@ -99,7 +99,7 @@ def test_ayar_analysis_requires_volume():
     now = datetime.now(timezone.utc)
     rows = make_candles(now)
     rows[-1].volume = None
-    result = analyze_ayar_candles(rows, now=now)
+    result = analyze_ayar_candles(rows, now=now, identity=InstrumentIdentity('عیار', 'IRTKMOFD0001', 'صندوق طلای عیار مفید'))
     assert result["reason"] == "OHLC_AND_VOLUME_MUST_BE_FINITE_AND_PRESENT"
 
 
@@ -107,7 +107,7 @@ def test_ayar_analysis_requires_timezone_aware_timestamps():
     now = datetime.now(timezone.utc)
     rows = make_candles(now)
     rows[0].timestamp = rows[0].timestamp.replace(tzinfo=None)
-    result = analyze_ayar_candles(rows, now=now)
+    result = analyze_ayar_candles(rows, now=now, identity=InstrumentIdentity('عیار', 'IRTKMOFD0001', 'صندوق طلای عیار مفید'))
     assert result["reason"] == "CANDLE_TIMESTAMP_MUST_BE_TIMEZONE_AWARE"
 
 
@@ -121,7 +121,7 @@ def test_ayar_analysis_rejects_future_unclosed_candle():
     now = datetime.now(timezone.utc)
     rows = make_candles(now)
     rows[-1].timestamp = now + timedelta(minutes=1)
-    result = analyze_ayar_candles(rows, now=now)
+    result = analyze_ayar_candles(rows, now=now, identity=InstrumentIdentity('عیار', 'IRTKMOFD0001', 'صندوق طلای عیار مفید'))
     assert result["reason"] == "LATEST_CANDLE_IS_NOT_COMPLETED"
 
 
