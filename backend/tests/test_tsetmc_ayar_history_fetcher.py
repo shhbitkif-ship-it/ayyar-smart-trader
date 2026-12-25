@@ -16,6 +16,11 @@ def test_fetcher_uses_resolved_instrument_and_stops_after_minimum_history():
                 "lVal30": "صندوق طلای عیار مفید",
                 "insCode": "12345678901234567",
             }]}
+        if path.startswith("Instrument/GetInstrumentIdentity/"):
+            return {"instrumentIdentity": {
+                "insCode": "12345678901234567",
+                "cIsin": "IRTKMOFD0001",
+            }}
         if path.startswith("ClosingPrice/"):
             return {"closingPriceDaily": [
                 {"dEven": "20261224", "zTotTran": 10, "qTotTran5J": 100},
@@ -106,6 +111,11 @@ def test_fetcher_stops_when_total_wall_clock_deadline_expires():
                 "lVal30": "صندوق طلای عیار مفید",
                 "insCode": "12345678901234567",
             }]}
+        if path.startswith("Instrument/GetInstrumentIdentity/"):
+            return {"instrumentIdentity": {
+                "insCode": "12345678901234567",
+                "cIsin": "IRTKMOFD0001",
+            }}
         raise AssertionError("daily request must not start after deadline")
 
     with patch.object(fetcher, "_get_json", side_effect=fake_get_json), patch.object(
@@ -116,7 +126,7 @@ def test_fetcher_stops_when_total_wall_clock_deadline_expires():
             max_total_seconds=1,
         )
 
-    assert len(calls) == 1
+    assert len(calls) == 2
     assert calls[0][1] == 1.0
     assert result["status"] == "FETCH_DIAGNOSTIC_BLOCKED"
     assert result["blockers"] == ["TOTAL_FETCH_DEADLINE_EXCEEDED"]
@@ -149,6 +159,11 @@ def test_partial_trade_day_timeout_is_reported_and_blocks_history():
                 "lVal30": "صندوق طلای عیار مفید",
                 "insCode": "12345678901234567",
             }]}
+        if path.startswith("Instrument/GetInstrumentIdentity/"):
+            return {"instrumentIdentity": {
+                "insCode": "12345678901234567",
+                "cIsin": "IRTKMOFD0001",
+            }}
         if path.startswith("ClosingPrice/"):
             return {"closingPriceDaily": [
                 {"dEven": "20261224", "zTotTran": 10, "qTotTran5J": 100},
@@ -198,6 +213,11 @@ def test_invalid_trade_history_schema_is_reported_as_partial_failure():
                 "lVal30": "صندوق طلای عیار مفید",
                 "insCode": "12345678901234567",
             }]}
+        if path.startswith("Instrument/GetInstrumentIdentity/"):
+            return {"instrumentIdentity": {
+                "insCode": "12345678901234567",
+                "cIsin": "IRTKMOFD0001",
+            }}
         if path.startswith("ClosingPrice/"):
             return {"closingPriceDaily": [
                 {"dEven": "20261224", "zTotTran": 10, "qTotTran5J": 100},
@@ -224,16 +244,21 @@ def test_invalid_trade_history_schema_is_reported_as_partial_failure():
 
 
 def test_fetcher_requires_exact_authoritative_isin_from_instrument_payload():
-    with patch.object(
-        fetcher,
-        "_get_json",
-        return_value={"instrumentSearch": [{
-            "lVal18AFC": "عیار",
-            "cIsin": "IRWRMFD000000",
-            "lVal30": "صندوق طلای عیار مفید",
-            "insCode": "12345678901234567",
-        }]},
-    ):
+    def fake_get_json(path, timeout=8):
+        if path.startswith("Instrument/GetInstrumentSearch/"):
+            return {"instrumentSearch": [{
+                "lVal18AFC": "عیار",
+                "lVal30": "صندوق طلای عیار مفید",
+                "insCode": "12345678901234567",
+            }]}
+        if path.startswith("Instrument/GetInstrumentIdentity/"):
+            return {"instrumentIdentity": {
+                "insCode": "12345678901234567",
+                "cIsin": "IRWRMFD000000",
+            }}
+        raise AssertionError(path)
+
+    with patch.object(fetcher, "_get_json", side_effect=fake_get_json):
         result = fetcher.fetch_ayar_executed_trade_history()
 
     assert result["status"] == "FETCH_DIAGNOSTIC_BLOCKED"
@@ -245,20 +270,50 @@ def test_fetcher_requires_exact_authoritative_isin_from_instrument_payload():
     assert result["execution_enabled"] is False
 
 
-def test_fetcher_blocks_when_instrument_payload_omits_isin():
-    with patch.object(
-        fetcher,
-        "_get_json",
-        return_value={"instrumentSearch": [{
-            "lVal18AFC": "عیار",
-            "lVal30": "صندوق طلای عیار مفید",
-            "insCode": "12345678901234567",
-        }]},
-    ):
+def test_fetcher_blocks_when_identity_endpoint_omits_isin():
+    def fake_get_json(path, timeout=8):
+        if path.startswith("Instrument/GetInstrumentSearch/"):
+            return {"instrumentSearch": [{
+                "lVal18AFC": "عیار",
+                "lVal30": "صندوق طلای عیار مفید",
+                "insCode": "12345678901234567",
+            }]}
+        if path.startswith("Instrument/GetInstrumentIdentity/"):
+            return {"instrumentIdentity": {
+                "insCode": "12345678901234567",
+            }}
+        raise AssertionError(path)
+
+    with patch.object(fetcher, "_get_json", side_effect=fake_get_json):
         result = fetcher.fetch_ayar_executed_trade_history()
 
     assert result["status"] == "FETCH_DIAGNOSTIC_BLOCKED"
     assert result["blockers"] == ["INSTRUMENT_IDENTITY_INCOMPLETE"]
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+
+
+def test_fetcher_blocks_when_identity_endpoint_returns_another_instrument():
+    def fake_get_json(path, timeout=8):
+        if path.startswith("Instrument/GetInstrumentSearch/"):
+            return {"instrumentSearch": [{
+                "lVal18AFC": "عیار",
+                "lVal30": "صندوق طلای عیار مفید",
+                "insCode": "12345678901234567",
+            }]}
+        if path.startswith("Instrument/GetInstrumentIdentity/"):
+            return {"instrumentIdentity": {
+                "insCode": "99999999999999999",
+                "cIsin": "IRTKMOFD0001",
+            }}
+        raise AssertionError(path)
+
+    with patch.object(fetcher, "_get_json", side_effect=fake_get_json):
+        result = fetcher.fetch_ayar_executed_trade_history()
+
+    assert result["status"] == "FETCH_DIAGNOSTIC_BLOCKED"
+    assert result["blockers"] == ["INSTRUMENT_IDENTITY_CODE_MISMATCH"]
     assert result["decision"] == "WAIT"
     assert result["signal_eligible"] is False
     assert result["execution_enabled"] is False
