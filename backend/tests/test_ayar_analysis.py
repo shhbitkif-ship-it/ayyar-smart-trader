@@ -2,6 +2,19 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 from app.ayar_analysis import analyze_ayar_candles
+from app.session_calendar import SessionCalendar, SessionInterval
+from app.indicators import vwap
+
+
+def analyze(rows, now, **kwargs):
+    calendar = SessionCalendar(
+        timezone_name="Asia/Tehran",
+        source="unit-test-fixture",
+        version="fixture-v1",
+        retrieved_at=now,
+        sessions=[SessionInterval(rows[0].timestamp, rows[-1].timestamp + timedelta(minutes=5))],
+    )
+    return analyze_ayar_candles(rows, now=now, calendar=calendar, **kwargs)
 
 
 def make_candles(now, count=220, step=5, mode="up"):
@@ -30,7 +43,7 @@ def make_candles(now, count=220, step=5, mode="up"):
 
 def test_ayar_analysis_is_always_wait_and_never_eligible():
     now = datetime.now(timezone.utc)
-    result = analyze_ayar_candles(make_candles(now), now=now)
+    result = analyze(make_candles(now), now)
     assert result["symbol"] == "AYAR"
     assert result["decision"] == "WAIT"
     assert result["signal_eligible"] is False
@@ -42,21 +55,21 @@ def test_ayar_analysis_is_always_wait_and_never_eligible():
 
 def test_ayar_analysis_rejects_non_ayar_instrument():
     now = datetime.now(timezone.utc)
-    result = analyze_ayar_candles(make_candles(now), symbol="XAUUSD", now=now)
+    result = analyze(make_candles(now), now, symbol="XAUUSD")
     assert result["status"] == "BLOCKED"
     assert result["reason"] == "ONLY_AYAR_INSTRUMENT_IS_SUPPORTED"
 
 
 def test_ayar_analysis_rejects_insufficient_history():
     now = datetime.now(timezone.utc)
-    result = analyze_ayar_candles(make_candles(now, count=50), now=now)
+    result = analyze(make_candles(now, count=50), now)
     assert result["reason"] == "INSUFFICIENT_AYAR_INTRADAY_HISTORY"
 
 
 def test_ayar_analysis_rejects_stale_latest_candle():
     now = datetime.now(timezone.utc)
     rows = make_candles(now - timedelta(hours=1))
-    result = analyze_ayar_candles(rows, now=now)
+    result = analyze(rows, now)
     assert result["reason"] == "LATEST_AYAR_CANDLE_IS_STALE"
 
 
@@ -65,7 +78,7 @@ def test_ayar_analysis_rejects_intraday_gaps():
     rows = make_candles(now)
     for index in range(110, len(rows)):
         rows[index].timestamp += timedelta(minutes=10)
-    result = analyze_ayar_candles(rows, now=now + timedelta(minutes=10))
+    result = analyze(rows, now + timedelta(minutes=10))
     assert result["reason"] == "INTRADAY_HISTORY_CONTAINS_GAPS"
 
 
@@ -95,7 +108,7 @@ def test_ayar_analysis_requires_timezone_aware_timestamps():
 
 def test_ayar_analysis_rejects_incomplete_timeframe():
     now = datetime.now(timezone.utc)
-    result = analyze_ayar_candles(make_candles(now), timeframe="1m", now=now)
+    result = analyze(make_candles(now), now, timeframe="1m")
     assert result["reason"] == "ONLY_5M_RESEARCH_INTERVAL_IS_SUPPORTED"
 
 
@@ -105,3 +118,77 @@ def test_ayar_analysis_rejects_future_unclosed_candle():
     rows[-1].timestamp = now + timedelta(minutes=1)
     result = analyze_ayar_candles(rows, now=now)
     assert result["reason"] == "LATEST_CANDLE_IS_NOT_COMPLETED"
+
+
+def test_session_calendar_allows_only_declared_overnight_gap():
+    now = datetime.now(timezone.utc)
+    rows = make_candles(now, count=4)
+    rows[2].timestamp += timedelta(hours=12)
+    rows[3].timestamp += timedelta(hours=12)
+    calendar = SessionCalendar(
+        timezone_name="Asia/Tehran",
+        source="unit-test-fixture",
+        version="fixture-v1",
+        retrieved_at=now,
+        sessions=[
+            SessionInterval(rows[0].timestamp, rows[1].timestamp + timedelta(minutes=5)),
+            SessionInterval(rows[2].timestamp, rows[3].timestamp + timedelta(minutes=5)),
+        ],
+    )
+    from app.session_calendar import validate_session_calendar
+    reason, indices = validate_session_calendar(rows, calendar, now=now)
+    assert reason is None
+    assert indices == [0, 0, 1, 1]
+
+
+def test_session_calendar_rejects_missing_bar_inside_open_session():
+    now = datetime.now(timezone.utc)
+    rows = make_candles(now, count=4)
+    rows[2].timestamp += timedelta(minutes=5)
+    calendar = SessionCalendar(
+        timezone_name="Asia/Tehran",
+        source="unit-test-fixture",
+        version="fixture-v1",
+        retrieved_at=now,
+        sessions=[SessionInterval(rows[0].timestamp, rows[-1].timestamp + timedelta(minutes=5))],
+    )
+    from app.session_calendar import validate_session_calendar
+    reason, _ = validate_session_calendar(rows, calendar, now=now)
+    assert reason == "MISSING_CANDLE_INSIDE_CONTINUOUS_SESSION"
+
+
+def test_session_vwap_resets_at_new_session():
+    now = datetime.now(timezone.utc)
+    rows = make_candles(now, count=220)
+    boundary = 210
+    rows[boundary].timestamp += timedelta(hours=12)
+    for index in range(boundary + 1, len(rows)):
+        rows[index].timestamp += timedelta(hours=12)
+    calendar = SessionCalendar(
+        timezone_name="Asia/Tehran",
+        source="unit-test-fixture",
+        version="fixture-v1",
+        retrieved_at=now,
+        sessions=[
+            SessionInterval(rows[0].timestamp, rows[boundary - 1].timestamp + timedelta(minutes=5)),
+            SessionInterval(rows[boundary].timestamp, rows[-1].timestamp + timedelta(minutes=5)),
+        ],
+    )
+    result = analyze_ayar_candles(rows, now=now + timedelta(hours=12), calendar=calendar)
+    expected = vwap(
+        [row.high for row in rows[boundary:]],
+        [row.low for row in rows[boundary:]],
+        [row.close for row in rows[boundary:]],
+        [row.volume for row in rows[boundary:]],
+    )
+    assert result["status"] == "RESEARCH_ONLY"
+    assert result["indicators"]["vwap"] == round(expected, 6)
+
+
+def test_analysis_fails_closed_without_session_calendar():
+    now = datetime.now(timezone.utc)
+    result = analyze_ayar_candles(make_candles(now), now=now)
+    assert result["status"] == "BLOCKED"
+    assert result["reason"] == "SESSION_CALENDAR_MISSING"
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
