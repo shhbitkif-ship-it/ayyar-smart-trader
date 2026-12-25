@@ -246,7 +246,7 @@ def test_declared_oversized_response_is_rejected_before_reading():
             raise AssertionError("declared oversized response must be rejected")
 
 
-def test_ayar_session_diagnostics_use_noon_to_six_and_report_conflict_fields():
+def test_ayar_trade_timing_reports_observed_clock_range_without_session_assumptions():
     from app.tsetmc_trade_candles import _summarize_trade_timing_and_duplicates
 
     rows = [
@@ -262,11 +262,10 @@ def test_ayar_session_diagnostics_use_noon_to_six_and_report_conflict_fields():
     ]
 
     result = _summarize_trade_timing_and_duplicates(rows)
-    # The diagnostic counts all valid clock rows, including cancelled prints.
-    assert result["candidate_12_00_to_18_00_rows"] == 7
-    assert result["before_candidate_session_rows"] == 1
-    assert result["after_candidate_session_rows"] == 1
-    assert result["candidate_session_is_diagnostic_only"] is True
+    # Report observed clock coverage only; this does not establish session hours.
+    assert result["observed_clock_start"] == "115959"
+    assert result["observed_clock_end"] == "180001"
+    assert result["session_classification"] == "NOT_AVAILABLE_NO_AUTHORITATIVE_AYAR_CALENDAR"
     assert result["duplicate_nTran_groups"] == 3
     assert result["duplicate_nTran_rows"] == 3
     # Only non-cancelled duplicate quantities contribute to the executed sum.
