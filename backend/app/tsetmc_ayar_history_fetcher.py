@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 import urllib.parse
 import urllib.error
 import json
+import time
 
 from .tsetmc_trade_candles import (
     TsetmcResponseError,
@@ -21,19 +22,32 @@ from .tsetmc_trade_candles import (
 from .ayar_trade_candle_history import build_ayar_trade_candle_history
 
 
+class HistoryFetchDeadlineExceeded(Exception):
+    """Raised when the complete history retrieval exceeds its wall-clock budget."""
+
+
+def _bounded_request_timeout(*, deadline: float, request_timeout: int) -> float:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise HistoryFetchDeadlineExceeded
+    return min(float(request_timeout), remaining)
+
+
 def fetch_ayar_executed_trade_history(
     *,
     min_candles: int = 200,
     max_trading_days: int = 60,
     now: datetime | None = None,
     timeout: int = 8,
+    max_total_seconds: int = 20,
 ):
     """Fetch up to max_trading_days of AYAR trades, newest day first.
 
     Returns raw day payloads and a research-only history diagnostic. The
     max-day bound limits provider load; no pagination or missing data is
     inferred. The official ISIN, session calendar, and feed completeness
-    remain external approval gates.
+    remain external approval gates. max_total_seconds bounds the entire
+    multi-request operation, not merely each individual HTTP request.
     """
     evaluated_at = now or datetime.now(timezone.utc)
     if evaluated_at.tzinfo is None or evaluated_at.utcoffset() is None:
@@ -44,11 +58,14 @@ def fetch_ayar_executed_trade_history(
         raise ValueError("max_trading_days must be between 1 and 250")
     if type(timeout) is not int or not 1 <= timeout <= 30:
         raise ValueError("timeout must be between 1 and 30 seconds")
+    if type(max_total_seconds) is not int or not 1 <= max_total_seconds <= 120:
+        raise ValueError("max_total_seconds must be between 1 and 120 seconds")
 
+    deadline = time.monotonic() + max_total_seconds
     try:
         search = _get_json(
             "Instrument/GetInstrumentSearch/" + urllib.parse.quote("عیار"),
-            timeout=timeout,
+            timeout=_bounded_request_timeout(deadline=deadline, request_timeout=timeout),
         )
         rows = search if isinstance(search, list) else (
             search.get("instrumentSearch") or search.get("instrumentsearch") or []
@@ -72,7 +89,7 @@ def fetch_ayar_executed_trade_history(
 
         daily_payload = _get_json(
             f"ClosingPrice/GetClosingPriceDailyList/{instrument_id}/0",
-            timeout=timeout,
+            timeout=_bounded_request_timeout(deadline=deadline, request_timeout=timeout),
         )
         daily_rows = (
             daily_payload.get("closingPriceDaily", [])
@@ -99,7 +116,7 @@ def fetch_ayar_executed_trade_history(
             try:
                 payload = _get_json(
                     f"Trade/GetTradeHistory/{instrument_id}/{date}/false",
-                    timeout=timeout,
+                    timeout=_bounded_request_timeout(deadline=deadline, request_timeout=timeout),
                 )
                 trades = payload.get("tradeHistory") if isinstance(payload, dict) else None
                 if not isinstance(trades, list):
@@ -155,6 +172,8 @@ def fetch_ayar_executed_trade_history(
             "signal_eligible": False,
             "execution_enabled": False,
         }
+    except HistoryFetchDeadlineExceeded:
+        return _blocked("TOTAL_FETCH_DEADLINE_EXCEEDED", evaluated_at)
     except TsetmcResponseError as error:
         return _blocked(
             "TSETMC_RESPONSE_ERROR",
