@@ -85,7 +85,12 @@ def validate_session_calendar(
     previous_ts: datetime | None = None
     previous_session: int | None = None
     for candle in candles:
-        ts = candle.timestamp.astimezone(timezone.utc)
+        timestamp = getattr(candle, "timestamp", None)
+        if not isinstance(timestamp, datetime):
+            return "CANDLE_TIMESTAMP_INVALID", []
+        if timestamp.tzinfo is None or timestamp.utcoffset() is None:
+            return "CANDLE_TIMESTAMP_TIMEZONE_INVALID", []
+        ts = timestamp.astimezone(timezone.utc)
         close_time = ts + BAR_SIZE
         matches = [
             i for i, (start, end) in enumerate(normalized)

@@ -235,3 +235,45 @@ def test_analysis_rejects_symbol_only_identity():
         identity=InstrumentIdentity("عیار", "", "صندوق طلای عیار مفید"),
     )
     assert result["reason"] == "AYAR_INSTRUMENT_IDENTITY_INCOMPLETE"
+
+
+def test_session_calendar_rejects_naive_candle_timestamp():
+    from app.session_calendar import validate_session_calendar
+
+    now = datetime.now(timezone.utc)
+    rows = make_candles(now, count=4)
+    rows[1].timestamp = rows[1].timestamp.replace(tzinfo=None)
+    calendar = SessionCalendar(
+        timezone_name="Asia/Tehran",
+        source="unit-test-fixture",
+        version="fixture-v1",
+        retrieved_at=now,
+        sessions=[SessionInterval(
+            rows[0].timestamp,
+            rows[-1].timestamp + timedelta(minutes=5),
+        )],
+    )
+    reason, indices = validate_session_calendar(rows, calendar, now=now)
+    assert reason == "CANDLE_TIMESTAMP_TIMEZONE_INVALID"
+    assert indices == []
+
+
+def test_session_calendar_rejects_missing_candle_timestamp():
+    from app.session_calendar import validate_session_calendar
+
+    now = datetime.now(timezone.utc)
+    rows = make_candles(now, count=4)
+    rows[1].timestamp = None
+    calendar = SessionCalendar(
+        timezone_name="Asia/Tehran",
+        source="unit-test-fixture",
+        version="fixture-v1",
+        retrieved_at=now,
+        sessions=[SessionInterval(
+            rows[0].timestamp,
+            rows[-1].timestamp + timedelta(minutes=5),
+        )],
+    )
+    reason, indices = validate_session_calendar(rows, calendar, now=now)
+    assert reason == "CANDLE_TIMESTAMP_INVALID"
+    assert indices == []
