@@ -30,6 +30,8 @@ def validate_ayar_identity(identity: InstrumentIdentity | None) -> str | None:
     """Return a blocker reason; never infer identity from symbol text alone."""
     if identity is None:
         return "AYAR_INSTRUMENT_IDENTITY_MISSING"
+    if not isinstance(identity, InstrumentIdentity):
+        return "AYAR_INSTRUMENT_IDENTITY_INVALID"
     if not all(isinstance(value, str) and value.strip() for value in (
         identity.symbol, identity.isin, identity.instrument_name
     )):
