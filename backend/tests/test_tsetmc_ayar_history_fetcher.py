@@ -12,6 +12,7 @@ def test_fetcher_uses_resolved_instrument_and_stops_after_minimum_history():
         if path.startswith("Instrument/"):
             return {"instrumentSearch": [{
                 "lVal18AFC": "عیار",
+                "cIsin": "IRTKMOFD0001",
                 "lVal30": "صندوق طلای عیار مفید",
                 "insCode": "12345678901234567",
             }]}
@@ -101,6 +102,7 @@ def test_fetcher_stops_when_total_wall_clock_deadline_expires():
         if path.startswith("Instrument/"):
             return {"instrumentSearch": [{
                 "lVal18AFC": "عیار",
+                "cIsin": "IRTKMOFD0001",
                 "lVal30": "صندوق طلای عیار مفید",
                 "insCode": "12345678901234567",
             }]}
@@ -143,6 +145,7 @@ def test_partial_trade_day_timeout_is_reported_and_blocks_history():
         if path.startswith("Instrument/"):
             return {"instrumentSearch": [{
                 "lVal18AFC": "عیار",
+                "cIsin": "IRTKMOFD0001",
                 "lVal30": "صندوق طلای عیار مفید",
                 "insCode": "12345678901234567",
             }]}
@@ -191,6 +194,7 @@ def test_invalid_trade_history_schema_is_reported_as_partial_failure():
         if path.startswith("Instrument/"):
             return {"instrumentSearch": [{
                 "lVal18AFC": "عیار",
+                "cIsin": "IRTKMOFD0001",
                 "lVal30": "صندوق طلای عیار مفید",
                 "insCode": "12345678901234567",
             }]}
@@ -214,6 +218,47 @@ def test_invalid_trade_history_schema_is_reported_as_partial_failure():
         "reason": "TRADE_HISTORY_SCHEMA_INVALID",
     }]
     assert "ONE_OR_MORE_DAILY_TRADE_PAYLOADS_UNAVAILABLE" in result["blockers"]
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+
+
+def test_fetcher_requires_exact_authoritative_isin_from_instrument_payload():
+    with patch.object(
+        fetcher,
+        "_get_json",
+        return_value={"instrumentSearch": [{
+            "lVal18AFC": "عیار",
+            "cIsin": "IRWRMFD000000",
+            "lVal30": "صندوق طلای عیار مفید",
+            "insCode": "12345678901234567",
+        }]},
+    ):
+        result = fetcher.fetch_ayar_executed_trade_history()
+
+    assert result["status"] == "FETCH_DIAGNOSTIC_BLOCKED"
+    assert result["blockers"] == ["INSTRUMENT_ISIN_MISMATCH"]
+    assert result["diagnostics"]["expected_isin"] == "IRTKMOFD0001"
+    assert result["diagnostics"]["observed_isin"] == "IRWRMFD000000"
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+
+
+def test_fetcher_blocks_when_instrument_payload_omits_isin():
+    with patch.object(
+        fetcher,
+        "_get_json",
+        return_value={"instrumentSearch": [{
+            "lVal18AFC": "عیار",
+            "lVal30": "صندوق طلای عیار مفید",
+            "insCode": "12345678901234567",
+        }]},
+    ):
+        result = fetcher.fetch_ayar_executed_trade_history()
+
+    assert result["status"] == "FETCH_DIAGNOSTIC_BLOCKED"
+    assert result["blockers"] == ["INSTRUMENT_IDENTITY_INCOMPLETE"]
     assert result["decision"] == "WAIT"
     assert result["signal_eligible"] is False
     assert result["execution_enabled"] is False
