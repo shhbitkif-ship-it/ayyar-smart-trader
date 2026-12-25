@@ -9,7 +9,7 @@ def test_fetcher_uses_resolved_instrument_and_stops_after_minimum_history():
 
     def fake_get_json(path, timeout=8):
         calls.append(path)
-        if path.startswith("Instrument/"):
+        if path.startswith("Instrument/GetInstrumentSearch/"):
             return {"instrumentSearch": [{
                 "lVal18AFC": "عیار",
                 "cIsin": "IRTKMOFD0001",
@@ -53,6 +53,7 @@ def test_fetcher_uses_resolved_instrument_and_stops_after_minimum_history():
     assert result["trading_days_fetched"] == 1
     assert calls == [
         "Instrument/GetInstrumentSearch/%D8%B9%DB%8C%D8%A7%D8%B1",
+        "Instrument/GetInstrumentIdentity/12345678901234567",
         "ClosingPrice/GetClosingPriceDailyList/12345678901234567/0",
         "Trade/GetTradeHistory/12345678901234567/20261224/false",
     ]
@@ -104,7 +105,7 @@ def test_fetcher_stops_when_total_wall_clock_deadline_expires():
 
     def fake_get_json(path, timeout=8):
         calls.append((path, timeout))
-        if path.startswith("Instrument/"):
+        if path.startswith("Instrument/GetInstrumentSearch/"):
             return {"instrumentSearch": [{
                 "lVal18AFC": "عیار",
                 "cIsin": "IRTKMOFD0001",
@@ -119,7 +120,7 @@ def test_fetcher_stops_when_total_wall_clock_deadline_expires():
         raise AssertionError("daily request must not start after deadline")
 
     with patch.object(fetcher, "_get_json", side_effect=fake_get_json), patch.object(
-        fetcher.time, "monotonic", side_effect=[100.0, 100.0, 102.0]
+        fetcher.time, "monotonic", side_effect=[100.0, 100.0, 100.0, 102.0]
     ):
         result = fetcher.fetch_ayar_executed_trade_history(
             now=datetime(2026, 12, 24, 15, 0, tzinfo=timezone.utc),
@@ -152,7 +153,7 @@ def test_partial_trade_day_timeout_is_reported_and_blocks_history():
 
     def fake_get_json(path, timeout=8):
         calls.append(path)
-        if path.startswith("Instrument/"):
+        if path.startswith("Instrument/GetInstrumentSearch/"):
             return {"instrumentSearch": [{
                 "lVal18AFC": "عیار",
                 "cIsin": "IRTKMOFD0001",
@@ -206,7 +207,7 @@ def test_invalid_trade_history_schema_is_reported_as_partial_failure():
 
     def fake_get_json(path, timeout=8):
         calls.append(path)
-        if path.startswith("Instrument/"):
+        if path.startswith("Instrument/GetInstrumentSearch/"):
             return {"instrumentSearch": [{
                 "lVal18AFC": "عیار",
                 "cIsin": "IRTKMOFD0001",
