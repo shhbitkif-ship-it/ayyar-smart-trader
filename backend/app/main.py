@@ -1,6 +1,6 @@
 import asyncio
 from datetime import datetime, timezone
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from .engine import evaluate
 from .schemas import Candle, EvaluateRequest, SignalResponse
 from .verified_market_data import fetch_server_verified_candles
@@ -9,6 +9,7 @@ from .tsetmc_ayar import fetch_ayar_shadow_quote
 from .iran_gold_etfs import fetch_iran_gold_etfs
 from .tsetmc_ayar_microstructure import fetch_ayar_microstructure
 from .tsetmc_ayar_nav import fetch_ayar_nav_snapshot
+from .tsetmc_ayar_history_fetcher import fetch_ayar_executed_trade_history
 from .config import DEFAULT_RISK_PER_TRADE, MAX_DAILY_LOSS, MAX_DRAWDOWN
 from .risk import PositionSizeRequest, calculate_position_size, TradePlanRequest, validate_trade_plan, AtrTradePlanRequest, build_atr_trade_plan, PortfolioRiskRequest, evaluate_portfolio_risk
 from .backtest import BacktestRequest, WalkForwardRequest, backtest, run_walk_forward_backtest
@@ -60,6 +61,19 @@ async def ayar_market_microstructure():
 async def ayar_nav_snapshot():
     """Read-only AYAR redemption/subscription NAV diagnostics; no premium signal."""
     return await fetch_ayar_nav_snapshot()
+
+
+@app.get("/v1/research/ayar-trade-history")
+def ayar_trade_history_research(
+    min_candles: int = Query(default=200, ge=1, le=1000),
+    max_trading_days: int = Query(default=10, ge=1, le=20),
+):
+    """Fetch bounded TSETMC executed-trade history for AYAR; research-only, always WAIT."""
+    return fetch_ayar_executed_trade_history(
+        min_candles=min_candles,
+        max_trading_days=max_trading_days,
+        timeout=5,
+    )
 
 
 @app.get("/v1/market/iran-gold-context")
