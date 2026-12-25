@@ -1,0 +1,117 @@
+from datetime import datetime, timedelta, timezone
+
+from app.ayar_reconciliation import (
+    BookLevel, DailyTradeSummary, OrderBook, ReconciliationPolicy,
+    TimedValue, Trade, reconcile_ayar_market,
+)
+from app.instrument_identity import InstrumentIdentity
+
+NOW = datetime(2026, 12, 25, 10, 0, tzinfo=timezone.utc)
+IDENTITY = InstrumentIdentity("عیار", "IRTKMOFD0001", "صندوق طلای عیار مفید")
+POLICY = ReconciliationPolicy(
+    max_observation_age=timedelta(minutes=2),
+    max_cross_source_skew=timedelta(seconds=30),
+    max_quote_nav_premium_pct=2.0,
+    max_spread_pct=1.0,
+    max_trade_volume_difference=0.01,
+    max_trade_value_difference=1.0,
+)
+
+
+def valid_inputs(**overrides):
+    quote = TimedValue("exchange", "AYAR-ID", NOW, 102.0, "IRT")
+    nav = TimedValue("exchange-nav", "AYAR-ID", NOW, 100.0, "IRT")
+    book = OrderBook(
+        "exchange-book", "AYAR-ID", NOW,
+        bids=[BookLevel(101.5, 100)],
+        asks=[BookLevel(102.5, 120)],
+    )
+    trades = [
+        Trade("t1", "AYAR-ID", NOW - timedelta(seconds=10), 101.0, 10.0),
+        Trade("t2", "AYAR-ID", NOW - timedelta(seconds=5), 102.0, 10.0),
+    ]
+    summary = DailyTradeSummary("exchange-daily", "AYAR-ID", "2026-12-25", 2, 20.0, 2030.0)
+    values = dict(
+        identity=IDENTITY, quote=quote, nav=nav, order_book=book,
+        trades=trades, daily_summary=summary, policy=POLICY, now=NOW,
+    )
+    values.update(overrides)
+    return values
+
+
+def test_reconciles_consistent_inputs_but_never_approves_signal():
+    result = reconcile_ayar_market(**valid_inputs())
+    assert result["status"] == "RECONCILED_SHAPE_ONLY"
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+    assert result["entry"] is result["stop_loss"] is result["take_profit"] is None
+
+
+def test_blocks_missing_observation():
+    result = reconcile_ayar_market(**valid_inputs(nav=None))
+    assert result["reason"] == "REQUIRED_MARKET_OBSERVATION_MISSING"
+
+
+def test_blocks_instrument_mismatch():
+    values = valid_inputs()
+    values["nav"] = TimedValue("other", "OTHER-ID", NOW, 100.0, "IRT")
+    result = reconcile_ayar_market(**values)
+    assert result["reason"] == "SOURCE_INSTRUMENT_ID_MISMATCH"
+
+
+def test_blocks_quote_nav_unit_mismatch():
+    values = valid_inputs()
+    values["nav"] = TimedValue("exchange-nav", "AYAR-ID", NOW, 100.0, "RIAL")
+    result = reconcile_ayar_market(**values)
+    assert result["reason"] == "QUOTE_NAV_UNIT_MISMATCH"
+
+
+def test_blocks_stale_or_skewed_observations():
+    values = valid_inputs()
+    values["nav"] = TimedValue("exchange-nav", "AYAR-ID", NOW - timedelta(minutes=5), 100.0, "IRT")
+    result = reconcile_ayar_market(**values)
+    assert result["reason"] == "OBSERVATION_STALE_OR_FUTURE_DATED"
+
+
+def test_blocks_excessive_quote_nav_premium():
+    values = valid_inputs()
+    values["quote"] = TimedValue("exchange", "AYAR-ID", NOW, 110.0, "IRT")
+    result = reconcile_ayar_market(**values)
+    assert result["reason"] == "QUOTE_NAV_PREMIUM_OUTSIDE_POLICY"
+
+
+def test_blocks_crossed_order_book():
+    values = valid_inputs()
+    values["order_book"] = OrderBook(
+        "exchange-book", "AYAR-ID", NOW,
+        bids=[BookLevel(103, 10)], asks=[BookLevel(102, 10)],
+    )
+    result = reconcile_ayar_market(**values)
+    assert result["reason"] == "ORDER_BOOK_CROSSED_OR_LOCKED"
+
+
+def test_blocks_duplicate_trade_ids():
+    values = valid_inputs()
+    values["trades"] = [values["trades"][0], values["trades"][0]]
+    result = reconcile_ayar_market(**values)
+    assert result["reason"] == "DUPLICATE_TRADE_ID"
+
+
+def test_blocks_daily_trade_count_or_value_mismatch():
+    values = valid_inputs()
+    values["daily_summary"] = DailyTradeSummary("exchange-daily", "AYAR-ID", "2026-12-25", 3, 20.0, 2030.0)
+    result = reconcile_ayar_market(**values)
+    assert result["reason"] == "DAILY_TRADE_COUNT_MISMATCH"
+
+    values = valid_inputs()
+    values["daily_summary"] = DailyTradeSummary("exchange-daily", "AYAR-ID", "2026-12-25", 2, 20.0, 2200.0)
+    result = reconcile_ayar_market(**values)
+    assert result["reason"] == "DAILY_TRADE_VALUE_MISMATCH"
+
+
+def test_blocks_missing_policy_and_bad_evaluation_time():
+    values = valid_inputs(policy=None)
+    assert reconcile_ayar_market(**values)["reason"] == "RECONCILIATION_POLICY_MISSING"
+    values = valid_inputs(now=datetime(2026, 12, 25, 10, 0))
+    assert reconcile_ayar_market(**values)["reason"] == "EVALUATION_TIME_MUST_BE_TIMEZONE_AWARE"
