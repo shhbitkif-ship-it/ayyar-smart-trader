@@ -33,7 +33,6 @@ def test_fetcher_uses_resolved_instrument_and_stops_after_minimum_history():
     diagnostic = {
         "candle_count": 200,
         "blockers": [
-            "AUTHORITATIVE_AYAR_INSTRUMENT_IDENTITY_NOT_VERIFIED",
             "OFFICIAL_SESSION_AND_HOLIDAY_CALENDAR_NOT_CONNECTED",
         ],
         "decision": "WAIT",
@@ -61,6 +60,7 @@ def test_fetcher_uses_resolved_instrument_and_stops_after_minimum_history():
     assert result["signal_eligible"] is False
     assert result["execution_enabled"] is False
     assert "OFFICIAL_SESSION_AND_HOLIDAY_CALENDAR_NOT_CONNECTED" in result["blockers"]
+    assert "AUTHORITATIVE_AYAR_INSTRUMENT_IDENTITY_NOT_VERIFIED" not in result["blockers"]
 
 
 def test_fetcher_blocks_ambiguous_instrument_search():
@@ -315,6 +315,57 @@ def test_fetcher_blocks_when_identity_endpoint_returns_another_instrument():
 
     assert result["status"] == "FETCH_DIAGNOSTIC_BLOCKED"
     assert result["blockers"] == ["INSTRUMENT_IDENTITY_CODE_MISMATCH"]
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+
+
+
+def test_verified_tsetmc_identity_is_forwarded_to_history_builder():
+    from unittest.mock import Mock
+
+    def fake_get_json(path, timeout=8):
+        if path.startswith("Instrument/GetInstrumentSearch/"):
+            return {"instrumentSearch": [{
+                "lVal18AFC": "عیار",
+                "lVal30": "صندوق طلای عیار مفید",
+                "insCode": "12345678901234567",
+            }]}
+        if path.startswith("Instrument/GetInstrumentIdentity/"):
+            return {"instrumentIdentity": {
+                "insCode": "12345678901234567",
+                "cIsin": "IRTKMOFD0001",
+            }}
+        if path.startswith("ClosingPrice/"):
+            return {"closingPriceDaily": [
+                {"dEven": "20261224", "zTotTran": 0, "qTotTran5J": 0},
+            ]}
+        if path.startswith("Trade/"):
+            return {"tradeHistory": []}
+        raise AssertionError(path)
+
+    diagnostic = {
+        "candle_count": 0,
+        "blockers": ["OFFICIAL_SESSION_AND_HOLIDAY_CALENDAR_NOT_CONNECTED"],
+        "decision": "WAIT",
+        "signal_eligible": False,
+        "execution_enabled": False,
+    }
+    builder = Mock(return_value=diagnostic)
+    with patch.object(fetcher, "_get_json", side_effect=fake_get_json), patch.object(
+        fetcher, "build_ayar_trade_candle_history", builder
+    ):
+        result = fetcher.fetch_ayar_executed_trade_history(
+            now=datetime(2026, 12, 24, 15, 0, tzinfo=timezone.utc),
+            max_trading_days=1,
+        )
+
+    assert builder.call_count == 2
+    assert all(
+        call.kwargs.get("authoritative_identity_verified") is True
+        for call in builder.call_args_list
+    )
+    assert "OFFICIAL_SESSION_AND_HOLIDAY_CALENDAR_NOT_CONNECTED" in result["blockers"]
     assert result["decision"] == "WAIT"
     assert result["signal_eligible"] is False
     assert result["execution_enabled"] is False

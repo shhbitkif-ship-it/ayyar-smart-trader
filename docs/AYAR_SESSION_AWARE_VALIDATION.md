@@ -59,3 +59,14 @@ Until calendar provenance, exact AYAR identity, source completeness, official da
 - `execution_enabled` remains `false`.
 - Entry, stop-loss, and take-profit remain null.
 - No live trading or production deployment is authorized by this specification.
+
+
+## AYAR-specific schedule caution (reviewed 2026-12-25)
+
+A Tehran Stock Exchange schedule change reported for 1405/10/08 (2026-12-29) extends continuous trading to 13:00 for specified market groups. The published list names equity markets I/II, professional investment, equity/mixed-fund markets, and derivatives; it does not establish that the AYAR gold fund follows that schedule. Do not apply the general TSE hours or the 13:00 close to AYAR without an authoritative instrument-to-market-segment mapping and a schedule notice explicitly covering that segment.
+
+Research references reviewed:
+- https://www.tgju.org/news/4039187/
+- https://www.porsoud.ir/news/tehran-trading-hours-13-8-dey-1405
+
+These are secondary reports of the exchange notice, not a machine-readable official calendar. They are evidence that schedules can change, not an acceptable production calendar source. The runtime calendar must remain supplied from a versioned authoritative source; until that exists, AYAR session validation stays blocked.

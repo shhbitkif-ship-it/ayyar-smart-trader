@@ -13,7 +13,10 @@ from .tsetmc_trade_candles import (
 )
 
 
-def build_ayar_trade_candle_history(trading_days, *, now=None, min_candles=200):
+def build_ayar_trade_candle_history(
+    trading_days, *, now=None, min_candles=200,
+    authoritative_identity_verified=False,
+):
     """Assemble complete 5m bars only for days reconciling to TSETMC daily totals.
 
     Each item must contain date (YYYYMMDD), daily_row, and trades (raw
@@ -101,8 +104,9 @@ def build_ayar_trade_candle_history(trading_days, *, now=None, min_candles=200):
             blockers.append("LATEST_5M_CANDLE_STALE_OR_FUTURE_DATED")
 
     # These external gates are deliberately not inferred from daily totals.
+    if authoritative_identity_verified is not True:
+        blockers.append("AUTHORITATIVE_AYAR_INSTRUMENT_IDENTITY_NOT_VERIFIED")
     blockers.extend([
-        "AUTHORITATIVE_AYAR_INSTRUMENT_IDENTITY_NOT_VERIFIED",
         "OFFICIAL_SESSION_AND_HOLIDAY_CALENDAR_NOT_CONNECTED",
         "FULL_SESSION_TRADE_FEED_COMPLETENESS_NOT_PROVEN",
     ])
