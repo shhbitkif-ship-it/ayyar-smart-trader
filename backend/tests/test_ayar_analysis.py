@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from app.ayar_analysis import analyze_ayar_candles
 from app.session_calendar import SessionCalendar, SessionInterval
 from app.indicators import vwap
+from app.instrument_identity import InstrumentIdentity
 
 
 def analyze(rows, now, **kwargs):
@@ -14,7 +15,11 @@ def analyze(rows, now, **kwargs):
         retrieved_at=now,
         sessions=[SessionInterval(rows[0].timestamp, rows[-1].timestamp + timedelta(minutes=5))],
     )
-    return analyze_ayar_candles(rows, now=now, calendar=calendar, **kwargs)
+    return analyze_ayar_candles(
+        rows, now=now, calendar=calendar,
+        identity=InstrumentIdentity("عیار", "IRTKMOFD0001", "صندوق طلای عیار مفید"),
+        **kwargs
+    )
 
 
 def make_candles(now, count=220, step=5, mode="up"):
@@ -86,7 +91,7 @@ def test_ayar_analysis_rejects_duplicate_timestamps():
     now = datetime.now(timezone.utc)
     rows = make_candles(now)
     rows[-1].timestamp = rows[-2].timestamp
-    result = analyze_ayar_candles(rows, now=now)
+    result = analyze_ayar_candles(rows, now=now, identity=InstrumentIdentity('عیار', 'IRTKMOFD0001', 'صندوق طلای عیار مفید'))
     assert result["reason"] == "CANDLE_TIMESTAMPS_MUST_BE_STRICTLY_INCREASING"
 
 
@@ -175,7 +180,7 @@ def test_session_vwap_resets_at_new_session():
             SessionInterval(rows[boundary].timestamp, rows[-1].timestamp + timedelta(minutes=5)),
         ],
     )
-    result = analyze_ayar_candles(rows, now=now + timedelta(hours=12), calendar=calendar)
+    result = analyze_ayar_candles(rows, now=now + timedelta(hours=12), calendar=calendar, identity=InstrumentIdentity('عیار', 'IRTKMOFD0001', 'صندوق طلای عیار مفید'))
     expected = vwap(
         [row.high for row in rows[boundary:]],
         [row.low for row in rows[boundary:]],
@@ -188,7 +193,7 @@ def test_session_vwap_resets_at_new_session():
 
 def test_analysis_fails_closed_without_session_calendar():
     now = datetime.now(timezone.utc)
-    result = analyze_ayar_candles(make_candles(now), now=now)
+    result = analyze_ayar_candles(make_candles(now), now=now, identity=InstrumentIdentity('عیار', 'IRTKMOFD0001', 'صندوق طلای عیار مفید'))
     assert result["status"] == "BLOCKED"
     assert result["reason"] == "SESSION_CALENDAR_MISSING"
     assert result["decision"] == "WAIT"
@@ -209,3 +214,24 @@ def test_session_calendar_rejects_stale_provenance():
     from app.session_calendar import validate_session_calendar
     reason, _ = validate_session_calendar(rows, calendar, now=now)
     assert reason == "SESSION_CALENDAR_STALE_OR_FUTURE_DATED"
+
+
+
+def test_analysis_rejects_wrong_ayar_isin():
+    now = datetime.now(timezone.utc)
+    result = analyze_ayar_candles(
+        make_candles(now), now=now,
+        identity=InstrumentIdentity("عیار", "IRTKMOFD9999", "صندوق طلای عیار مفید"),
+    )
+    assert result["status"] == "BLOCKED"
+    assert result["reason"] == "INSTRUMENT_ISIN_MISMATCH"
+    assert result["decision"] == "WAIT"
+
+
+def test_analysis_rejects_symbol_only_identity():
+    now = datetime.now(timezone.utc)
+    result = analyze_ayar_candles(
+        make_candles(now), now=now,
+        identity=InstrumentIdentity("عیار", "", "صندوق طلای عیار مفید"),
+    )
+    assert result["reason"] == "AYAR_INSTRUMENT_IDENTITY_INCOMPLETE"
