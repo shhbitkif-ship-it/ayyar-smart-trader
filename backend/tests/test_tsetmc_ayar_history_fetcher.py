@@ -33,7 +33,6 @@ def test_fetcher_uses_resolved_instrument_and_stops_after_minimum_history():
     diagnostic = {
         "candle_count": 200,
         "blockers": [
-            "AUTHORITATIVE_AYAR_INSTRUMENT_IDENTITY_NOT_VERIFIED",
             "OFFICIAL_SESSION_AND_HOLIDAY_CALENDAR_NOT_CONNECTED",
         ],
         "decision": "WAIT",
@@ -61,6 +60,7 @@ def test_fetcher_uses_resolved_instrument_and_stops_after_minimum_history():
     assert result["signal_eligible"] is False
     assert result["execution_enabled"] is False
     assert "OFFICIAL_SESSION_AND_HOLIDAY_CALENDAR_NOT_CONNECTED" in result["blockers"]
+    assert "AUTHORITATIVE_AYAR_INSTRUMENT_IDENTITY_NOT_VERIFIED" not in result["blockers"]
 
 
 def test_fetcher_blocks_ambiguous_instrument_search():
