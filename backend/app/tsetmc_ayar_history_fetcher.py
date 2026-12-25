@@ -20,6 +20,11 @@ from .tsetmc_trade_candles import (
     _normalize,
 )
 from .ayar_trade_candle_history import build_ayar_trade_candle_history
+from .instrument_identity import (
+    AYAR_ISIN,
+    InstrumentIdentity,
+    validate_ayar_identity,
+)
 
 
 class HistoryFetchDeadlineExceeded(Exception):
@@ -85,6 +90,19 @@ def fetch_ayar_executed_trade_history(
                 match_count=len(matches),
             )
         instrument = matches[0]
+        identity = InstrumentIdentity(
+            symbol=str(instrument.get("lVal18AFC") or ""),
+            isin=str(instrument.get("cIsin") or ""),
+            instrument_name=str(instrument.get("lVal30") or ""),
+        )
+        identity_blocker = validate_ayar_identity(identity)
+        if identity_blocker:
+            return _blocked(
+                identity_blocker,
+                evaluated_at,
+                expected_isin=AYAR_ISIN,
+                observed_isin=str(instrument.get("cIsin") or ""),
+            )
         instrument_id = str(instrument["insCode"])
 
         daily_payload = _get_json(
