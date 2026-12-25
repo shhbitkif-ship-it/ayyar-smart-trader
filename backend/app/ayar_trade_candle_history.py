@@ -59,6 +59,31 @@ def build_ayar_trade_candle_history(trading_days, *, now=None, min_candles=200):
         if quality.get("unknown_cancellation_rows", 0) or quality.get("invalid_rows", 0):
             blockers.append("TRADE_ROWS_INVALID_OR_CANCELLATION_UNKNOWN")
             continue
+
+        # Independently reconcile the generated OHLCV against the same daily
+        # totals. This catches any loss or duplication during aggregation.
+        aggregated_volume = sum(candle.get("volume", 0) for candle in candles)
+        aggregated_trade_count = sum(candle.get("trade_count", 0) for candle in candles)
+        expected_volume = reconciliation.get("candidate_executed_quantity_sum")
+        expected_count = reconciliation.get("candidate_executed_trade_count")
+        if aggregated_volume != expected_volume or aggregated_trade_count != expected_count:
+            blockers.append("AGGREGATED_CANDLES_DO_NOT_RECONCILE_TO_DAILY_TOTALS")
+            continue
+        malformed_candle = any(
+            candle.get("interval_minutes") != 5
+            or candle.get("price_unit") != "RIAL_PER_UNIT"
+            or candle.get("volume_unit") != "TSETMC_QTITTRAN"
+            or not isinstance(candle.get("timestamp"), str)
+            for candle in candles
+        )
+        if malformed_candle:
+            blockers.append("AGGREGATED_CANDLE_SCHEMA_OR_UNITS_INVALID")
+            continue
+        day_diagnostics[-1].update({
+            "aggregated_volume": aggregated_volume,
+            "aggregated_trade_count": aggregated_trade_count,
+            "aggregation_reconciled": True,
+        })
         assembled.extend(candles)
 
     assembled.sort(key=lambda candle: candle["timestamp"])
