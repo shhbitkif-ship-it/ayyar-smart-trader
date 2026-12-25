@@ -161,13 +161,30 @@ jobs:
                   assert -30 <= nav_age <= 1200, (nav_age, ayar)
                   quote_at = datetime.fromisoformat(ayar["quote_at"].replace("Z", "+00:00"))
                   assert abs((quote_at - nav_at).total_seconds()) <= 300, ayar
-          print("AYAR production snapshot:", json.dumps({
-              "status": ayar_status,
+          discovery = get("/v1/market/ayar/discovery")
+          assert discovery.get("execution_enabled") is False, discovery
+          discovery_status = discovery.get("status")
+          assert discovery_status in {"IDENTIFIED", "UNAVAILABLE"}, discovery
+
+          # Keep API availability separate from AYAR market-feed availability.
+          # Print only bounded diagnostic fields; never dump raw upstream payloads.
+          print("API_SMOKE_STATUS: PASSED")
+          print("AYAR_FEED_DIAGNOSTIC:", json.dumps({
+              "snapshot_status": ayar_status,
+              "discovery_status": discovery_status,
+              "discovery_reason": discovery.get("reason"),
+              "discovery_failure_class": discovery.get("failure_class"),
+              "discovery_endpoint_host": discovery.get("endpoint_host"),
+              "discovery_attempts": discovery.get("attempts"),
+              "snapshot_reason": ayar.get("reason"),
+              "snapshot_failure_class": ayar.get("failure_class"),
               "failed_endpoints": ayar.get("failed_endpoints"),
               "endpoint_diagnostics": ayar.get("endpoint_diagnostics"),
               "signal_eligible": ayar.get("signal_eligible"),
               "execution_enabled": ayar.get("execution_enabled")
           }, ensure_ascii=False))
+          if ayar_status != "LIVE" or discovery_status != "IDENTIFIED":
+              print("WARNING: AYAR_FEED_NOT_LIVE; API health passed, but AYAR live market data is not verified.")
           
           policy = get("/v1/risk/policy")
           assert policy.get("execution_enabled") is False, policy
