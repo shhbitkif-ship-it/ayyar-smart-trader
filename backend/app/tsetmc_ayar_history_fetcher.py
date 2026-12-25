@@ -90,9 +90,34 @@ def fetch_ayar_executed_trade_history(
                 match_count=len(matches),
             )
         instrument = matches[0]
+        instrument_id = str(instrument["insCode"])
+        # TSETMC search results may omit cIsin; obtain the identity from the
+        # dedicated identity endpoint instead of treating a missing search
+        # field as an authoritative mismatch.
+        identity_payload = _get_json(
+            f"Instrument/GetInstrumentIdentity/{instrument_id}",
+            timeout=_bounded_request_timeout(deadline=deadline, request_timeout=timeout),
+        )
+        identity_rows = (
+            identity_payload.get("instrumentIdentity")
+            if isinstance(identity_payload, dict) else None
+        )
+        if not isinstance(identity_rows, dict):
+            return _blocked(
+                "AUTHORITATIVE_INSTRUMENT_IDENTITY_PAYLOAD_UNAVAILABLE",
+                evaluated_at,
+                source_instrument_id=instrument_id,
+            )
+        if str(identity_rows.get("insCode") or "") != instrument_id:
+            return _blocked(
+                "INSTRUMENT_IDENTITY_CODE_MISMATCH",
+                evaluated_at,
+                source_instrument_id=instrument_id,
+                identity_instrument_id=str(identity_rows.get("insCode") or ""),
+            )
         identity = InstrumentIdentity(
             symbol=str(instrument.get("lVal18AFC") or ""),
-            isin=str(instrument.get("cIsin") or ""),
+            isin=str(identity_rows.get("cIsin") or ""),
             instrument_name=str(instrument.get("lVal30") or ""),
         )
         identity_blocker = validate_ayar_identity(identity)
@@ -101,9 +126,8 @@ def fetch_ayar_executed_trade_history(
                 identity_blocker,
                 evaluated_at,
                 expected_isin=AYAR_ISIN,
-                observed_isin=str(instrument.get("cIsin") or ""),
+                observed_isin=str(identity_rows.get("cIsin") or ""),
             )
-        instrument_id = str(instrument["insCode"])
 
         daily_payload = _get_json(
             f"ClosingPrice/GetClosingPriceDailyList/{instrument_id}/0",
