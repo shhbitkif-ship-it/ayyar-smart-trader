@@ -137,13 +137,43 @@ def fetch_ayar_executed_trade_history(
             daily_payload.get("closingPriceDaily", [])
             if isinstance(daily_payload, dict) else []
         )
+        if not isinstance(daily_rows, list):
+            return _blocked(
+                "DAILY_TRADING_HISTORY_SCHEMA_INVALID",
+                evaluated_at,
+                source_instrument_id=instrument_id,
+                daily_response_type=type(daily_payload).__name__,
+            )
         by_date = {}
+        duplicate_daily_dates = set()
+        invalid_daily_rows = 0
         for row in daily_rows:
             if not isinstance(row, dict):
+                invalid_daily_rows += 1
                 continue
             date = str(row.get("dEven") or "")
-            if len(date) == 8 and date.isdigit():
-                by_date.setdefault(date, row)
+            if len(date) != 8 or not date.isdigit():
+                invalid_daily_rows += 1
+                continue
+            if date in by_date:
+                duplicate_daily_dates.add(date)
+                continue
+            by_date[date] = row
+        if duplicate_daily_dates:
+            return _blocked(
+                "DUPLICATE_DAILY_SUMMARY_DATE",
+                evaluated_at,
+                source_instrument_id=instrument_id,
+                duplicate_dates=sorted(duplicate_daily_dates, reverse=True),
+                invalid_daily_rows=invalid_daily_rows,
+            )
+        if invalid_daily_rows:
+            return _blocked(
+                "DAILY_TRADING_HISTORY_ROWS_INVALID",
+                evaluated_at,
+                source_instrument_id=instrument_id,
+                invalid_daily_rows=invalid_daily_rows,
+            )
         dates = sorted(by_date, reverse=True)[:max_trading_days]
         if not dates:
             return _blocked(
