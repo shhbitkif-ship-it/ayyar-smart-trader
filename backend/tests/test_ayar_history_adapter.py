@@ -96,7 +96,7 @@ def test_session_grid_mismatch_blocks_conversion():
         version="fixture-v1",
         retrieved_at=NOW,
         sessions=[SessionInterval(
-            values["calendar"].sessions[0].start + timedelta(minutes=1),
+            values["calendar"].sessions[0].start - timedelta(minutes=4),
             values["calendar"].sessions[0].end,
         )],
     )
