@@ -10,6 +10,7 @@ import math
 from typing import Any, Sequence
 
 from .indicators import atr, ema, macd, rsi, vwap
+from .instrument_identity import InstrumentIdentity, validate_ayar_identity
 from .session_calendar import SessionCalendar, validate_session_calendar
 
 
@@ -43,17 +44,22 @@ def analyze_ayar_candles(
     timeframe: str = SUPPORTED_TIMEFRAME,
     now: datetime | None = None,
     calendar: SessionCalendar | None = None,
+    identity: InstrumentIdentity | None = None,
 ) -> dict[str, Any]:
     """Analyze verified-shape AYAR 5m candles; always fail closed to WAIT.
 
     Candle objects must expose timestamp, open, high, low, close, and volume.
-    The caller remains responsible for source provenance and instrument identity.
+    Identity must be supplied from a verified reference-data payload. The current
+    allowlist is a strict gate, not proof that any market feed is live or official.
     """
     now = now or datetime.now(timezone.utc)
     if now.tzinfo is None or now.utcoffset() is None:
         return _blocked("EVALUATION_TIME_MUST_BE_TIMEZONE_AWARE")
     if symbol.strip().upper() != "AYAR":
         return _blocked("ONLY_AYAR_INSTRUMENT_IS_SUPPORTED")
+    identity_error = validate_ayar_identity(identity)
+    if identity_error:
+        return _blocked(identity_error, count=len(candles))
     if timeframe != SUPPORTED_TIMEFRAME:
         return _blocked("ONLY_5M_RESEARCH_INTERVAL_IS_SUPPORTED")
     if len(candles) < MIN_CANDLES:
