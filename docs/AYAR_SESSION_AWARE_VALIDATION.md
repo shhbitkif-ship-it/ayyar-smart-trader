@@ -60,7 +60,6 @@ Until calendar provenance, exact AYAR identity, source completeness, official da
 - Entry, stop-loss, and take-profit remain null.
 - No live trading or production deployment is authorized by this specification.
 
-
 ## AYAR-specific schedule caution (reviewed 2026-12-25)
 
 A Tehran Stock Exchange schedule change reported for 1405/10/08 (2026-12-29) extends continuous trading to 13:00 for specified market groups. The published list names equity markets I/II, professional investment, equity/mixed-fund markets, and derivatives; it does not establish that the AYAR gold fund follows that schedule. Do not apply the general TSE hours or the 13:00 close to AYAR without an authoritative instrument-to-market-segment mapping and a schedule notice explicitly covering that segment.
@@ -70,3 +69,21 @@ Research references reviewed:
 - https://www.porsoud.ir/news/tehran-trading-hours-13-8-dey-1405
 
 These are secondary reports of the exchange notice, not a machine-readable official calendar. They are evidence that schedules can change, not an acceptable production calendar source. The runtime calendar must remain supplied from a versioned authoritative source; until that exists, AYAR session validation stays blocked.
+
+## Instrument identifier provenance warning (reviewed 2026-12-25)
+
+The code currently expects `IRTKMOFD0001` as AYAR's ISIN. This value must not be treated as authoritatively verified yet. Public secondary references reviewed during this change disagree about the identifier fields: one market-data page lists `IRTKMOFD0001` as the instrument identifier, while another instrument specification displays `IRTKMOFD0006` as the ISIN and `IRTKMOFD0001` as a symbol-group value. These may represent different identifier fields rather than a true contradiction, but the available secondary pages do not settle the mapping.
+
+Until the official TSETMC/IME instrument-reference payload for the exact AYAR instrument is retrieved and its field semantics are verified:
+
+- Do not change the expected ISIN based only on a secondary website.
+- Do not claim that `IRTKMOFD0001` has been authoritatively verified.
+- Keep the exact-identity gate fail-closed.
+- Record the raw field names and values from the authoritative reference response, the endpoint, retrieval time, and response provenance before approving any identifier mapping.
+- Keep all market-data, calendar, signal, and execution gates blocked.
+
+References reviewed (secondary only):
+- https://alanchand.com/gold-fund/ayar
+- https://english.shakhesban.com/markets/fund/عیار/specification
+
+Neither reference substitutes for the official instrument master or a validated TSETMC/IME response.
