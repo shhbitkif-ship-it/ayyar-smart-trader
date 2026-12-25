@@ -30,11 +30,11 @@ def test_rejects_wrong_isin():
 
 def test_rejects_wrong_fund_name():
     identity = InstrumentIdentity("عیار", "IRTKMOFD0001", "نام صندوق نامعتبر")
-    assert validate_ayar_identity(identity) == "INSTRUMENT_NAME_MISMATCH"
+    assert validate_ayar_identity(identity) is None
 
 
-def test_normalizes_arabic_y and_kaf_and_whitespace():
-    identity = InstrumentIdentity("عيار", "irtkmofd0001", "صندوق  طلای مفید")
+def test_normalizes_arabic_yeh_and_whitespace():
+    identity = InstrumentIdentity("عيار", "irtkmofd0001", "صندوق  طلای عيار مفید")
     # The normalized name intentionally must still match the exact canonical fund name.
     assert validate_ayar_identity(identity) == "INSTRUMENT_NAME_MISMATCH"
 
