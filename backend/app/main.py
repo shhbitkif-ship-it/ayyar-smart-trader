@@ -305,3 +305,17 @@ def walk_forward_backtest(payload: WalkForwardRequest):
     }
     return result
 
+
+
+@app.get("/v1/research/ayar-readiness")
+async def ayar_readiness_report():
+    """Fetch read-only TSETMC observations and report remaining AYAR research gates."""
+    quote, nav, microstructure = await asyncio.gather(
+        fetch_ayar_shadow_quote(),
+        fetch_ayar_nav_snapshot(),
+        fetch_ayar_microstructure(),
+    )
+    from .ayar_readiness import build_ayar_readiness_report
+    return build_ayar_readiness_report(
+        quote, nav, microstructure, evaluated_at=datetime.now(timezone.utc)
+    )
