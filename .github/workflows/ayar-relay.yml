@@ -23,7 +23,7 @@ concurrency:
 jobs:
   relay:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
     steps:
       - name: Fetch and validate Ayar market snapshot, then relay securely
         run: |
@@ -141,7 +141,15 @@ jobs:
 
           search_url = BASE + "Instrument/GetInstrumentSearch/" + urllib.parse.quote("عیار")
           print("AYAR_RELAY_STAGE instrument_search_started", flush=True)
-          search = get_json(search_url, timeout=30)
+          try:
+              search = get_json(search_url, timeout=12)
+          except Exception as error:
+              print("AYAR_RELAY_STAGE instrument_search_failed", json.dumps({
+                  "endpoint_host": "cdn.tsetmc.com",
+                  "error_type": type(error).__name__,
+                  "elapsed_ms": round((time.monotonic()-started)*1000)
+              }, ensure_ascii=False), flush=True)
+              raise SystemExit("TSETMC instrument search failed before identity confirmation")
           print("AYAR_RELAY_STAGE instrument_search_completed", flush=True)
           rows = search if isinstance(search, list) else (
               search.get("instrumentSearch") or search.get("instrumentsearch") or [])
