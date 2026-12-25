@@ -1,0 +1,92 @@
+from datetime import datetime, timezone
+from unittest.mock import patch
+
+from backend.app import tsetmc_ayar_history_fetcher as fetcher
+
+
+def test_fetcher_uses_resolved_instrument_and_stops_after_minimum_history():
+    calls = []
+
+    def fake_get_json(path, timeout=8):
+        calls.append(path)
+        if path.startswith("Instrument/"):
+            return {"instrumentSearch": [{
+                "lVal18AFC": "عیار",
+                "lVal30": "صندوق طلای عیار مفید",
+                "insCode": "12345678901234567",
+            }]}
+        if path.startswith("ClosingPrice/"):
+            return {"closingPriceDaily": [
+                {"dEven": "20261224", "zTotTran": 10, "qTotTran5J": 100},
+                {"dEven": "20261223", "zTotTran": 10, "qTotTran5J": 100},
+            ]}
+        if path.startswith("Trade/"):
+            return {"tradeHistory": [{"nTran": 1}]}
+        raise AssertionError(path)
+
+    diagnostic = {
+        "candle_count": 200,
+        "blockers": [
+            "AUTHORITATIVE_AYAR_INSTRUMENT_IDENTITY_NOT_VERIFIED",
+            "OFFICIAL_SESSION_AND_HOLIDAY_CALENDAR_NOT_CONNECTED",
+        ],
+        "decision": "WAIT",
+        "signal_eligible": False,
+        "execution_enabled": False,
+    }
+    with patch.object(fetcher, "_get_json", side_effect=fake_get_json), patch.object(
+        fetcher, "build_ayar_trade_candle_history", return_value=diagnostic
+    ):
+        result = fetcher.fetch_ayar_executed_trade_history(
+            now=datetime(2026, 12, 24, 15, 0, tzinfo=timezone.utc),
+            min_candles=200,
+            max_trading_days=20,
+        )
+
+    assert result["source_instrument_id"] == "12345678901234567"
+    assert result["trading_days_fetched"] == 1
+    assert calls == [
+        "Instrument/GetInstrumentSearch/%D8%B9%DB%8C%D8%A7%D8%B1",
+        "ClosingPrice/GetClosingPriceDailyList/12345678901234567/0",
+        "Trade/GetTradeHistory/12345678901234567/20261224/false",
+    ]
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+    assert "OFFICIAL_SESSION_AND_HOLIDAY_CALENDAR_NOT_CONNECTED" in result["blockers"]
+
+
+def test_fetcher_blocks_ambiguous_instrument_search():
+    with patch.object(
+        fetcher,
+        "_get_json",
+        return_value={"instrumentSearch": [
+            {"lVal18AFC": "عیار", "lVal30": "صندوق طلای عیار", "insCode": "123456789"},
+            {"lVal18AFC": "عیار", "lVal30": "صندوق طلای عیار", "insCode": "987654321"},
+        ]},
+    ):
+        result = fetcher.fetch_ayar_executed_trade_history()
+
+    assert result["status"] == "FETCH_DIAGNOSTIC_BLOCKED"
+    assert result["blockers"] == ["IDENTITY_UNAVAILABLE_OR_AMBIGUOUS"]
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+
+
+def test_fetcher_rejects_unbounded_or_naive_arguments():
+    try:
+        fetcher.fetch_ayar_executed_trade_history(max_trading_days=251)
+    except ValueError as error:
+        assert "max_trading_days" in str(error)
+    else:
+        raise AssertionError("expected max_trading_days validation")
+
+    try:
+        fetcher.fetch_ayar_executed_trade_history(
+            now=datetime(2026, 12, 24, 12, 0)
+        )
+    except ValueError as error:
+        assert "timezone-aware" in str(error)
+    else:
+        raise AssertionError("expected timezone validation")
