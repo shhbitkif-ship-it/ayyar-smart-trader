@@ -11,7 +11,12 @@ import time
 import urllib.parse
 import urllib.error
 
-from .tsetmc_trade_candles import _get_json, _normalize, _network_error_diagnostic
+from .tsetmc_trade_candles import (
+    TsetmcResponseError,
+    _get_json,
+    _normalize,
+    _network_error_diagnostic,
+)
 
 REFERENCE_FIELDS = (
     "insCode", "cIsin", "instrumentID", "lVal18AFC", "lVal30",
@@ -124,6 +129,12 @@ def fetch_ayar_instrument_reference(*, timeout: int = 5, max_total_seconds: int 
         }
     except TimeoutError:
         return _blocked("TOTAL_FETCH_DEADLINE_EXCEEDED", evaluated_at)
+    except TsetmcResponseError as error:
+        return _blocked(
+            "SOURCE_RESPONSE_INVALID",
+            evaluated_at,
+            response_diagnostic=error.diagnostic,
+        )
     except (urllib.error.URLError, OSError, ValueError) as error:
         return _blocked(
             "SOURCE_UNAVAILABLE",
