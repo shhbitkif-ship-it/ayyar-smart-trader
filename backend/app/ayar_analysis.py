@@ -10,12 +10,12 @@ import math
 from typing import Any, Sequence
 
 from .indicators import atr, ema, macd, rsi, vwap
+from .session_calendar import SessionCalendar, validate_session_calendar
 
 
 SUPPORTED_TIMEFRAME = "5m"
 MIN_CANDLES = 200
 MAX_AGE = timedelta(minutes=10)
-MAX_GAP = timedelta(minutes=7, seconds=30)
 
 
 def _blocked(reason: str, *, count: int = 0) -> dict[str, Any]:
@@ -42,6 +42,7 @@ def analyze_ayar_candles(
     symbol: str = "AYAR",
     timeframe: str = SUPPORTED_TIMEFRAME,
     now: datetime | None = None,
+    calendar: SessionCalendar | None = None,
 ) -> dict[str, Any]:
     """Analyze verified-shape AYAR 5m candles; always fail closed to WAIT.
 
@@ -85,8 +86,9 @@ def analyze_ayar_candles(
     # final timestamp is the primary blocker even when it also creates a large gap.
     if latest_close_time > current + timedelta(seconds=30):
         return _blocked("LATEST_CANDLE_IS_NOT_COMPLETED", count=len(rows))
-    if any(timestamps[i + 1] - timestamps[i] > MAX_GAP for i in range(len(timestamps) - 1)):
-        return _blocked("INTRADAY_HISTORY_CONTAINS_GAPS", count=len(rows))
+    calendar_error, session_indices = validate_session_calendar(rows, calendar, now=current)
+    if calendar_error:
+        return _blocked(calendar_error, count=len(rows))
     if current - latest_close_time > MAX_AGE:
         return _blocked("LATEST_AYAR_CANDLE_IS_STALE", count=len(rows))
 
@@ -94,7 +96,14 @@ def analyze_ayar_candles(
     momentum = rsi(closes, 14)
     macd_values = macd(closes)
     atr_value = atr(highs, lows, closes, 14)
-    session_vwap = vwap(highs, lows, closes, volumes)
+    latest_session = session_indices[-1]
+    current_session_rows = [i for i, session_index in enumerate(session_indices) if session_index == latest_session]
+    session_vwap = vwap(
+        [highs[i] for i in current_session_rows],
+        [lows[i] for i in current_session_rows],
+        [closes[i] for i in current_session_rows],
+        [volumes[i] for i in current_session_rows],
+    )
     if not all((e9, e21, e50, momentum, macd_values, atr_value is not None, session_vwap is not None)):
         return _blocked("INDICATOR_HISTORY_INCOMPLETE", count=len(rows))
 
