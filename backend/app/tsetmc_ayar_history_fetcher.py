@@ -173,7 +173,8 @@ def fetch_ayar_executed_trade_history(
                 # enough reconciled candles. The final builder still applies
                 # all fail-closed checks and external blockers.
                 diagnostic = build_ayar_trade_candle_history(
-                    trading_days, now=evaluated_at, min_candles=min_candles
+                    trading_days, now=evaluated_at, min_candles=min_candles,
+                    authoritative_identity_verified=True,
                 )
                 reconciled_count = diagnostic.get("candle_count", 0)
                 if reconciled_count >= min_candles:
@@ -193,7 +194,8 @@ def fetch_ayar_executed_trade_history(
                 })
 
         history = build_ayar_trade_candle_history(
-            trading_days, now=evaluated_at, min_candles=min_candles
+            trading_days, now=evaluated_at, min_candles=min_candles,
+            authoritative_identity_verified=True,
         )
         blockers = list(history.get("blockers", []))
         if day_errors:
