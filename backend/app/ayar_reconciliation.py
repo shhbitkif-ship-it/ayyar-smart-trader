@@ -1,0 +1,216 @@
+"""Read-only, fail-closed AYAR quote/NAV/order-book/trade reconciliation.
+
+This module compares caller-supplied, provenance-bearing observations only. It
+does not fetch data, certify a provider, infer missing trades, or authorize signals.
+All tolerances are explicit policy inputs; no exchange-specific limits are guessed.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+import math
+from typing import Sequence
+
+from .instrument_identity import InstrumentIdentity, validate_ayar_identity
+
+
+@dataclass(frozen=True)
+class TimedValue:
+    source: str
+    instrument_id: str
+    observed_at: datetime
+    value: float
+    unit: str
+
+
+@dataclass(frozen=True)
+class BookLevel:
+    price: float
+    quantity: float
+
+
+@dataclass(frozen=True)
+class OrderBook:
+    source: str
+    instrument_id: str
+    observed_at: datetime
+    bids: Sequence[BookLevel]
+    asks: Sequence[BookLevel]
+
+
+@dataclass(frozen=True)
+class Trade:
+    trade_id: str
+    instrument_id: str
+    executed_at: datetime
+    price: float
+    quantity: float
+
+
+@dataclass(frozen=True)
+class DailyTradeSummary:
+    source: str
+    instrument_id: str
+    trading_date: str
+    trade_count: int
+    volume: float
+    value: float
+
+
+@dataclass(frozen=True)
+class ReconciliationPolicy:
+    max_observation_age: timedelta
+    max_cross_source_skew: timedelta
+    max_quote_nav_premium_pct: float
+    max_spread_pct: float
+    max_trade_volume_difference: float
+    max_trade_value_difference: float
+
+
+def _finite_positive(value: float) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > 0
+
+
+def _aware(value: datetime) -> bool:
+    return isinstance(value, datetime) and value.tzinfo is not None and value.utcoffset() is not None
+
+
+def _blocked(reason: str) -> dict:
+    return {
+        "status": "BLOCKED",
+        "decision": "WAIT",
+        "reason": reason,
+        "signal_eligible": False,
+        "execution_enabled": False,
+        "entry": None,
+        "stop_loss": None,
+        "take_profit": None,
+    }
+
+
+def reconcile_ayar_market(
+    *,
+    identity: InstrumentIdentity | None,
+    quote: TimedValue | None,
+    nav: TimedValue | None,
+    order_book: OrderBook | None,
+    trades: Sequence[Trade] | None,
+    daily_summary: DailyTradeSummary | None,
+    policy: ReconciliationPolicy | None,
+    now: datetime,
+) -> dict:
+    """Check identity, quote/NAV alignment, book sanity and trade-summary totals."""
+    identity_error = validate_ayar_identity(identity)
+    if identity_error:
+        return _blocked(identity_error)
+    if policy is None:
+        return _blocked("RECONCILIATION_POLICY_MISSING")
+    if not _aware(now):
+        return _blocked("EVALUATION_TIME_MUST_BE_TIMEZONE_AWARE")
+    limits = (
+        policy.max_observation_age, policy.max_cross_source_skew,
+    )
+    if any(not isinstance(x, timedelta) or x < timedelta(0) for x in limits):
+        return _blocked("INVALID_TIME_TOLERANCE_POLICY")
+    numeric_limits = (
+        policy.max_quote_nav_premium_pct, policy.max_spread_pct,
+        policy.max_trade_volume_difference, policy.max_trade_value_difference,
+    )
+    if any(not isinstance(x, (int, float)) or isinstance(x, bool) or not math.isfinite(x) or x < 0 for x in numeric_limits):
+        return _blocked("INVALID_NUMERIC_RECONCILIATION_POLICY")
+
+    required = (quote, nav, order_book, trades, daily_summary)
+    if any(item is None for item in required):
+        return _blocked("REQUIRED_MARKET_OBSERVATION_MISSING")
+
+    observations = (quote, nav, order_book)
+    for item in observations:
+        if not isinstance(item.source, str) or not item.source.strip():
+            return _blocked("OBSERVATION_SOURCE_MISSING")
+        if not isinstance(item.instrument_id, str) or not item.instrument_id.strip():
+            return _blocked("OBSERVATION_INSTRUMENT_ID_MISSING")
+        if item.instrument_id != quote.instrument_id:
+            return _blocked("SOURCE_INSTRUMENT_ID_MISMATCH")
+        if not _aware(item.observed_at):
+            return _blocked("OBSERVATION_TIMESTAMP_INVALID")
+        age = now.astimezone(timezone.utc) - item.observed_at.astimezone(timezone.utc)
+        if age < -timedelta(seconds=30) or age > policy.max_observation_age:
+            return _blocked("OBSERVATION_STALE_OR_FUTURE_DATED")
+
+    if quote.unit != nav.unit:
+        return _blocked("QUOTE_NAV_UNIT_MISMATCH")
+    if not _finite_positive(quote.value) or not _finite_positive(nav.value):
+        return _blocked("QUOTE_OR_NAV_VALUE_INVALID")
+    times = [item.observed_at.astimezone(timezone.utc) for item in observations]
+    if max(times) - min(times) > policy.max_cross_source_skew:
+        return _blocked("QUOTE_NAV_ORDERBOOK_TIME_SKEW_EXCEEDED")
+
+    premium_pct = (quote.value / nav.value - 1.0) * 100.0
+    if abs(premium_pct) > policy.max_quote_nav_premium_pct:
+        return _blocked("QUOTE_NAV_PREMIUM_OUTSIDE_POLICY")
+
+    if not order_book.bids or not order_book.asks:
+        return _blocked("ORDER_BOOK_SIDE_EMPTY")
+    for levels in (order_book.bids, order_book.asks):
+        for level in levels:
+            if not _finite_positive(level.price) or not _finite_positive(level.quantity):
+                return _blocked("ORDER_BOOK_LEVEL_INVALID")
+    if any(order_book.bids[i].price < order_book.bids[i + 1].price for i in range(len(order_book.bids) - 1)):
+        return _blocked("BID_LEVELS_NOT_DESCENDING")
+    if any(order_book.asks[i].price > order_book.asks[i + 1].price for i in range(len(order_book.asks) - 1)):
+        return _blocked("ASK_LEVELS_NOT_ASCENDING")
+    best_bid, best_ask = order_book.bids[0].price, order_book.asks[0].price
+    if best_bid >= best_ask:
+        return _blocked("ORDER_BOOK_CROSSED_OR_LOCKED")
+    mid = (best_bid + best_ask) / 2.0
+    spread_pct = (best_ask - best_bid) / mid * 100.0
+    if spread_pct > policy.max_spread_pct:
+        return _blocked("ORDER_BOOK_SPREAD_OUTSIDE_POLICY")
+
+    if not isinstance(daily_summary.source, str) or not daily_summary.source.strip():
+        return _blocked("DAILY_SUMMARY_SOURCE_MISSING")
+    if daily_summary.instrument_id != quote.instrument_id:
+        return _blocked("DAILY_SUMMARY_INSTRUMENT_ID_MISMATCH")
+    if daily_summary.trade_count < 0 or isinstance(daily_summary.trade_count, bool):
+        return _blocked("DAILY_SUMMARY_COUNT_INVALID")
+    if not _finite_positive(daily_summary.volume) or not _finite_positive(daily_summary.value):
+        return _blocked("DAILY_SUMMARY_TOTALS_INVALID")
+    rows = list(trades)
+    ids = [trade.trade_id for trade in rows]
+    if any(not isinstance(x, str) or not x.strip() for x in ids):
+        return _blocked("TRADE_ID_MISSING")
+    if len(ids) != len(set(ids)):
+        return _blocked("DUPLICATE_TRADE_ID")
+    volume = 0.0
+    value = 0.0
+    for trade in rows:
+        if trade.instrument_id != quote.instrument_id:
+            return _blocked("TRADE_INSTRUMENT_ID_MISMATCH")
+        if not _aware(trade.executed_at):
+            return _blocked("TRADE_TIMESTAMP_INVALID")
+        if not _finite_positive(trade.price) or not _finite_positive(trade.quantity):
+            return _blocked("TRADE_VALUE_INVALID")
+        volume += trade.quantity
+        value += trade.price * trade.quantity
+    if len(rows) != daily_summary.trade_count:
+        return _blocked("DAILY_TRADE_COUNT_MISMATCH")
+    if abs(volume - daily_summary.volume) > policy.max_trade_volume_difference:
+        return _blocked("DAILY_TRADE_VOLUME_MISMATCH")
+    if abs(value - daily_summary.value) > policy.max_trade_value_difference:
+        return _blocked("DAILY_TRADE_VALUE_MISMATCH")
+
+    return {
+        "status": "RECONCILED_SHAPE_ONLY",
+        "decision": "WAIT",
+        "reason": "Observations reconcile within the supplied policy; provider authority, exchange completeness, session status, fees, slippage and strategy validation remain separate blockers.",
+        "quote_nav_premium_pct": round(premium_pct, 6),
+        "order_book_spread_pct": round(spread_pct, 6),
+        "trades_reconciled": len(rows),
+        "trade_volume": volume,
+        "trade_value": value,
+        "signal_eligible": False,
+        "execution_enabled": False,
+        "entry": None,
+        "stop_loss": None,
+        "take_profit": None,
+    }
