@@ -79,7 +79,7 @@ def test_ayar_analysis_rejects_intraday_gaps():
     for index in range(110, len(rows)):
         rows[index].timestamp += timedelta(minutes=10)
     result = analyze(rows, now + timedelta(minutes=10))
-    assert result["reason"] == "INTRADAY_HISTORY_CONTAINS_GAPS"
+    assert result["reason"] == "MISSING_CANDLE_INSIDE_CONTINUOUS_SESSION"
 
 
 def test_ayar_analysis_rejects_duplicate_timestamps():
@@ -144,7 +144,8 @@ def test_session_calendar_allows_only_declared_overnight_gap():
 def test_session_calendar_rejects_missing_bar_inside_open_session():
     now = datetime.now(timezone.utc)
     rows = make_candles(now, count=4)
-    rows[2].timestamp += timedelta(minutes=5)
+    for index in range(2, len(rows)):
+        rows[index].timestamp += timedelta(minutes=5)
     calendar = SessionCalendar(
         timezone_name="Asia/Tehran",
         source="unit-test-fixture",
@@ -192,3 +193,19 @@ def test_analysis_fails_closed_without_session_calendar():
     assert result["reason"] == "SESSION_CALENDAR_MISSING"
     assert result["decision"] == "WAIT"
     assert result["signal_eligible"] is False
+
+
+
+def test_session_calendar_rejects_stale_provenance():
+    now = datetime.now(timezone.utc)
+    rows = make_candles(now, count=4)
+    calendar = SessionCalendar(
+        timezone_name="Asia/Tehran",
+        source="unit-test-fixture",
+        version="fixture-v1",
+        retrieved_at=now - timedelta(days=8),
+        sessions=[SessionInterval(rows[0].timestamp, rows[-1].timestamp + timedelta(minutes=5))],
+    )
+    from app.session_calendar import validate_session_calendar
+    reason, _ = validate_session_calendar(rows, calendar, now=now)
+    assert reason == "SESSION_CALENDAR_STALE_OR_FUTURE_DATED"
