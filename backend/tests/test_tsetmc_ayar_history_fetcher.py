@@ -442,3 +442,45 @@ def test_fetcher_blocks_malformed_daily_summary_rows():
     assert result["decision"] == "WAIT"
     assert result["signal_eligible"] is False
     assert result["execution_enabled"] is False
+
+
+
+def test_fetcher_rejects_invalid_daily_totals_before_trade_requests():
+    invalid_rows = [
+        {"dEven": "20261224", "zTotTran": None, "qTotTran5J": 100},
+        {"dEven": "20261224", "zTotTran": 1.5, "qTotTran5J": 100},
+        {"dEven": "20261224", "zTotTran": 10, "qTotTran5J": -1},
+    ]
+    for invalid_row in invalid_rows:
+        calls = []
+
+        def fake_get_json(path, timeout=8):
+            calls.append(path)
+            if path.startswith("Instrument/GetInstrumentSearch/"):
+                return {"instrumentSearch": [{
+                    "lVal18AFC": "عیار",
+                    "lVal30": "صندوق طلای عیار مفید",
+                    "insCode": "12345678901234567",
+                }]}
+            if path.startswith("Instrument/GetInstrumentIdentity/"):
+                return {"instrumentIdentity": {
+                    "insCode": "12345678901234567",
+                    "cIsin": "IRTKMOFD0001",
+                }}
+            if path.startswith("ClosingPrice/"):
+                return {"closingPriceDaily": [invalid_row]}
+            raise AssertionError("trade history must not be fetched with invalid daily totals")
+
+        with patch.object(fetcher, "_get_json", side_effect=fake_get_json):
+            result = fetcher.fetch_ayar_executed_trade_history(
+                now=datetime(2026, 12, 24, 15, 0, tzinfo=timezone.utc),
+                max_trading_days=1,
+            )
+
+        assert result["status"] == "FETCH_DIAGNOSTIC_BLOCKED"
+        assert result["blockers"] == ["DAILY_TRADING_HISTORY_ROWS_INVALID"]
+        assert result["diagnostics"]["invalid_daily_rows"] == 1
+        assert not any(path.startswith("Trade/") for path in calls)
+        assert result["decision"] == "WAIT"
+        assert result["signal_eligible"] is False
+        assert result["execution_enabled"] is False
