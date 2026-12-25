@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-from backend.app import tsetmc_ayar_history_fetcher as fetcher
+from app import tsetmc_ayar_history_fetcher as fetcher
 
 
 def test_fetcher_uses_resolved_instrument_and_stops_after_minimum_history():
