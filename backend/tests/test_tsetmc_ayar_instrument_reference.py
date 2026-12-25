@@ -87,3 +87,23 @@ def test_probe_validates_request_bounds():
         assert "max_total_seconds" in str(error)
     else:
         raise AssertionError("expected total deadline bound validation")
+
+
+
+def test_probe_blocks_tsetmc_non_json_or_http_response_error():
+    error = probe.TsetmcResponseError({
+        "kind": "HTTP_ERROR",
+        "http_status": 502,
+        "content_type": "text/html",
+        "body_bytes": 128,
+        "looks_like_html": True,
+    })
+    with patch.object(probe, "_get_json", side_effect=error):
+        result = probe.fetch_ayar_instrument_reference()
+
+    assert result["status"] == "REFERENCE_CAPTURE_BLOCKED"
+    assert result["blockers"] == ["SOURCE_RESPONSE_INVALID"]
+    assert result["diagnostics"]["response_diagnostic"]["http_status"] == 502
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+    assert result["decision"] == "WAIT"
