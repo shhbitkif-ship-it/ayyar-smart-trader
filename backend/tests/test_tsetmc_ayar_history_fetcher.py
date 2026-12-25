@@ -90,3 +90,43 @@ def test_fetcher_rejects_unbounded_or_naive_arguments():
         assert "timezone-aware" in str(error)
     else:
         raise AssertionError("expected timezone validation")
+
+
+
+def test_fetcher_stops_when_total_wall_clock_deadline_expires():
+    calls = []
+
+    def fake_get_json(path, timeout=8):
+        calls.append((path, timeout))
+        if path.startswith("Instrument/"):
+            return {"instrumentSearch": [{
+                "lVal18AFC": "عیار",
+                "lVal30": "صندوق طلای عیار مفید",
+                "insCode": "12345678901234567",
+            }]}
+        raise AssertionError("daily request must not start after deadline")
+
+    with patch.object(fetcher, "_get_json", side_effect=fake_get_json), patch.object(
+        fetcher.time, "monotonic", side_effect=[100.0, 100.0, 102.0]
+    ):
+        result = fetcher.fetch_ayar_executed_trade_history(
+            now=datetime(2026, 12, 24, 15, 0, tzinfo=timezone.utc),
+            max_total_seconds=1,
+        )
+
+    assert len(calls) == 1
+    assert calls[0][1] == 1.0
+    assert result["status"] == "FETCH_DIAGNOSTIC_BLOCKED"
+    assert result["blockers"] == ["TOTAL_FETCH_DEADLINE_EXCEEDED"]
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+
+
+def test_fetcher_validates_total_deadline_bound():
+    try:
+        fetcher.fetch_ayar_executed_trade_history(max_total_seconds=121)
+    except ValueError as error:
+        assert "max_total_seconds" in str(error)
+    else:
+        raise AssertionError("expected max_total_seconds validation")
