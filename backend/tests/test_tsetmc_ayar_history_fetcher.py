@@ -130,3 +130,90 @@ def test_fetcher_validates_total_deadline_bound():
         assert "max_total_seconds" in str(error)
     else:
         raise AssertionError("expected max_total_seconds validation")
+
+
+
+def test_partial_trade_day_timeout_is_reported_and_blocks_history():
+    from urllib.error import URLError
+
+    calls = []
+
+    def fake_get_json(path, timeout=8):
+        calls.append(path)
+        if path.startswith("Instrument/"):
+            return {"instrumentSearch": [{
+                "lVal18AFC": "عیار",
+                "lVal30": "صندوق طلای عیار مفید",
+                "insCode": "12345678901234567",
+            }]}
+        if path.startswith("ClosingPrice/"):
+            return {"closingPriceDaily": [
+                {"dEven": "20261224", "zTotTran": 10, "qTotTran5J": 100},
+                {"dEven": "20261223", "zTotTran": 10, "qTotTran5J": 100},
+            ]}
+        if path.endswith("/20261224/false"):
+            raise URLError(TimeoutError("simulated timeout"))
+        if path.endswith("/20261223/false"):
+            return {"tradeHistory": [{"nTran": 1}]}
+        raise AssertionError(path)
+
+    diagnostic = {
+        "candle_count": 1,
+        "blockers": ["MINIMUM_CANDLE_HISTORY_NOT_MET"],
+        "decision": "WAIT",
+        "signal_eligible": False,
+        "execution_enabled": False,
+    }
+    with patch.object(fetcher, "_get_json", side_effect=fake_get_json), patch.object(
+        fetcher, "build_ayar_trade_candle_history", return_value=diagnostic
+    ):
+        result = fetcher.fetch_ayar_executed_trade_history(
+            now=datetime(2026, 12, 24, 15, 0, tzinfo=timezone.utc),
+            min_candles=200,
+            max_trading_days=2,
+        )
+
+    assert result["trading_days_fetched"] == 1
+    assert result["day_errors"][0]["date"] == "20261224"
+    assert result["day_errors"][0]["reason"] == "SOURCE_UNAVAILABLE"
+    assert result["day_errors"][0]["network_diagnostic"]["category"] == "TIMEOUT"
+    assert "ONE_OR_MORE_DAILY_TRADE_PAYLOADS_UNAVAILABLE" in result["blockers"]
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+
+
+def test_invalid_trade_history_schema_is_reported_as_partial_failure():
+    calls = []
+
+    def fake_get_json(path, timeout=8):
+        calls.append(path)
+        if path.startswith("Instrument/"):
+            return {"instrumentSearch": [{
+                "lVal18AFC": "عیار",
+                "lVal30": "صندوق طلای عیار مفید",
+                "insCode": "12345678901234567",
+            }]}
+        if path.startswith("ClosingPrice/"):
+            return {"closingPriceDaily": [
+                {"dEven": "20261224", "zTotTran": 10, "qTotTran5J": 100},
+            ]}
+        if path.startswith("Trade/"):
+            return {"unexpected": []}
+        raise AssertionError(path)
+
+    with patch.object(fetcher, "_get_json", side_effect=fake_get_json):
+        result = fetcher.fetch_ayar_executed_trade_history(
+            now=datetime(2026, 12, 24, 15, 0, tzinfo=timezone.utc),
+            max_trading_days=1,
+        )
+
+    assert result["trading_days_fetched"] == 0
+    assert result["day_errors"] == [{
+        "date": "20261224",
+        "reason": "TRADE_HISTORY_SCHEMA_INVALID",
+    }]
+    assert "ONE_OR_MORE_DAILY_TRADE_PAYLOADS_UNAVAILABLE" in result["blockers"]
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
