@@ -79,13 +79,14 @@ def analyze_ayar_candles(
 
     if any(timestamps[i] >= timestamps[i + 1] for i in range(len(timestamps) - 1)):
         return _blocked("CANDLE_TIMESTAMPS_MUST_BE_STRICTLY_INCREASING", count=len(rows))
-    if any(timestamps[i + 1] - timestamps[i] > MAX_GAP for i in range(len(timestamps) - 1)):
-        return _blocked("INTRADAY_HISTORY_CONTAINS_GAPS", count=len(rows))
-
     latest_close_time = timestamps[-1] + timedelta(minutes=5)
     current = now.astimezone(timezone.utc)
+    # Check whether the newest bar is still forming before gap checks. A future
+    # final timestamp is the primary blocker even when it also creates a large gap.
     if latest_close_time > current + timedelta(seconds=30):
         return _blocked("LATEST_CANDLE_IS_NOT_COMPLETED", count=len(rows))
+    if any(timestamps[i + 1] - timestamps[i] > MAX_GAP for i in range(len(timestamps) - 1)):
+        return _blocked("INTRADAY_HISTORY_CONTAINS_GAPS", count=len(rows))
     if current - latest_close_time > MAX_AGE:
         return _blocked("LATEST_AYAR_CANDLE_IS_STALE", count=len(rows))
 
