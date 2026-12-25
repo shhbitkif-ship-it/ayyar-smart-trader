@@ -8,6 +8,7 @@ or live eligibility.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import math
 import urllib.parse
 import urllib.error
 import json
@@ -153,6 +154,22 @@ def fetch_ayar_executed_trade_history(
                 continue
             date = str(row.get("dEven") or "")
             if len(date) != 8 or not date.isdigit():
+                invalid_daily_rows += 1
+                continue
+            daily_count = row.get("zTotTran")
+            daily_volume = row.get("qTotTran5J")
+            valid_count = (
+                type(daily_count) in (int, float)
+                and math.isfinite(daily_count)
+                and daily_count >= 0
+                and float(daily_count).is_integer()
+            )
+            valid_volume = (
+                type(daily_volume) in (int, float)
+                and math.isfinite(daily_volume)
+                and daily_volume >= 0
+            )
+            if not valid_count or not valid_volume:
                 invalid_daily_rows += 1
                 continue
             if date in by_date:
