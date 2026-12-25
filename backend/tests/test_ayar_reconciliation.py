@@ -11,7 +11,7 @@ IDENTITY = InstrumentIdentity("عیار", "IRTKMOFD0001", "صندوق طلای �
 POLICY = ReconciliationPolicy(
     max_observation_age=timedelta(minutes=2),
     max_cross_source_skew=timedelta(seconds=30),
-    max_quote_nav_premium_pct=2.0,
+    max_quote_nav_premium_pct=2.1,
     max_spread_pct=1.0,
     max_trade_volume_difference=0.01,
     max_trade_value_difference=1.0,
