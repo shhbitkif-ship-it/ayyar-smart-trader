@@ -288,7 +288,7 @@ def test_fetcher_blocks_when_identity_endpoint_omits_isin():
         result = fetcher.fetch_ayar_executed_trade_history()
 
     assert result["status"] == "FETCH_DIAGNOSTIC_BLOCKED"
-    assert result["blockers"] == ["INSTRUMENT_IDENTITY_INCOMPLETE"]
+    assert result["blockers"] == ["AYAR_INSTRUMENT_IDENTITY_INCOMPLETE"]
     assert result["decision"] == "WAIT"
     assert result["signal_eligible"] is False
     assert result["execution_enabled"] is False
