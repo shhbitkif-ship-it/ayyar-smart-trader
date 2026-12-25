@@ -198,11 +198,9 @@ def _summarize_trade_timing_and_duplicates(rows):
             elif type(cancellation) is int and cancellation == 0:
                 duplicate_extra_invalid_quantity_rows += 1
 
-    # AYAR is a gold ETF traded in the commodity-market session. This window
-    # is diagnostic only and never filters candle construction.
-    in_candidate_session = sum(1 for clock in valid_clocks if "120000" <= clock <= "180000")
-    before_candidate_session = sum(1 for clock in valid_clocks if clock < "120000")
-    after_candidate_session = sum(1 for clock in valid_clocks if clock > "180000")
+    # Do not infer AYAR's market segment or session hours from trade timestamps.
+    # Until an authoritative instrument-to-segment mapping and calendar exist,
+    # report only observed clock coverage without classifying it as in/out of session.
     conflicting_groups_by_field = {
         field: sum(
             1 for items in duplicate_groups
@@ -216,10 +214,9 @@ def _summarize_trade_timing_and_duplicates(rows):
         "earliest_clock": min(valid_clocks) if valid_clocks else None,
         "latest_clock": max(valid_clocks) if valid_clocks else None,
         "hour_counts": dict(sorted(hour_counts.items())),
-        "candidate_12_00_to_18_00_rows": in_candidate_session,
-        "before_candidate_session_rows": before_candidate_session,
-        "after_candidate_session_rows": after_candidate_session,
-        "candidate_session_is_diagnostic_only": True,
+        "observed_clock_start": min(valid_clocks) if valid_clocks else None,
+        "observed_clock_end": max(valid_clocks) if valid_clocks else None,
+        "session_classification": "NOT_AVAILABLE_NO_AUTHORITATIVE_AYAR_CALENDAR",
         "duplicate_nTran_groups": len(duplicate_groups),
         "duplicate_nTran_rows": duplicate_rows,
         "duplicate_extra_executed_quantity_sum": duplicate_extra_executed_quantity,
