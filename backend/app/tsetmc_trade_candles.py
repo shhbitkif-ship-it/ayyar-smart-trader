@@ -132,7 +132,7 @@ def _summarize_trade_schema(rows):
         transaction_number = row.get("nTran")
         if type(transaction_number) is int:
             transaction_numbers.append(("int", transaction_number))
-        elif isinstance(transaction_number, str) and transaction_number.isdigit():
+        elif isinstance(transaction_number, str) and transaction_number.isascii() and transaction_number.isdigit():
             transaction_numbers.append(("string", transaction_number))
         else:
             invalid_transaction_numbers += 1
@@ -244,9 +244,16 @@ def _reconcile_unique_transaction_numbers(daily_row, trades):
         if type(number) is int and number >= 0:
             key = ("int", number)
             representations_by_numeric_id[number].add("int")
-        elif isinstance(number, str) and number.isdigit():
+        elif isinstance(number, str) and number.isascii() and number.isdigit():
+            try:
+                numeric_number = int(number)
+            except ValueError:
+                # Extremely long digit strings can exceed Python's safe
+                # integer-conversion limit; reject them without aborting history.
+                invalid_id_rows += 1
+                continue
             key = ("string", number)
-            representations_by_numeric_id[int(number)].add("string")
+            representations_by_numeric_id[numeric_number].add("string")
         else:
             invalid_id_rows += 1
             continue

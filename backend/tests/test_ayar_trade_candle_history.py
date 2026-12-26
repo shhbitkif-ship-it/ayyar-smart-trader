@@ -183,3 +183,20 @@ def test_non_ascii_digit_transaction_id_is_rejected_without_raising():
     assert result["decision"] == "WAIT"
     assert result["signal_eligible"] is False
     assert result["execution_enabled"] is False
+
+
+def test_oversized_ascii_transaction_id_is_rejected_without_raising():
+    day = {
+        "date": "20261225",
+        "daily_row": {"zTotTran": 1, "qTotTran5J": 10},
+        "trades": [{
+            "nTran": "9" * 5000, "hEven": 120000, "pTran": 1000,
+            "qTitTran": 10, "canceled": 0,
+        }],
+    }
+    result = build_ayar_trade_candle_history([day], now=NOW)
+    assert result["candle_count"] == 0
+    assert "DAILY_TRADE_COUNT_VOLUME_NOT_RECONCILED" in result["blockers"]
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
