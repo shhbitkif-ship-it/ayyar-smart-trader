@@ -90,6 +90,8 @@ def summarize_nav_premium_trend(
     *,
     instrument_id: str,
     max_cross_source_skew: timedelta,
+    now: datetime,
+    max_observation_age: timedelta,
     min_change_pct: float = 0.1,
 ) -> dict:
     """Summarize aligned historical quote-vs-NAV premium observations."""
@@ -103,6 +105,11 @@ def summarize_nav_premium_trend(
     }
     if history is None:
         return blocked
+    if (not _aware(now) or not isinstance(max_observation_age, timedelta)
+            or max_observation_age < timedelta(0)
+            or not isinstance(max_cross_source_skew, timedelta)
+            or max_cross_source_skew < timedelta(0)):
+        return {**blocked, "status": "BLOCKED", "reason": "NAV_HISTORY_POLICY_OR_NOW_INVALID"}
     if not isinstance(history, (list, tuple)):
         return {**blocked, "status": "BLOCKED", "reason": "NAV_HISTORY_SCHEMA_INVALID"}
     if len(history) < 3:
@@ -125,17 +132,25 @@ def summarize_nav_premium_trend(
         ntime = nav.observed_at.astimezone(timezone.utc)
         if abs((qtime - ntime).total_seconds()) > max_cross_source_skew.total_seconds():
             return {**blocked, "status": "BLOCKED", "reason": "NAV_HISTORY_TIME_SKEW_EXCEEDED"}
+        sample_time = max(qtime, ntime)
+        age = now.astimezone(timezone.utc) - sample_time
+        if age < -timedelta(seconds=30) or age > max_observation_age:
+            return {**blocked, "status": "BLOCKED", "reason": "NAV_HISTORY_STALE_OR_FUTURE_DATED"}
         qvalue = _to_toman(quote.value, quote.unit) if _finite_positive(quote.value) else None
         nvalue = _to_toman(nav.value, nav.unit) if _finite_positive(nav.value) else None
         if qvalue is None or nvalue is None or not _finite_positive(qvalue) or not _finite_positive(nvalue):
             return {**blocked, "status": "BLOCKED", "reason": "NAV_HISTORY_VALUE_OR_UNIT_INVALID"}
-        samples.append((max(qtime, ntime), (qvalue / nvalue - 1.0) * 100.0))
-    samples.sort(key=lambda item: item[0])
+        samples.append((sample_time, qvalue, nvalue, (qvalue / nvalue - 1.0) * 100.0))
     times = [item[0] for item in samples]
     if len(set(times)) != len(times):
         return {**blocked, "status": "BLOCKED", "reason": "NAV_HISTORY_DUPLICATE_TIMESTAMP"}
-    premiums = [item[1] for item in samples]
+    if any(times[index] >= times[index + 1] for index in range(len(times) - 1)):
+        return {**blocked, "status": "BLOCKED", "reason": "NAV_HISTORY_NOT_CHRONOLOGICAL"}
+    premiums = [item[3] for item in samples]
     change = premiums[-1] - premiums[0]
+    quote_change = (samples[-1][1] / samples[0][1] - 1.0) * 100.0
+    nav_change = (samples[-1][2] / samples[0][2] - 1.0) * 100.0
+    span_hours = (times[-1] - times[0]).total_seconds() / 3600.0
     trend = "INCREASING" if change > min_change_pct else "DECREASING" if change < -min_change_pct else "STABLE"
     return {
         "status": "OBSERVED_TREND",
@@ -144,6 +159,9 @@ def summarize_nav_premium_trend(
         "first_premium_pct": round(premiums[0], 6),
         "latest_premium_pct": round(premiums[-1], 6),
         "premium_change_percentage_points": round(change, 6),
+        "quote_change_pct": round(quote_change, 6),
+        "nav_change_pct": round(nav_change, 6),
+        "premium_change_pp_per_hour": round(change / span_hours, 6) if span_hours > 0 else None,
         "threshold_percentage_points": min_change_pct,
         "time_span_seconds": round((times[-1] - times[0]).total_seconds(), 1),
         "notice": "روند بر اساس نمونه‌های تاریخی هم‌زمان قیمت بازار و NAV محاسبه شده؛ به‌تنهایی سیگنال خرید یا فروش نیست.",
@@ -289,6 +307,8 @@ def reconcile_ayar_market(
         nav_history, instrument_id=quote.instrument_id,
         max_cross_source_skew=policy.max_cross_source_skew,
         min_change_pct=policy.premium_trend_min_change_pct,
+        now=now,
+        max_observation_age=policy.max_observation_age,
     )
     premium_band = policy.premium_neutral_band_pct
     premium_state = (
