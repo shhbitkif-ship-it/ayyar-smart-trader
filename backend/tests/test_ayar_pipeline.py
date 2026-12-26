@@ -199,3 +199,31 @@ def test_pipeline_blocks_unverified_order_book_depth_as_diagnostic():
     assert result["order_book_depth_diagnostics"]["status"] == "BLOCKED"
     assert result["order_book_depth_used_for_signal_score"] is False
     assert result["decision"] == "WAIT"
+
+
+
+def test_pipeline_exposes_historical_nav_premium_trend_as_research_only():
+    values = valid_pipeline_inputs()
+    now = values["now"]
+    values["nav_history"] = [
+        (
+            TimedValue("quote-history", "AYAR-ID", now - timedelta(minutes=10), 100.2, "IRT"),
+            TimedValue("nav-history", "AYAR-ID", now - timedelta(minutes=10), 100.0, "IRT"),
+        ),
+        (
+            TimedValue("quote-history", "AYAR-ID", now - timedelta(minutes=5), 100.6, "IRT"),
+            TimedValue("nav-history", "AYAR-ID", now - timedelta(minutes=5), 100.0, "IRT"),
+        ),
+        (
+            TimedValue("quote-history", "AYAR-ID", now, 101.0, "IRT"),
+            TimedValue("nav-history", "AYAR-ID", now, 100.0, "IRT"),
+        ),
+    ]
+    result = evaluate_ayar_research_pipeline(**values)
+    trend = result["reconciliation"]["nav_premium_trend"]
+    assert result["status"] == "RESEARCH_ONLY"
+    assert trend["status"] == "OBSERVED_TREND"
+    assert trend["trend"] == "INCREASING"
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
