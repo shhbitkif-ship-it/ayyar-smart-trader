@@ -129,3 +129,16 @@ def test_nav_unit_consistency_rejects_unsupported_or_nonfinite_values():
             reference_source="independent-reference-fixture",
         )
         assert result["status"] == "BLOCKED"
+
+
+def test_nav_snapshot_records_retrieval_time_separately_from_exchange_time():
+    result = normalize_ayar_nav(SEARCH, _nav(), NOW)
+    assert result["retrieved_at"] == NOW.isoformat()
+    assert result["source_endpoint"] == "/api/Fund/GetETFByInsCode/{insCode}"
+    assert result["timestamp_semantics"] == "provider_exchange_timestamp_not_retrieval_time"
+
+
+def test_nav_rejects_naive_retrieval_timestamp():
+    result = normalize_ayar_nav(SEARCH, _nav(), datetime(2026, 12, 2, 8, 0))
+    assert result["status"] == "UNAVAILABLE"
+    assert result["reason"] == "RETRIEVAL_TIMESTAMP_MUST_BE_TIMEZONE_AWARE"
