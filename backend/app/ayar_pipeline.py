@@ -16,6 +16,7 @@ from .ayar_reconciliation import (
 from .instrument_identity import InstrumentIdentity
 from .market_data_validation import MarketDataSnapshot, validate_ayar_snapshot
 from .session_calendar import SessionCalendar
+from .tsetmc_ayar_microstructure import summarize_trade_tape_activity
 
 
 def _blocked(stage: str, reason: str, *, validation: dict | None = None,
@@ -48,6 +49,7 @@ def evaluate_ayar_research_pipeline(
     daily_summary: DailyTradeSummary | None,
     policy: ReconciliationPolicy | None,
     now: datetime,
+    trade_tape_activity: dict | None = None,
 ) -> dict[str, Any]:
     """Run snapshot -> reconciliation -> technical analysis, failing closed.
 
@@ -79,6 +81,8 @@ def evaluate_ayar_research_pipeline(
         return _blocked("TECHNICAL_ANALYSIS", analysis.get("reason", "TECHNICAL_ANALYSIS_BLOCKED"),
                         validation=validation, reconciliation=reconciliation)
 
+    trade_activity = summarize_trade_tape_activity(trade_tape_activity) if trade_tape_activity is not None else None
+
     return {
         "status": "RESEARCH_ONLY",
         "decision": "WAIT",
@@ -87,6 +91,8 @@ def evaluate_ayar_research_pipeline(
         "validation": validation,
         "reconciliation": reconciliation,
         "analysis": analysis,
+        "trade_activity_diagnostics": trade_activity,
+        "trade_activity_used_for_signal_score": False,
         "signal_eligible": False,
         "execution_enabled": False,
         "entry": None,
