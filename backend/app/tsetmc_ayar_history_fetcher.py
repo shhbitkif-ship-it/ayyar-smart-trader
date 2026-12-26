@@ -156,6 +156,11 @@ def fetch_ayar_executed_trade_history(
             if len(date) != 8 or not date.isdigit():
                 invalid_daily_rows += 1
                 continue
+            try:
+                datetime.strptime(date, "%Y%m%d")
+            except ValueError:
+                invalid_daily_rows += 1
+                continue
             daily_count = row.get("zTotTran")
             daily_volume = row.get("qTotTran5J")
             valid_count = (
