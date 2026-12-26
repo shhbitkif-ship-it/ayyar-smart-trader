@@ -243,7 +243,7 @@ def _reconcile_unique_transaction_numbers(daily_row, trades):
         number = row.get("nTran")
         if type(number) is int and number >= 0:
             key = ("int", number)
-            representations_by_numeric_id[number].add("int")
+            representations_by_numeric_id[number].add(("int", str(number)))
         elif isinstance(number, str) and number.isascii() and number.isdigit():
             try:
                 numeric_number = int(number)
@@ -253,15 +253,15 @@ def _reconcile_unique_transaction_numbers(daily_row, trades):
                 invalid_id_rows += 1
                 continue
             key = ("string", number)
-            representations_by_numeric_id[numeric_number].add("string")
+            representations_by_numeric_id[numeric_number].add(("string", number))
         else:
             invalid_id_rows += 1
             continue
         groups[key].append(row)
 
-    # A numeric ID represented as both an integer and a digit string is
-    # ambiguous: keeping the type in the grouping key would count it twice.
-    # Fail closed instead of guessing whether the two JSON forms are identical.
+    # Distinct raw representations of the same numeric ID are ambiguous
+    # (for example 77, "77", and "0077"). Grouping by raw type/text would
+    # otherwise count one possible transaction more than once. Fail closed.
     ambiguous_id_type_groups = sum(
         1 for representations in representations_by_numeric_id.values()
         if len(representations) > 1
