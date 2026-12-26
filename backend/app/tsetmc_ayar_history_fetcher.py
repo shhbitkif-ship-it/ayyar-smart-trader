@@ -19,6 +19,7 @@ from .tsetmc_trade_candles import (
     _normalize,
 )
 from .ayar_trade_candle_history import build_ayar_trade_candle_history
+from .instrument_identity import AYAR_ISIN, InstrumentIdentity, validate_ayar_identity
 
 
 def fetch_ayar_executed_trade_history(
@@ -69,6 +70,25 @@ def fetch_ayar_executed_trade_history(
             )
         instrument = matches[0]
         instrument_id = str(instrument["insCode"])
+
+        # If TSETMC supplies an ISIN in its search payload, reject a conflict.
+        # Missing ISIN is not treated as verified: the downstream history
+        # builder retains the authoritative-identity blocker.
+        source_isin = str(instrument.get("cIsin") or instrument.get("isin") or "").strip().upper()
+        if source_isin and source_isin != AYAR_ISIN:
+            return _blocked(
+                "INSTRUMENT_ISIN_MISMATCH",
+                evaluated_at,
+                source_instrument_id=instrument_id,
+                observed_isin=source_isin,
+                expected_isin=AYAR_ISIN,
+            )
+        identity = InstrumentIdentity(
+            symbol=str(instrument.get("lVal18AFC") or ""),
+            isin=source_isin,
+            instrument_name=str(instrument.get("lVal30") or ""),
+        )
+        identity_validation = validate_ayar_identity(identity) if source_isin else "AUTHORITATIVE_AYAR_IDENTITY_NOT_VERIFIED"
 
         daily_payload = _get_json(
             f"ClosingPrice/GetClosingPriceDailyList/{instrument_id}/0",
@@ -146,6 +166,8 @@ def fetch_ayar_executed_trade_history(
             "source": "TSETMC",
             "source_instrument_id": instrument_id,
             "instrument_name": str(instrument.get("lVal30") or ""),
+            "source_isin": source_isin or None,
+            "identity_validation": identity_validation,
             "trading_days_requested": len(dates),
             "trading_days_fetched": len(trading_days),
             "day_errors": day_errors,
