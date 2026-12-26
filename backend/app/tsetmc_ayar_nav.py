@@ -7,6 +7,7 @@ No premium/discount or signal is calculated here.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import math
 
 import httpx
 
@@ -21,8 +22,15 @@ MAX_FUTURE_SKEW_SECONDS = 30
 
 def normalize_ayar_nav(search_payload: dict, nav_payload: dict,
                        now: datetime | None = None) -> dict:
+    retrieved_at = now or datetime.now(timezone.utc)
+    if retrieved_at.tzinfo is None or retrieved_at.utcoffset() is None:
+        return {"symbol": "AYAR", "status": "UNAVAILABLE", "reason": "RETRIEVAL_TIMESTAMP_MUST_BE_TIMEZONE_AWARE", "signal_eligible": False, "execution_enabled": False}
+    retrieved_at = retrieved_at.astimezone(timezone.utc)
     instrument = _find_ayar_instrument(search_payload)
     base = {
+        "retrieved_at": retrieved_at.isoformat(),
+        "source_endpoint": "/api/Fund/GetETFByInsCode/{insCode}",
+        "timestamp_semantics": "provider_exchange_timestamp_not_retrieval_time",
         "symbol": "AYAR",
         "name": "صندوق طلای عیار",
         "source": "TSETMC Fund/GetETFByInsCode",
@@ -46,10 +54,7 @@ def normalize_ayar_nav(search_payload: dict, nav_payload: dict,
     redemption = _positive_number(body.get("pRedTran"))
     subscription = _positive_number(body.get("pSubTran"))
     stamp = _date_time_stamp(body.get("deven"), body.get("hEven"))
-    now = now or datetime.now(timezone.utc)
-    if now.tzinfo is None:
-        now = now.replace(tzinfo=timezone.utc)
-    age = (now.astimezone(timezone.utc) - stamp).total_seconds() if stamp else None
+    age = (retrieved_at - stamp).total_seconds() if stamp else None
 
     values_valid = redemption is not None and subscription is not None
     timestamp_fresh = (
@@ -116,12 +121,15 @@ async def fetch_ayar_nav_snapshot() -> dict:
                 headers=headers,
             )
             nav_response.raise_for_status()
-            return normalize_ayar_nav(search_payload, nav_response.json())
+            retrieved_at = datetime.now(timezone.utc)
+            return normalize_ayar_nav(search_payload, nav_response.json(), retrieved_at)
     except (httpx.HTTPError, ValueError, TypeError):
         return {
             "symbol": "AYAR",
             "name": "صندوق طلای عیار",
             "source": "TSETMC Fund/GetETFByInsCode",
+            "retrieved_at": datetime.now(timezone.utc).isoformat(),
+            "source_endpoint": "/api/Fund/GetETFByInsCode/{insCode}",
             "status": "UNAVAILABLE",
             "redemption_value_raw": None,
             "subscription_value_raw": None,
@@ -132,3 +140,49 @@ async def fetch_ayar_nav_snapshot() -> dict:
             "signal_eligible": False,
             "execution_enabled": False,
         }
+
+
+def validate_ayar_nav_unit(
+    raw_value: float,
+    *,
+    declared_unit: str,
+    reference_value: float,
+    reference_unit: str,
+    reference_source: str,
+    tolerance_pct: float = 0.1,
+) -> dict:
+    """Compare a raw TSETMC NAV field with an independently sourced reference.
+
+    This is a consistency check, not proof that either provider is authoritative.
+    The reference source and unit must be independently documented by the caller.
+    """
+    allowed = {"RIAL_PER_UNIT", "TOMAN_PER_UNIT"}
+    if declared_unit not in allowed or reference_unit not in allowed:
+        return {"status": "BLOCKED", "reason": "NAV_UNIT_UNSUPPORTED"}
+    if not isinstance(reference_source, str) or not reference_source.strip():
+        return {"status": "BLOCKED", "reason": "INDEPENDENT_NAV_REFERENCE_SOURCE_MISSING"}
+    values = (raw_value, reference_value, tolerance_pct)
+    if any(
+        isinstance(value, bool) or not isinstance(value, (int, float))
+        or not math.isfinite(value) or value <= 0
+        for value in values
+    ):
+        return {"status": "BLOCKED", "reason": "NAV_REFERENCE_VALUES_INVALID"}
+    raw_toman = raw_value / 10 if declared_unit == "RIAL_PER_UNIT" else raw_value
+    reference_toman = reference_value / 10 if reference_unit == "RIAL_PER_UNIT" else reference_value
+    difference_pct = abs(raw_toman - reference_toman) / reference_toman * 100
+    if difference_pct > tolerance_pct:
+        return {
+            "status": "BLOCKED",
+            "reason": "NAV_UNIT_OR_VALUE_DOES_NOT_MATCH_INDEPENDENT_REFERENCE",
+            "difference_pct": round(difference_pct, 6),
+        }
+    return {
+        "status": "CONSISTENT_WITH_REFERENCE",
+        "declared_unit": declared_unit,
+        "reference_unit": reference_unit,
+        "reference_source": reference_source.strip(),
+        "difference_pct": round(difference_pct, 6),
+        "unit_verified": False,
+        "notice": "Consistency only; authoritative unit documentation and independent source approval remain required.",
+    }

@@ -71,3 +71,74 @@ def test_ambiguous_instrument_identity_fails_closed():
     )
     assert result["status"] == "UNAVAILABLE"
     assert result["reason"] == "AYAR_INSTRUMENT_IDENTITY_MISSING_OR_AMBIGUOUS"
+
+
+def test_nav_unit_consistency_compares_rial_and_toman_without_claiming_authority():
+    from app.tsetmc_ayar_nav import validate_ayar_nav_unit
+
+    result = validate_ayar_nav_unit(
+        700000,
+        declared_unit="RIAL_PER_UNIT",
+        reference_value=70000,
+        reference_unit="TOMAN_PER_UNIT",
+        reference_source="independent-reference-fixture",
+    )
+    assert result["status"] == "CONSISTENT_WITH_REFERENCE"
+    assert result["difference_pct"] == 0
+    assert result["unit_verified"] is False
+    assert result["notice"].startswith("Consistency only")
+
+
+def test_nav_unit_consistency_rejects_mismatched_scale():
+    from app.tsetmc_ayar_nav import validate_ayar_nav_unit
+
+    result = validate_ayar_nav_unit(
+        700000,
+        declared_unit="TOMAN_PER_UNIT",
+        reference_value=70000,
+        reference_unit="TOMAN_PER_UNIT",
+        reference_source="independent-reference-fixture",
+    )
+    assert result["status"] == "BLOCKED"
+    assert result["reason"] == "NAV_UNIT_OR_VALUE_DOES_NOT_MATCH_INDEPENDENT_REFERENCE"
+
+
+def test_nav_unit_consistency_requires_reference_provenance():
+    from app.tsetmc_ayar_nav import validate_ayar_nav_unit
+
+    result = validate_ayar_nav_unit(
+        700000,
+        declared_unit="RIAL_PER_UNIT",
+        reference_value=70000,
+        reference_unit="TOMAN_PER_UNIT",
+        reference_source="",
+    )
+    assert result["status"] == "BLOCKED"
+    assert result["reason"] == "INDEPENDENT_NAV_REFERENCE_SOURCE_MISSING"
+
+
+def test_nav_unit_consistency_rejects_unsupported_or_nonfinite_values():
+    from app.tsetmc_ayar_nav import validate_ayar_nav_unit
+
+    for raw, unit in ((float("nan"), "RIAL_PER_UNIT"), (700000, "UNVERIFIED")):
+        result = validate_ayar_nav_unit(
+            raw,
+            declared_unit=unit,
+            reference_value=70000,
+            reference_unit="TOMAN_PER_UNIT",
+            reference_source="independent-reference-fixture",
+        )
+        assert result["status"] == "BLOCKED"
+
+
+def test_nav_snapshot_records_retrieval_time_separately_from_exchange_time():
+    result = normalize_ayar_nav(SEARCH, _nav(), NOW)
+    assert result["retrieved_at"] == NOW.isoformat()
+    assert result["source_endpoint"] == "/api/Fund/GetETFByInsCode/{insCode}"
+    assert result["timestamp_semantics"] == "provider_exchange_timestamp_not_retrieval_time"
+
+
+def test_nav_rejects_naive_retrieval_timestamp():
+    result = normalize_ayar_nav(SEARCH, _nav(), datetime(2026, 12, 2, 8, 0))
+    assert result["status"] == "UNAVAILABLE"
+    assert result["reason"] == "RETRIEVAL_TIMESTAMP_MUST_BE_TIMEZONE_AWARE"

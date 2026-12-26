@@ -1,0 +1,107 @@
+"""Explicit, provenance-bearing exchange session calendar validation.
+
+The module contains no exchange hours or holiday assumptions. Callers must supply
+an authoritative calendar snapshot; missing or ambiguous calendar data fails closed.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Any, Sequence
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+BAR_SIZE = timedelta(minutes=5)
+MAX_CALENDAR_AGE = timedelta(days=7)
+
+
+@dataclass(frozen=True)
+class SessionInterval:
+    start: datetime
+    end: datetime
+
+
+@dataclass(frozen=True)
+class SessionCalendar:
+    timezone_name: str
+    source: str
+    version: str
+    retrieved_at: datetime
+    sessions: Sequence[SessionInterval]
+
+
+def validate_session_calendar(
+    candles: Sequence[Any],
+    calendar: SessionCalendar | None,
+    *,
+    now: datetime,
+) -> tuple[str | None, list[int]]:
+    """Return (blocking reason, session index per candle).
+
+    Session intervals are start-inclusive/end-exclusive and must be supplied
+    in the exchange's documented timezone. Candle timestamps are bar-open times.
+    """
+    if calendar is None:
+        return "SESSION_CALENDAR_MISSING", []
+    if not all((
+        isinstance(calendar.timezone_name, str) and calendar.timezone_name,
+        isinstance(calendar.source, str) and calendar.source.strip(),
+        isinstance(calendar.version, str) and calendar.version.strip(),
+        isinstance(calendar.retrieved_at, datetime),
+        isinstance(calendar.sessions, Sequence) and len(calendar.sessions) > 0,
+    )):
+        return "SESSION_CALENDAR_PROVENANCE_INCOMPLETE", []
+    try:
+        ZoneInfo(calendar.timezone_name)
+    except (ZoneInfoNotFoundError, TypeError):
+        return "SESSION_CALENDAR_TIMEZONE_INVALID", []
+    if now.tzinfo is None or now.utcoffset() is None:
+        return "EVALUATION_TIME_MUST_BE_TIMEZONE_AWARE", []
+    retrieved = calendar.retrieved_at
+    if retrieved.tzinfo is None or retrieved.utcoffset() is None:
+        return "SESSION_CALENDAR_TIMESTAMP_INVALID", []
+    age = now.astimezone(timezone.utc) - retrieved.astimezone(timezone.utc)
+    if age < timedelta(seconds=-30) or age > MAX_CALENDAR_AGE:
+        return "SESSION_CALENDAR_STALE_OR_FUTURE_DATED", []
+
+    normalized: list[tuple[datetime, datetime]] = []
+    try:
+        for interval in calendar.sessions:
+            start, end = interval.start, interval.end
+            if start.tzinfo is None or start.utcoffset() is None or end.tzinfo is None or end.utcoffset() is None:
+                return "SESSION_INTERVAL_TIMEZONE_INVALID", []
+            start_utc, end_utc = start.astimezone(timezone.utc), end.astimezone(timezone.utc)
+            if end_utc <= start_utc:
+                return "SESSION_INTERVAL_INVALID", []
+            normalized.append((start_utc, end_utc))
+    except (AttributeError, TypeError, ValueError):
+        return "SESSION_CALENDAR_MALFORMED", []
+
+    normalized.sort(key=lambda item: item[0])
+    for index in range(1, len(normalized)):
+        if normalized[index][0] < normalized[index - 1][1]:
+            return "SESSION_INTERVALS_OVERLAP", []
+
+    indices: list[int] = []
+    previous_ts: datetime | None = None
+    previous_session: int | None = None
+    for candle in candles:
+        ts = candle.timestamp.astimezone(timezone.utc)
+        close_time = ts + BAR_SIZE
+        matches = [
+            i for i, (start, end) in enumerate(normalized)
+            if start <= ts and close_time <= end
+        ]
+        if len(matches) != 1:
+            return "CANDLE_OUTSIDE_DECLARED_SESSION", []
+        session_index = matches[0]
+        start, _ = normalized[session_index]
+        if (ts - start) % BAR_SIZE != timedelta(0):
+            return "CANDLE_NOT_ALIGNED_TO_SESSION_BAR_GRID", []
+        if previous_ts is not None:
+            if ts <= previous_ts:
+                return "CANDLE_TIMESTAMPS_MUST_BE_STRICTLY_INCREASING", []
+            if session_index == previous_session and ts - previous_ts != BAR_SIZE:
+                return "MISSING_CANDLE_INSIDE_CONTINUOUS_SESSION", []
+        indices.append(session_index)
+        previous_ts, previous_session = ts, session_index
+    return None, indices

@@ -75,3 +75,16 @@ def test_invalid_price_and_missing_source_timestamp_fail_closed():
     assert bad_price["status"] == "UNAVAILABLE"
     assert missing_time["status"] == "STALE"
     assert missing_time["price"] is None
+
+
+def test_quote_records_retrieval_and_exchange_timestamps_separately():
+    result = normalize_ayar_quote(SEARCH, _quote(), NOW)
+    assert result["retrieved_at"] == NOW.isoformat()
+    assert result["timestamp_semantics"] == "provider_last_trade_time"
+    assert result["source_endpoint"] == "/api/ClosingPrice/GetClosingPriceInfo/{insCode}"
+
+
+def test_quote_rejects_naive_retrieval_timestamp():
+    result = normalize_ayar_quote(SEARCH, _quote(), datetime(2026, 12, 2, 8, 0))
+    assert result["status"] == "UNAVAILABLE"
+    assert result["reason"] == "RETRIEVAL_TIMESTAMP_MUST_BE_TIMEZONE_AWARE"
