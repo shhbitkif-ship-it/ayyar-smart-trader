@@ -143,16 +143,36 @@ def normalize_trade_tape(payload: dict, *, expected_ins_code: str,
             "reason": "TRADE_TAPE_SCHEMA_INVALID", "signal_eligible": False,
             "execution_enabled": False,
         }
+    if not isinstance(expected_ins_code, str) or not expected_ins_code.strip():
+        return {
+            "status": "UNVERIFIED", "trades": [], "exchange_timestamp": None,
+            "reason": "EXPECTED_INSTRUMENT_ID_MISSING", "signal_eligible": False,
+            "execution_enabled": False,
+        }
     now = now or datetime.now(timezone.utc)
+    if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
+        return {
+            "status": "UNVERIFIED", "trades": [], "exchange_timestamp": None,
+            "reason": "EVALUATION_TIME_MUST_BE_TIMEZONE_AWARE",
+            "signal_eligible": False, "execution_enabled": False,
+        }
     normalized = []
     stamps = []
     skipped_identity = 0
     skipped_invalid = 0
     cancelled_count = 0
     unknown_cancel_state = 0
+    missing_identity = 0
+    missing_timestamp = 0
+    stale_or_future_timestamp = 0
+    duplicate_trade_numbers = 0
+    seen_trade_numbers = set()
     for row in rows:
         row_code = row.get("insCode")
-        if row_code is not None and str(row_code) != str(expected_ins_code):
+        if row_code is None or not str(row_code).strip():
+            missing_identity += 1
+            continue
+        if str(row_code) != expected_ins_code:
             skipped_identity += 1
             continue
         if row.get("canceled") is True:
@@ -160,50 +180,84 @@ def normalize_trade_tape(payload: dict, *, expected_ins_code: str,
             continue
         if row.get("canceled") is not False:
             unknown_cancel_state += 1
+            continue
         price = _number(row, "pTran")
         volume = _number(row, "qTitTran")
         trade_no = row.get("nTran")
-        if price is None or volume is None or isinstance(trade_no, bool) or not isinstance(trade_no, int):
+        if (price is None or volume is None or isinstance(trade_no, bool)
+                or not isinstance(trade_no, int) or trade_no < 0):
             skipped_invalid += 1
             continue
+        if trade_no in seen_trade_numbers:
+            duplicate_trade_numbers += 1
+            continue
+        seen_trade_numbers.add(trade_no)
         stamp = _date_time_stamp(row.get("dEven"), row.get("hEven"))
-        if stamp is not None:
-            stamps.append(stamp)
+        if stamp is None:
+            missing_timestamp += 1
+            continue
+        age = (now.astimezone(timezone.utc) - stamp.astimezone(timezone.utc)).total_seconds()
+        if age < -30 or age > MAX_TRADE_AGE_SECONDS:
+            stale_or_future_timestamp += 1
+            continue
+        stamps.append(stamp)
         normalized.append({
             "trade_number": trade_no,
-            "timestamp": stamp.isoformat() if stamp else None,
+            "timestamp": stamp.isoformat(),
             "time_hhmmss": row.get("hEven") if isinstance(row.get("hEven"), int) else None,
             "price_toman_per_unit": round(price / 10, 2),
             "volume_units": volume,
-            "cancel_state": "NOT_CANCELLED" if row.get("canceled") is False else "UNKNOWN",
+            "cancel_state": "NOT_CANCELLED",
         })
     normalized.sort(key=lambda item: item["trade_number"])
     latest = max(stamps) if stamps else None
-    age = (now.astimezone(timezone.utc) - latest).total_seconds() if latest else None
-    timestamp_valid = age is not None and -30 <= age <= MAX_TRADE_AGE_SECONDS
-    status = "LIVE" if normalized and timestamp_valid and not skipped_identity else (
-        "UNVERIFIED" if normalized else "EMPTY"
-    )
+    age = (now.astimezone(timezone.utc) - latest.astimezone(timezone.utc)).total_seconds() if latest else None
+    integrity_ok = not any((
+        skipped_identity, skipped_invalid, unknown_cancel_state, missing_identity,
+        missing_timestamp, stale_or_future_timestamp, duplicate_trade_numbers,
+    ))
+    live = bool(normalized) and integrity_ok
+    if live:
+        reason = None
+    elif missing_identity:
+        reason = "TRADE_TAPE_INSTRUMENT_ID_MISSING"
+    elif skipped_identity:
+        reason = "TRADE_TAPE_INSTRUMENT_ID_MISMATCH"
+    elif unknown_cancel_state:
+        reason = "TRADE_CANCEL_STATE_UNVERIFIED"
+    elif duplicate_trade_numbers:
+        reason = "DUPLICATE_TRADE_NUMBER"
+    elif missing_timestamp:
+        reason = "TRADE_TIMESTAMP_MISSING"
+    elif stale_or_future_timestamp:
+        reason = "TRADE_TIMESTAMP_STALE_OR_FUTURE"
+    elif skipped_invalid:
+        reason = "TRADE_ROW_INVALID"
+    else:
+        reason = "NO_VALID_NONCANCELLED_TRADES"
     return {
-        "status": status,
+        "status": "LIVE" if live else "UNVERIFIED" if normalized or rows else "EMPTY",
         "trades": normalized[-30:],
         "exchange_timestamp": latest.isoformat() if latest else None,
         "age_seconds": round(age, 1) if age is not None else None,
-        "timestamp_quality": "EXCHANGE" if timestamp_valid else "MISSING_OR_STALE",
+        "timestamp_quality": "EXCHANGE" if live else "MISSING_OR_STALE_OR_INCOMPLETE",
         "returned_count": len(rows),
         "accepted_count": len(normalized),
         "cancelled_count": cancelled_count,
         "unknown_cancel_state_count": unknown_cancel_state,
+        "missing_identity_count": missing_identity,
         "skipped_identity_mismatch_count": skipped_identity,
         "skipped_invalid_count": skipped_invalid,
+        "missing_timestamp_count": missing_timestamp,
+        "stale_or_future_timestamp_count": stale_or_future_timestamp,
+        "duplicate_trade_number_count": duplicate_trade_numbers,
         "source": "TSETMC Trade",
         "source_price_unit": "ریال",
         "display_price_unit": "تومان/واحد",
         "signal_eligible": False,
         "execution_enabled": False,
-        "reason": None if status == "LIVE" else "TRADE_TAPE_TIMESTAMP_OR_IDENTITY_NOT_VERIFIED",
+        "reason": reason,
     }
-
 
 async def fetch_ayar_microstructure() -> dict:
     headers = {
