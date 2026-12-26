@@ -70,11 +70,57 @@ def normalize_order_book(payload: dict, *, now: datetime | None = None) -> dict:
         if stamp is not None:
             stamps.append(stamp)
     levels.sort(key=lambda item: item["level"])
+    level_numbers = [item["level"] for item in levels]
+    duplicate_levels = len(level_numbers) != len(set(level_numbers))
+    best = next((item for item in levels if item["level"] == 1), None)
+    best_bid = best.get("bid_price_toman") if best else None
+    best_ask = best.get("ask_price_toman") if best else None
+    best_bid_qty = best.get("bid_volume_units") if best else None
+    best_ask_qty = best.get("ask_volume_units") if best else None
+    two_sided = (
+        best_bid is not None and best_ask is not None
+        and best_bid_qty is not None and best_ask_qty is not None
+        and best_bid_qty > 0 and best_ask_qty > 0
+    )
+    uncrossed = two_sided and best_bid < best_ask
     exchange_stamp = max(stamps) if stamps else None
     age = (now.astimezone(timezone.utc) - exchange_stamp).total_seconds() if exchange_stamp else None
     timestamp_valid = age is not None and -30 <= age <= MAX_TRADE_AGE_SECONDS
+    live = bool(levels) and not duplicate_levels and uncrossed and timestamp_valid
+    total_bid_qty = sum(
+        item["bid_volume_units"] for item in levels
+        if isinstance(item["bid_volume_units"], (int, float))
+        and not isinstance(item["bid_volume_units"], bool)
+        and item["bid_volume_units"] > 0
+    )
+    total_ask_qty = sum(
+        item["ask_volume_units"] for item in levels
+        if isinstance(item["ask_volume_units"], (int, float))
+        and not isinstance(item["ask_volume_units"], bool)
+        and item["ask_volume_units"] > 0
+    )
+    depth_total = total_bid_qty + total_ask_qty
+    depth_imbalance = (
+        (total_bid_qty - total_ask_qty) / depth_total if depth_total > 0 else None
+    )
+    microprice = (
+        (best_ask * best_bid_qty + best_bid * best_ask_qty)
+        / (best_bid_qty + best_ask_qty)
+        if uncrossed else None
+    )
+    spread_pct = (
+        (best_ask - best_bid) / ((best_ask + best_bid) / 2) * 100
+        if uncrossed else None
+    )
     return {
-        "status": "LIVE" if levels and timestamp_valid else "OBSERVED_UNTIMESTAMPED" if levels else "EMPTY",
+        "status": "LIVE" if live else "OBSERVED_UNTIMESTAMPED" if levels else "EMPTY",
+        "best_bid_ask_valid": bool(uncrossed),
+        "duplicate_level_numbers": duplicate_levels,
+        "depth_bid_units": total_bid_qty,
+        "depth_ask_units": total_ask_qty,
+        "depth_imbalance": round(depth_imbalance, 6) if depth_imbalance is not None else None,
+        "microprice_toman": round(microprice, 4) if microprice is not None else None,
+        "spread_pct": round(spread_pct, 6) if spread_pct is not None else None,
         "levels": levels,
         "exchange_timestamp": exchange_stamp.isoformat() if exchange_stamp else None,
         "age_seconds": round(age, 1) if age is not None else None,
