@@ -262,6 +262,72 @@ def normalize_trade_tape(payload: dict, *, expected_ins_code: str,
 
 
 
+
+def summarize_order_book_depth(book: dict) -> dict:
+    """Expose visible displayed depth as diagnostics, not executed buy/sell flow."""
+    blocked = {
+        "status": "BLOCKED",
+        "reason": "ORDER_BOOK_NOT_VERIFIED_LIVE",
+        "sample_scope": "VISIBLE_TOP_5_LEVELS",
+        "aggressor_side_available": False,
+        "buy_sell_pressure": "UNAVAILABLE",
+        "signal_eligible": False,
+        "execution_enabled": False,
+    }
+    if not isinstance(book, dict) or book.get("status") != "LIVE":
+        return blocked
+    levels = book.get("levels")
+    if not isinstance(levels, list) or not levels or len(levels) > 5:
+        return {**blocked, "reason": "ORDER_BOOK_LEVELS_INVALID"}
+    parsed = []
+    seen = set()
+    for item in levels:
+        if not isinstance(item, dict):
+            return {**blocked, "reason": "ORDER_BOOK_LEVEL_ROW_INVALID"}
+        level = item.get("level")
+        bid = item.get("bid_price_toman")
+        ask = item.get("ask_price_toman")
+        bid_qty = item.get("bid_volume_units")
+        ask_qty = item.get("ask_volume_units")
+        if (isinstance(level, bool) or not isinstance(level, int) or not 1 <= level <= 5
+                or level in seen or not _finite_positive(bid)
+                or not _finite_positive(ask) or not _finite_positive(bid_qty)
+                or not _finite_positive(ask_qty) or bid >= ask):
+            return {**blocked, "reason": "ORDER_BOOK_LEVEL_ROW_INVALID"}
+        seen.add(level)
+        parsed.append((level, float(bid), float(bid_qty), float(ask), float(ask_qty)))
+    parsed.sort(key=lambda row: row[0])
+    best = next((row for row in parsed if row[0] == 1), None)
+    if best is None:
+        return {**blocked, "reason": "ORDER_BOOK_BEST_LEVEL_MISSING"}
+    bid_depth = sum(row[2] for row in parsed)
+    ask_depth = sum(row[4] for row in parsed)
+    combined = bid_depth + ask_depth
+    imbalance = (bid_depth - ask_depth) / combined if combined else None
+    top_bid_qty, top_ask_qty = best[2], best[4]
+    top_total = top_bid_qty + top_ask_qty
+    top_imbalance = (top_bid_qty - top_ask_qty) / top_total if top_total else None
+    spread = (best[3] - best[1]) / ((best[3] + best[1]) / 2) * 100
+    microprice = (best[3] * top_bid_qty + best[1] * top_ask_qty) / top_total
+    return {
+        "status": "OBSERVED_DEPTH",
+        "sample_scope": "VISIBLE_TOP_5_LEVELS",
+        "level_count": len(parsed),
+        "bid_displayed_depth_units": round(bid_depth, 4),
+        "ask_displayed_depth_units": round(ask_depth, 4),
+        "depth_imbalance": round(imbalance, 6),
+        "best_level_bid_ask_imbalance": round(top_imbalance, 6),
+        "spread_pct": round(spread, 6),
+        "microprice_toman": round(microprice, 4),
+        "best_bid_toman": best[1],
+        "best_ask_toman": best[3],
+        "aggressor_side_available": False,
+        "buy_sell_pressure": "UNAVAILABLE",
+        "notice": "عمق سفارشات فقط سفارش‌های نمایش‌داده‌شده است؛ سفارش قابل‌لغو است و معادل معامله انجام‌شده یا فشار قطعی خریدوفروش نیست.",
+        "signal_eligible": False,
+        "execution_enabled": False,
+    }
+
 def _finite_positive(value) -> bool:
     return (
         isinstance(value, (int, float)) and not isinstance(value, bool)
