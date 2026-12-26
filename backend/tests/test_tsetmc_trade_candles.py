@@ -373,3 +373,13 @@ def test_network_error_diagnostic_classifies_sanitized_transport_failures():
     ])
     assert bool_flag["duplicate_extra_executed_quantity_sum"] == 0
     assert bool_flag["duplicate_extra_invalid_quantity_rows"] == 0
+
+def test_clock_rejects_non_ascii_and_oversized_strings():
+    from app.tsetmc_trade_candles import _clock
+
+    assert _clock("١٢٣٤٥٦") is None
+    assert _clock("²") is None
+    assert _clock("9" * 5000) is None
+    assert _clock("235959") == "235959"
+    assert _clock("240000") is None
+    assert _clock(-1) is None

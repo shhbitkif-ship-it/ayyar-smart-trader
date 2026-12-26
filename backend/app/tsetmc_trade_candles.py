@@ -61,13 +61,16 @@ def _number(value):
 def _clock(value):
     if type(value) is int:
         number = value
-    elif isinstance(value, str) and value.isdigit():
-        number = int(value)
+    elif isinstance(value, str) and value.isascii() and value.isdigit() and len(value) <= 6:
+        try:
+            number = int(value)
+        except ValueError:
+            return None
     else:
         return None
-    text = str(number).zfill(6)
-    if len(text) != 6 or not text.isdigit():
+    if number < 0 or number > 235959:
         return None
+    text = str(number).zfill(6)
     try:
         datetime.strptime(text, "%H%M%S")
     except ValueError:
