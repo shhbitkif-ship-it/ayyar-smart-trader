@@ -22,8 +22,15 @@ MAX_FUTURE_SKEW_SECONDS = 30
 
 def normalize_ayar_nav(search_payload: dict, nav_payload: dict,
                        now: datetime | None = None) -> dict:
+    retrieved_at = now or datetime.now(timezone.utc)
+    if retrieved_at.tzinfo is None or retrieved_at.utcoffset() is None:
+        return {"symbol": "AYAR", "status": "UNAVAILABLE", "reason": "RETRIEVAL_TIMESTAMP_MUST_BE_TIMEZONE_AWARE", "signal_eligible": False, "execution_enabled": False}
+    retrieved_at = retrieved_at.astimezone(timezone.utc)
     instrument = _find_ayar_instrument(search_payload)
     base = {
+        "retrieved_at": retrieved_at.isoformat(),
+        "source_endpoint": "/api/Fund/GetETFByInsCode/{insCode}",
+        "timestamp_semantics": "provider_exchange_timestamp_not_retrieval_time",
         "symbol": "AYAR",
         "name": "صندوق طلای عیار",
         "source": "TSETMC Fund/GetETFByInsCode",
@@ -47,10 +54,7 @@ def normalize_ayar_nav(search_payload: dict, nav_payload: dict,
     redemption = _positive_number(body.get("pRedTran"))
     subscription = _positive_number(body.get("pSubTran"))
     stamp = _date_time_stamp(body.get("deven"), body.get("hEven"))
-    now = now or datetime.now(timezone.utc)
-    if now.tzinfo is None:
-        now = now.replace(tzinfo=timezone.utc)
-    age = (now.astimezone(timezone.utc) - stamp).total_seconds() if stamp else None
+    age = (retrieved_at - stamp).total_seconds() if stamp else None
 
     values_valid = redemption is not None and subscription is not None
     timestamp_fresh = (
@@ -117,12 +121,15 @@ async def fetch_ayar_nav_snapshot() -> dict:
                 headers=headers,
             )
             nav_response.raise_for_status()
-            return normalize_ayar_nav(search_payload, nav_response.json())
+            retrieved_at = datetime.now(timezone.utc)
+            return normalize_ayar_nav(search_payload, nav_response.json(), retrieved_at)
     except (httpx.HTTPError, ValueError, TypeError):
         return {
             "symbol": "AYAR",
             "name": "صندوق طلای عیار",
             "source": "TSETMC Fund/GetETFByInsCode",
+            "retrieved_at": datetime.now(timezone.utc).isoformat(),
+            "source_endpoint": "/api/Fund/GetETFByInsCode/{insCode}",
             "status": "UNAVAILABLE",
             "redemption_value_raw": None,
             "subscription_value_raw": None,
