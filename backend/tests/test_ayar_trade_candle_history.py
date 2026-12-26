@@ -144,3 +144,25 @@ def test_verified_identity_clears_only_identity_blocker():
     assert result["decision"] == "WAIT"
     assert result["signal_eligible"] is False
     assert result["execution_enabled"] is False
+
+
+def test_mixed_integer_and_string_transaction_id_is_ambiguous_and_blocks_day():
+    trade = {
+        "nTran": 77, "hEven": 120000, "pTran": 1000,
+        "qTitTran": 10, "canceled": 0,
+    }
+    string_typed_duplicate = {
+        **trade,
+        "nTran": "77",
+    }
+    day = {
+        "date": "20261225",
+        "daily_row": {"zTotTran": 2, "qTotTran5J": 20},
+        "trades": [trade, string_typed_duplicate],
+    }
+    result = build_ayar_trade_candle_history([day], now=NOW)
+    assert result["candle_count"] == 0
+    assert "DAILY_TRADE_COUNT_VOLUME_NOT_RECONCILED" in result["blockers"]
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
