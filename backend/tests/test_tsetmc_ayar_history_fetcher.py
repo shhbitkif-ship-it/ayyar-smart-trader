@@ -90,3 +90,86 @@ def test_fetcher_rejects_unbounded_or_naive_arguments():
         assert "timezone-aware" in str(error)
     else:
         raise AssertionError("expected timezone validation")
+
+
+def test_fetcher_blocks_missing_or_malformed_daily_history():
+    with patch.object(fetcher, "_get_json", side_effect=[
+        {"instrumentSearch": [{
+            "lVal18AFC": "عیار",
+            "lVal30": "صندوق طلای عیار مفید",
+            "insCode": "12345678901234567",
+        }]},
+        {"unexpected": []},
+    ]):
+        result = fetcher.fetch_ayar_executed_trade_history()
+
+    assert result["status"] == "FETCH_DIAGNOSTIC_BLOCKED"
+    assert result["blockers"] == ["DAILY_TRADING_HISTORY_UNAVAILABLE"]
+    assert result["history"] is None
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+
+
+def test_fetcher_blocks_invalid_trade_history_schema_without_using_partial_day():
+    with patch.object(fetcher, "_get_json", side_effect=[
+        {"instrumentSearch": [{
+            "lVal18AFC": "عیار",
+            "lVal30": "صندوق طلای عیار مفید",
+            "insCode": "12345678901234567",
+        }]},
+        {"closingPriceDaily": [{"dEven": "20261224", "zTotTran": 10, "qTotTran5J": 100}]},
+        {"unexpected": [{"nTran": 1}]},
+    ]):
+        result = fetcher.fetch_ayar_executed_trade_history(
+            now=datetime(2026, 12, 24, 15, 0, tzinfo=timezone.utc),
+            max_trading_days=1,
+        )
+
+    assert result["status"] == "FETCH_DIAGNOSTIC_BLOCKED"
+    assert result["trading_days_fetched"] == 0
+    assert result["day_errors"] == [{
+        "date": "20261224",
+        "reason": "TRADE_HISTORY_SCHEMA_INVALID",
+    }]
+    assert "ONE_OR_MORE_DAILY_TRADE_PAYLOADS_UNAVAILABLE" in result["blockers"]
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+
+
+def test_fetcher_records_transport_failure_and_never_promotes_partial_history():
+    from urllib.error import URLError
+
+    with patch.object(fetcher, "_get_json", side_effect=[
+        {"instrumentSearch": [{
+            "lVal18AFC": "عیار",
+            "lVal30": "صندوق طلای عیار مفید",
+            "insCode": "12345678901234567",
+        }]},
+        {"closingPriceDaily": [{"dEven": "20261224", "zTotTran": 10, "qTotTran5J": 100}]},
+        URLError("temporary upstream failure"),
+    ]):
+        result = fetcher.fetch_ayar_executed_trade_history(
+            now=datetime(2026, 12, 24, 15, 0, tzinfo=timezone.utc),
+            max_trading_days=1,
+        )
+
+    assert result["status"] == "FETCH_DIAGNOSTIC_BLOCKED"
+    assert result["trading_days_fetched"] == 0
+    assert result["day_errors"][0]["reason"] == "SOURCE_UNAVAILABLE"
+    assert "ONE_OR_MORE_DAILY_TRADE_PAYLOADS_UNAVAILABLE" in result["blockers"]
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+
+
+def test_fetcher_rejects_non_instrument_search_payload():
+    with patch.object(fetcher, "_get_json", return_value={"unexpected": []}):
+        result = fetcher.fetch_ayar_executed_trade_history()
+
+    assert result["status"] == "FETCH_DIAGNOSTIC_BLOCKED"
+    assert result["blockers"] == ["IDENTITY_UNAVAILABLE_OR_AMBIGUOUS"]
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
