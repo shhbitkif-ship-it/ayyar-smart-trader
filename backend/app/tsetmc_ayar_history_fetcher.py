@@ -250,6 +250,11 @@ def fetch_ayar_executed_trade_history(
             authoritative_identity_verified=True,
         )
         blockers = list(history.get("blockers", []))
+        # The current TSETMC TradeHistory route is fetched once per day and
+        # exposes no verified pagination/continuation or completeness marker.
+        # Daily count/volume reconciliation cannot prove that the endpoint
+        # returned every trade, so this remains an explicit hard blocker.
+        blockers.append("TRADE_FEED_COMPLETENESS_UNVERIFIED")
         if day_errors:
             blockers.append("ONE_OR_MORE_DAILY_TRADE_PAYLOADS_UNAVAILABLE")
         if len(trading_days) == max_trading_days and history.get("candle_count", 0) < min_candles:
@@ -262,6 +267,9 @@ def fetch_ayar_executed_trade_history(
             "trading_days_requested": len(dates),
             "trading_days_fetched": len(trading_days),
             "day_errors": day_errors,
+            "trade_feed_completeness": "UNVERIFIED_NO_PAGINATION_OR_COMPLETENESS_METADATA",
+            "pagination_supported": False,
+            "completeness_proven": False,
             "history": history,
             "blockers": list(dict.fromkeys(blockers)),
             "decision": "WAIT",
@@ -292,6 +300,9 @@ def _blocked(reason, evaluated_at, **details):
         "trading_days_requested": 0,
         "trading_days_fetched": 0,
         "day_errors": [],
+        "trade_feed_completeness": "UNVERIFIED_NO_PAGINATION_OR_COMPLETENESS_METADATA",
+        "pagination_supported": False,
+        "completeness_proven": False,
         "history": None,
         "blockers": [reason],
         "diagnostics": details,

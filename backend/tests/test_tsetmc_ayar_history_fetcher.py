@@ -49,6 +49,10 @@ def test_fetcher_uses_resolved_instrument_and_stops_after_minimum_history():
         )
 
     assert result["source_instrument_id"] == "12345678901234567"
+    assert result["trade_feed_completeness"] == "UNVERIFIED_NO_PAGINATION_OR_COMPLETENESS_METADATA"
+    assert result["pagination_supported"] is False
+    assert result["completeness_proven"] is False
+    assert "TRADE_FEED_COMPLETENESS_UNVERIFIED" in result["blockers"]
     assert result["trading_days_fetched"] == 1
     assert calls == [
         "Instrument/GetInstrumentSearch/%D8%B9%DB%8C%D8%A7%D8%B1",
