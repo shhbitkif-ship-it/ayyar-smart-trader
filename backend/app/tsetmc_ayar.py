@@ -73,6 +73,10 @@ def _find_ayar_instrument(search_payload: dict) -> dict | None:
 
 def normalize_ayar_quote(search_payload: dict, quote_payload: dict,
                           now: datetime | None = None) -> dict:
+    retrieved_at = now or datetime.now(timezone.utc)
+    if retrieved_at.tzinfo is None or retrieved_at.utcoffset() is None:
+        return {"symbol": "AYAR", "status": "UNAVAILABLE", "price": None, "reason": "RETRIEVAL_TIMESTAMP_MUST_BE_TIMEZONE_AWARE", "signal_eligible": False, "execution_enabled": False}
+    retrieved_at = retrieved_at.astimezone(timezone.utc)
     instrument = _find_ayar_instrument(search_payload)
     if instrument is None:
         return {
@@ -101,10 +105,7 @@ def normalize_ayar_quote(search_payload: dict, quote_payload: dict,
     trade_date = body.get("finalLastDate") or body.get("dEven")
     trade_time = body.get("lastHEven") or body.get("hEven")
     stamp = _date_time_stamp(trade_date, trade_time)
-    now = now or datetime.now(timezone.utc)
-    if now.tzinfo is None:
-        now = now.replace(tzinfo=timezone.utc)
-    age = (now.astimezone(timezone.utc) - stamp).total_seconds() if stamp else None
+    age = (retrieved_at - stamp).total_seconds() if stamp else None
 
     state = body.get("instrumentState")
     state_title = state.get("cEtavalTitle") if isinstance(state, dict) else None
@@ -133,7 +134,10 @@ def normalize_ayar_quote(search_payload: dict, quote_payload: dict,
         "close_price": round(close_rial / 10, 2) if close_rial is not None else None,
         "unit": "تومان/واحد",
         "source": "TSETMC",
+        "source_endpoint": "/api/ClosingPrice/GetClosingPriceInfo/{insCode}",
+        "retrieved_at": retrieved_at.isoformat(),
         "timestamp": stamp.isoformat() if stamp else None,
+        "timestamp_semantics": "provider_last_trade_time",
         "age_seconds": round(age, 1) if age is not None else None,
         "market_state": state_title if state_known else "UNKNOWN",
         "source_price_unit": "ریال",
@@ -171,7 +175,8 @@ async def fetch_ayar_shadow_quote() -> dict:
                 headers=headers,
             )
             quote_response.raise_for_status()
-            return normalize_ayar_quote(search_payload, quote_response.json())
+            retrieved_at = datetime.now(timezone.utc)
+            return normalize_ayar_quote(search_payload, quote_response.json(), retrieved_at)
     except (httpx.HTTPError, ValueError, TypeError):
         return {
             "symbol": "AYAR", "name": "صندوق طلای عیار مفید",
