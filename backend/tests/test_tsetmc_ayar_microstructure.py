@@ -1,7 +1,7 @@
 from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 
-from app.tsetmc_ayar_microstructure import normalize_order_book, normalize_trade_tape
+from app.tsetmc_ayar_microstructure import normalize_order_book, normalize_trade_tape, summarize_trade_tape_activity
 
 NOW = datetime(2026, 12, 2, 8, 0, 0, tzinfo=timezone.utc)
 TEHRAN = ZoneInfo("Asia/Tehran")
@@ -211,3 +211,66 @@ def test_trade_tape_requires_an_explicit_expected_instrument_code():
     )
     assert result["status"] == "UNVERIFIED"
     assert result["reason"] == "EXPECTED_INSTRUMENT_ID_MISSING"
+
+
+def test_trade_activity_summary_reports_sample_metrics_without_claiming_buy_sell_pressure():
+    tape = {
+        "status": "LIVE",
+        "trades": [
+            {"trade_number": 10, "timestamp": "2026-12-02T08:00:00+00:00",
+             "price_toman_per_unit": 70000, "volume_units": 100},
+            {"trade_number": 11, "timestamp": "2026-12-02T08:00:05+00:00",
+             "price_toman_per_unit": 70100, "volume_units": 300},
+            {"trade_number": 12, "timestamp": "2026-12-02T08:00:15+00:00",
+             "price_toman_per_unit": 70200, "volume_units": 100},
+        ],
+    }
+    result = summarize_trade_tape_activity(tape)
+    assert result["status"] == "OBSERVED_SAMPLE"
+    assert result["sample_scope"] == "LATEST_30_TRADES_ONLY"
+    assert result["sample_count"] == 3
+    assert result["total_sample_volume_units"] == 500
+    assert result["sample_turnover_toman"] == 35050000
+    assert result["sample_vwap_toman"] == 70100
+    assert result["median_inter_trade_gap_seconds"] == 7.5
+    assert result["largest_trade_volume_share_pct"] == 60
+    assert result["full_session_completeness"] is False
+    assert result["aggressor_side_available"] is False
+    assert result["buy_sell_pressure"] == "UNAVAILABLE"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+
+
+def test_trade_activity_summary_blocks_unverified_tape():
+    result = summarize_trade_tape_activity({"status": "UNVERIFIED", "trades": []})
+    assert result["status"] == "BLOCKED"
+    assert result["reason"] == "TRADE_TAPE_NOT_VERIFIED_LIVE"
+    assert result["buy_sell_pressure"] == "UNAVAILABLE"
+
+
+def test_trade_activity_summary_rejects_non_monotonic_exchange_timestamps():
+    tape = {
+        "status": "LIVE",
+        "trades": [
+            {"trade_number": 10, "timestamp": "2026-12-02T08:00:10+00:00",
+             "price_toman_per_unit": 70000, "volume_units": 100},
+            {"trade_number": 11, "timestamp": "2026-12-02T08:00:05+00:00",
+             "price_toman_per_unit": 70100, "volume_units": 100},
+        ],
+    }
+    result = summarize_trade_tape_activity(tape)
+    assert result["status"] == "BLOCKED"
+    assert result["reason"] == "TRADE_TAPE_TIME_ORDER_CONFLICT"
+
+
+def test_trade_activity_summary_rejects_naive_timestamps_and_bad_rows():
+    tape = {
+        "status": "LIVE",
+        "trades": [
+            {"trade_number": 10, "timestamp": "2026-12-02T08:00:10",
+             "price_toman_per_unit": 70000, "volume_units": 100},
+        ],
+    }
+    result = summarize_trade_tape_activity(tape)
+    assert result["status"] == "BLOCKED"
+    assert result["reason"] == "TRADE_TAPE_TIMESTAMP_INVALID"
