@@ -89,6 +89,13 @@ def fetch_ayar_executed_trade_history(
             instrument_name=str(instrument.get("lVal30") or ""),
         )
         identity_validation = validate_ayar_identity(identity) if source_isin else "AUTHORITATIVE_AYAR_IDENTITY_NOT_VERIFIED"
+        if source_isin and identity_validation:
+            return _blocked(
+                identity_validation,
+                evaluated_at,
+                source_instrument_id=instrument_id,
+                observed_isin=source_isin,
+            )
 
         daily_payload = _get_json(
             f"ClosingPrice/GetClosingPriceDailyList/{instrument_id}/0",
