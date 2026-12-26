@@ -194,3 +194,38 @@ def test_nav_premium_trend_blocks_misaligned_historical_quotes_and_navs():
     result = reconcile_ayar_market(**valid_inputs(nav_history=history))
     assert result["nav_premium_trend"]["status"] == "BLOCKED"
     assert result["nav_premium_trend"]["reason"] == "NAV_HISTORY_TIME_SKEW_EXCEEDED"
+
+
+def test_nav_premium_trend_blocks_stale_or_future_history():
+    history = _nav_history([0.2, 0.6, 1.0])
+    old_quote, old_nav = history[0]
+    history[0] = (
+        TimedValue(old_quote.source, old_quote.instrument_id, NOW - timedelta(hours=1), old_quote.value, old_quote.unit),
+        TimedValue(old_nav.source, old_nav.instrument_id, NOW - timedelta(hours=1), old_nav.value, old_nav.unit),
+    )
+    result = reconcile_ayar_market(**valid_inputs(nav_history=history))
+    assert result["nav_premium_trend"]["reason"] == "NAV_HISTORY_STALE_OR_FUTURE_DATED"
+
+    history = _nav_history([0.2, 0.6, 1.0])
+    future = NOW + timedelta(minutes=1)
+    q, n = history[-1]
+    history[-1] = (
+        TimedValue(q.source, q.instrument_id, future, q.value, q.unit),
+        TimedValue(n.source, n.instrument_id, future, n.value, n.unit),
+    )
+    result = reconcile_ayar_market(**valid_inputs(nav_history=history))
+    assert result["nav_premium_trend"]["reason"] == "NAV_HISTORY_STALE_OR_FUTURE_DATED"
+
+
+def test_nav_premium_trend_requires_chronological_samples_and_reports_components():
+    history = _nav_history([0.2, 0.6, 1.0])
+    result = reconcile_ayar_market(**valid_inputs(nav_history=history))
+    trend = result["nav_premium_trend"]
+    assert trend["quote_change_pct"] == 0.798403
+    assert trend["nav_change_pct"] == 0.0
+    assert trend["premium_change_pp_per_hour"] is not None
+
+    history = _nav_history([0.2, 0.6, 1.0])
+    history[0], history[1] = history[1], history[0]
+    result = reconcile_ayar_market(**valid_inputs(nav_history=history))
+    assert result["nav_premium_trend"]["reason"] == "NAV_HISTORY_NOT_CHRONOLOGICAL"
