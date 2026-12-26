@@ -85,6 +85,47 @@ def test_impossible_calendar_date_is_blocked_without_raising():
     assert result["signal_eligible"] is False
     assert result["execution_enabled"] is False
 
+
+def test_duplicate_identical_transaction_rows_cannot_inflate_history():
+    trade = {
+        "nTran": 77, "hEven": 120000, "pTran": 1000,
+        "qTitTran": 10, "canceled": 0,
+    }
+    day = {
+        "date": "20261225",
+        "daily_row": {"zTotTran": 1, "qTotTran5J": 10},
+        "trades": [trade, dict(trade)],
+    }
+    result = build_ayar_trade_candle_history([day], now=NOW)
+    assert result["candle_count"] == 0
+    assert "AGGREGATED_CANDLES_DO_NOT_RECONCILE_TO_DAILY_TOTALS" in result["blockers"]
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+
+
+def test_conflicting_duplicate_transaction_identity_blocks_entire_day():
+    day = {
+        "date": "20261225",
+        "daily_row": {"zTotTran": 1, "qTotTran5J": 10},
+        "trades": [
+            {
+                "nTran": 88, "hEven": 120000, "pTran": 1000,
+                "qTitTran": 10, "canceled": 0,
+            },
+            {
+                "nTran": 88, "hEven": 120000, "pTran": 1001,
+                "qTitTran": 10, "canceled": 0,
+            },
+        ],
+    }
+    result = build_ayar_trade_candle_history([day], now=NOW)
+    assert result["candle_count"] == 0
+    assert "DAILY_TRADE_COUNT_VOLUME_NOT_RECONCILED" in result["blockers"]
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+
 def test_verified_identity_clears_only_identity_blocker():
     day = {
         "date": "20261225",
