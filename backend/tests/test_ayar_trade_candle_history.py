@@ -68,6 +68,23 @@ def test_duplicate_trading_date_is_blocked():
 
 
 
+
+def test_impossible_calendar_date_is_blocked_without_raising():
+    day = {
+        "date": "20261340",
+        "daily_row": {"zTotTran": 1, "qTotTran5J": 10},
+        "trades": [{
+            "nTran": 1, "hEven": 120000, "pTran": 1000,
+            "qTitTran": 10, "canceled": 0,
+        }],
+    }
+    result = build_ayar_trade_candle_history([day], now=NOW)
+    assert result["candle_count"] == 0
+    assert "INVALID_TRADING_DATE" in result["blockers"]
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+
 def test_verified_identity_clears_only_identity_blocker():
     day = {
         "date": "20261225",
