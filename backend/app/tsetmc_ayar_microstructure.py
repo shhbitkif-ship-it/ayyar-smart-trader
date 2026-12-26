@@ -113,7 +113,7 @@ def normalize_order_book(payload: dict, *, now: datetime | None = None) -> dict:
         if uncrossed else None
     )
     return {
-        "status": "LIVE" if live else "OBSERVED_UNTIMESTAMPED" if levels else "EMPTY",
+        "status": "LIVE" if live else "UNVERIFIED" if levels and (duplicate_levels or not uncrossed) else "OBSERVED_UNTIMESTAMPED" if levels else "EMPTY",
         "best_bid_ask_valid": bool(uncrossed),
         "duplicate_level_numbers": duplicate_levels,
         "depth_bid_units": total_bid_qty,
@@ -130,7 +130,7 @@ def normalize_order_book(payload: dict, *, now: datetime | None = None) -> dict:
         "display_price_unit": "تومان/واحد",
         "signal_eligible": False,
         "execution_enabled": False,
-        "reason": None if timestamp_valid else "ORDER_BOOK_TIMESTAMP_NOT_VERIFIED_FRESH",
+        "reason": None if live else "ORDER_BOOK_LEVEL_STRUCTURE_INVALID" if duplicate_levels or not uncrossed else "ORDER_BOOK_TIMESTAMP_NOT_VERIFIED_FRESH",
     }
 
 
