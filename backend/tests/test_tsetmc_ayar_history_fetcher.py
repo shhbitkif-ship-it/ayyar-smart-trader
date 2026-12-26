@@ -173,3 +173,56 @@ def test_fetcher_rejects_non_instrument_search_payload():
     assert result["decision"] == "WAIT"
     assert result["signal_eligible"] is False
     assert result["execution_enabled"] is False
+
+
+def test_fetcher_rejects_conflicting_isin_from_tsetmc_identity_payload():
+    with patch.object(
+        fetcher,
+        "_get_json",
+        return_value={"instrumentSearch": [{
+            "lVal18AFC": "عیار",
+            "lVal30": "صندوق طلای عیار مفید",
+            "insCode": "12345678901234567",
+            "cIsin": "IRTKMOFD9999",
+        }]},
+    ):
+        result = fetcher.fetch_ayar_executed_trade_history()
+
+    assert result["status"] == "FETCH_DIAGNOSTIC_BLOCKED"
+    assert result["blockers"] == ["INSTRUMENT_ISIN_MISMATCH"]
+    assert result["diagnostics"]["observed_isin"] == "IRTKMOFD9999"
+    assert result["diagnostics"]["expected_isin"] == "IRTKMOFD0001"
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+
+
+def test_fetcher_does_not_claim_identity_verified_when_isin_is_absent():
+    calls = []
+
+    def fake_get_json(path, timeout=8):
+        calls.append(path)
+        if path.startswith("Instrument/"):
+            return {"instrumentSearch": [{
+                "lVal18AFC": "عیار",
+                "lVal30": "صندوق طلای عیار مفید",
+                "insCode": "12345678901234567",
+            }]}
+        if path.startswith("ClosingPrice/"):
+            return {"closingPriceDaily": [{"dEven": "20261224", "zTotTran": 0, "qTotTran5J": 0}]}
+        if path.startswith("Trade/"):
+            return {"tradeHistory": []}
+        raise AssertionError(path)
+
+    with patch.object(fetcher, "_get_json", side_effect=fake_get_json):
+        result = fetcher.fetch_ayar_executed_trade_history(
+            now=datetime(2026, 12, 24, 15, 0, tzinfo=timezone.utc),
+            max_trading_days=1,
+        )
+
+    assert result["source_isin"] is None
+    assert result["identity_validation"] == "AUTHORITATIVE_AYAR_IDENTITY_NOT_VERIFIED"
+    assert "AUTHORITATIVE_AYAR_INSTRUMENT_IDENTITY_NOT_VERIFIED" in result["blockers"]
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
