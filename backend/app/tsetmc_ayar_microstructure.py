@@ -6,6 +6,7 @@ it does not infer order aggressor, queue position, executable fills, or signals.
 from __future__ import annotations
 
 import asyncio
+import math
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
@@ -257,6 +258,95 @@ def normalize_trade_tape(payload: dict, *, expected_ins_code: str,
         "signal_eligible": False,
         "execution_enabled": False,
         "reason": reason,
+    }
+
+
+
+def _finite_positive(value) -> bool:
+    return (
+        isinstance(value, (int, float)) and not isinstance(value, bool)
+        and math.isfinite(value) and value > 0
+    )
+
+
+def summarize_trade_tape_activity(tape: dict) -> dict:
+    """Summarize only the returned recent tape sample; never infer aggressor side."""
+    blocked = {
+        "status": "BLOCKED",
+        "reason": "TRADE_TAPE_NOT_VERIFIED_LIVE",
+        "sample_scope": "LATEST_30_TRADES_ONLY",
+        "full_session_completeness": False,
+        "aggressor_side_available": False,
+        "buy_sell_pressure": "UNAVAILABLE",
+        "signal_eligible": False,
+        "execution_enabled": False,
+    }
+    if not isinstance(tape, dict) or tape.get("status") != "LIVE":
+        return blocked
+    trades = tape.get("trades")
+    if not isinstance(trades, list) or not trades or len(trades) > 30:
+        return {**blocked, "reason": "TRADE_TAPE_SAMPLE_INVALID"}
+    parsed = []
+    seen = set()
+    for item in trades:
+        if not isinstance(item, dict):
+            return {**blocked, "reason": "TRADE_TAPE_ROW_INVALID"}
+        trade_no = item.get("trade_number")
+        price = item.get("price_toman_per_unit")
+        volume = item.get("volume_units")
+        stamp_text = item.get("timestamp")
+        if (isinstance(trade_no, bool) or not isinstance(trade_no, int)
+                or trade_no < 0 or trade_no in seen
+                or not _finite_positive(price) or not _finite_positive(volume)
+                or not isinstance(stamp_text, str)):
+            return {**blocked, "reason": "TRADE_TAPE_ROW_INVALID"}
+        try:
+            stamp = datetime.fromisoformat(stamp_text)
+        except ValueError:
+            return {**blocked, "reason": "TRADE_TAPE_TIMESTAMP_INVALID"}
+        if stamp.tzinfo is None or stamp.utcoffset() is None:
+            return {**blocked, "reason": "TRADE_TAPE_TIMESTAMP_INVALID"}
+        seen.add(trade_no)
+        parsed.append((trade_no, stamp.astimezone(timezone.utc), float(price), float(volume)))
+    parsed.sort(key=lambda row: row[0])
+    if any(parsed[i][1] > parsed[i + 1][1] for i in range(len(parsed) - 1)):
+        return {**blocked, "reason": "TRADE_TAPE_TIME_ORDER_CONFLICT"}
+    volumes = [row[3] for row in parsed]
+    prices = [row[2] for row in parsed]
+    total_volume = sum(volumes)
+    turnover = sum(row[2] * row[3] for row in parsed)
+    gaps = [(parsed[i + 1][1] - parsed[i][1]).total_seconds() for i in range(len(parsed) - 1)]
+    ordered_gaps = sorted(gaps)
+    median_gap = None
+    if ordered_gaps:
+        middle = len(ordered_gaps) // 2
+        median_gap = ordered_gaps[middle] if len(ordered_gaps) % 2 else (ordered_gaps[middle - 1] + ordered_gaps[middle]) / 2
+    ordered_sizes = sorted(volumes)
+    middle = len(ordered_sizes) // 2
+    median_size = ordered_sizes[middle] if len(ordered_sizes) % 2 else (ordered_sizes[middle - 1] + ordered_sizes[middle]) / 2
+    price_return = ((prices[-1] / prices[0]) - 1) * 100
+    return {
+        "status": "OBSERVED_SAMPLE",
+        "sample_scope": "LATEST_30_TRADES_ONLY",
+        "sample_count": len(parsed),
+        "first_trade_timestamp": parsed[0][1].isoformat(),
+        "last_trade_timestamp": parsed[-1][1].isoformat(),
+        "total_sample_volume_units": total_volume,
+        "sample_turnover_toman": round(turnover, 2),
+        "sample_vwap_toman": round(turnover / total_volume, 4),
+        "mean_trade_size_units": round(total_volume / len(parsed), 4),
+        "median_trade_size_units": median_size,
+        "median_inter_trade_gap_seconds": median_gap,
+        "sample_price_change_pct": round(price_return, 6),
+        "sample_low_toman": min(prices),
+        "sample_high_toman": max(prices),
+        "largest_trade_volume_share_pct": round(max(volumes) / total_volume * 100, 4),
+        "full_session_completeness": False,
+        "aggressor_side_available": False,
+        "buy_sell_pressure": "UNAVAILABLE",
+        "notice": "این شاخص‌ها فقط خلاصه ۳۰ معامله اخیرِ دریافتی‌اند؛ حجم روزانه یا فشار خرید/فروش را اثبات نمی‌کنند.",
+        "signal_eligible": False,
+        "execution_enabled": False,
     }
 
 async def fetch_ayar_microstructure() -> dict:
