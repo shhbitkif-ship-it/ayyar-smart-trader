@@ -166,3 +166,36 @@ def test_pipeline_omits_trade_activity_diagnostics_when_no_tape_is_supplied():
     result = evaluate_ayar_research_pipeline(**valid_pipeline_inputs())
     assert result["trade_activity_diagnostics"] is None
     assert result["trade_activity_used_for_signal_score"] is False
+
+
+
+def test_pipeline_surfaces_visible_order_book_depth_without_using_it_for_signal_score():
+    values = valid_pipeline_inputs()
+    values["order_book_depth"] = {
+        "status": "LIVE",
+        "levels": [
+            {"level": 1, "bid_price_toman": 70000, "bid_volume_units": 300,
+             "ask_price_toman": 70100, "ask_volume_units": 100},
+            {"level": 2, "bid_price_toman": 69900, "bid_volume_units": 100,
+             "ask_price_toman": 70200, "ask_volume_units": 100},
+        ],
+    }
+    result = evaluate_ayar_research_pipeline(**values)
+    diagnostics = result["order_book_depth_diagnostics"]
+    assert result["status"] == "RESEARCH_ONLY"
+    assert diagnostics["status"] == "OBSERVED_DEPTH"
+    assert diagnostics["depth_imbalance"] == round((400 - 200) / 600, 6)
+    assert diagnostics["buy_sell_pressure"] == "UNAVAILABLE"
+    assert result["order_book_depth_used_for_signal_score"] is False
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+
+
+def test_pipeline_blocks_unverified_order_book_depth_as_diagnostic():
+    values = valid_pipeline_inputs()
+    values["order_book_depth"] = {"status": "UNVERIFIED", "levels": []}
+    result = evaluate_ayar_research_pipeline(**values)
+    assert result["order_book_depth_diagnostics"]["status"] == "BLOCKED"
+    assert result["order_book_depth_used_for_signal_score"] is False
+    assert result["decision"] == "WAIT"
