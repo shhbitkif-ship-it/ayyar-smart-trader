@@ -66,6 +66,7 @@ class ReconciliationPolicy:
     max_trade_volume_difference: float
     max_trade_value_difference: float
     premium_neutral_band_pct: float = 0.3
+    premium_trend_min_change_pct: float = 0.1
 
 
 def _finite_positive(value: float) -> bool:
@@ -82,6 +83,73 @@ def _to_toman(value: float, unit: str) -> float | None:
         return float(value) / 10.0
     return None
 
+
+
+def summarize_nav_premium_trend(
+    history: Sequence[tuple[TimedValue, TimedValue]] | None,
+    *,
+    instrument_id: str,
+    max_cross_source_skew: timedelta,
+    min_change_pct: float = 0.1,
+) -> dict:
+    """Summarize aligned historical quote-vs-NAV premium observations."""
+    blocked = {
+        "status": "INSUFFICIENT_HISTORY",
+        "trend": "UNAVAILABLE",
+        "sample_count": 0,
+        "premium_change_percentage_points": None,
+        "signal_eligible": False,
+        "execution_enabled": False,
+    }
+    if history is None:
+        return blocked
+    if not isinstance(history, (list, tuple)):
+        return {**blocked, "status": "BLOCKED", "reason": "NAV_HISTORY_SCHEMA_INVALID"}
+    if len(history) < 3:
+        return {**blocked, "sample_count": len(history), "reason": "NAV_HISTORY_REQUIRES_THREE_ALIGNED_SAMPLES"}
+    if not isinstance(min_change_pct, (int, float)) or isinstance(min_change_pct, bool) or not math.isfinite(min_change_pct) or min_change_pct < 0:
+        return {**blocked, "status": "BLOCKED", "reason": "NAV_TREND_THRESHOLD_INVALID"}
+    samples = []
+    for pair in history:
+        if not isinstance(pair, (tuple, list)) or len(pair) != 2:
+            return {**blocked, "status": "BLOCKED", "reason": "NAV_HISTORY_ROW_INVALID"}
+        quote, nav = pair
+        if not isinstance(quote, TimedValue) or not isinstance(nav, TimedValue):
+            return {**blocked, "status": "BLOCKED", "reason": "NAV_HISTORY_ROW_INVALID"}
+        if (quote.instrument_id != instrument_id or nav.instrument_id != instrument_id
+                or not quote.source or not nav.source):
+            return {**blocked, "status": "BLOCKED", "reason": "NAV_HISTORY_IDENTITY_OR_SOURCE_INVALID"}
+        if not _aware(quote.observed_at) or not _aware(nav.observed_at):
+            return {**blocked, "status": "BLOCKED", "reason": "NAV_HISTORY_TIMESTAMP_INVALID"}
+        qtime = quote.observed_at.astimezone(timezone.utc)
+        ntime = nav.observed_at.astimezone(timezone.utc)
+        if abs((qtime - ntime).total_seconds()) > max_cross_source_skew.total_seconds():
+            return {**blocked, "status": "BLOCKED", "reason": "NAV_HISTORY_TIME_SKEW_EXCEEDED"}
+        qvalue = _to_toman(quote.value, quote.unit) if _finite_positive(quote.value) else None
+        nvalue = _to_toman(nav.value, nav.unit) if _finite_positive(nav.value) else None
+        if qvalue is None or nvalue is None or not _finite_positive(qvalue) or not _finite_positive(nvalue):
+            return {**blocked, "status": "BLOCKED", "reason": "NAV_HISTORY_VALUE_OR_UNIT_INVALID"}
+        samples.append((max(qtime, ntime), (qvalue / nvalue - 1.0) * 100.0))
+    samples.sort(key=lambda item: item[0])
+    times = [item[0] for item in samples]
+    if len(set(times)) != len(times):
+        return {**blocked, "status": "BLOCKED", "reason": "NAV_HISTORY_DUPLICATE_TIMESTAMP"}
+    premiums = [item[1] for item in samples]
+    change = premiums[-1] - premiums[0]
+    trend = "INCREASING" if change > min_change_pct else "DECREASING" if change < -min_change_pct else "STABLE"
+    return {
+        "status": "OBSERVED_TREND",
+        "trend": trend,
+        "sample_count": len(samples),
+        "first_premium_pct": round(premiums[0], 6),
+        "latest_premium_pct": round(premiums[-1], 6),
+        "premium_change_percentage_points": round(change, 6),
+        "threshold_percentage_points": min_change_pct,
+        "time_span_seconds": round((times[-1] - times[0]).total_seconds(), 1),
+        "notice": "روند بر اساس نمونه‌های تاریخی هم‌زمان قیمت بازار و NAV محاسبه شده؛ به‌تنهایی سیگنال خرید یا فروش نیست.",
+        "signal_eligible": False,
+        "execution_enabled": False,
+    }
 
 def _aware(value: datetime) -> bool:
     return isinstance(value, datetime) and value.tzinfo is not None and value.utcoffset() is not None
@@ -110,6 +178,7 @@ def reconcile_ayar_market(
     daily_summary: DailyTradeSummary | None,
     policy: ReconciliationPolicy | None,
     now: datetime,
+    nav_history: Sequence[tuple[TimedValue, TimedValue]] | None = None,
 ) -> dict:
     """Check identity, quote/NAV alignment, book sanity and trade-summary totals."""
     identity_error = validate_ayar_identity(identity)
@@ -127,7 +196,7 @@ def reconcile_ayar_market(
     numeric_limits = (
         policy.max_quote_nav_premium_pct, policy.max_spread_pct,
         policy.max_trade_volume_difference, policy.max_trade_value_difference,
-        policy.premium_neutral_band_pct,
+        policy.premium_neutral_band_pct, policy.premium_trend_min_change_pct,
     )
     if any(not isinstance(x, (int, float)) or isinstance(x, bool) or not math.isfinite(x) or x < 0 for x in numeric_limits):
         return _blocked("INVALID_NUMERIC_RECONCILIATION_POLICY")
@@ -216,6 +285,11 @@ def reconcile_ayar_market(
     if abs(value - daily_summary.value) > policy.max_trade_value_difference:
         return _blocked("DAILY_TRADE_VALUE_MISMATCH")
 
+    premium_trend = summarize_nav_premium_trend(
+        nav_history, instrument_id=quote.instrument_id,
+        max_cross_source_skew=policy.max_cross_source_skew,
+        min_change_pct=policy.premium_trend_min_change_pct,
+    )
     premium_band = policy.premium_neutral_band_pct
     premium_state = (
         "NEAR_NAV" if abs(premium_pct) <= premium_band
@@ -232,6 +306,7 @@ def reconcile_ayar_market(
         "quote_toman": round(quote_toman, 4),
         "nav_fair_value_toman": round(nav_toman, 4),
         "quote_minus_nav_toman": round(quote_toman - nav_toman, 4),
+        "nav_premium_trend": premium_trend,
         "order_book_spread_pct": round(spread_pct, 6),
         "trades_reconciled": len(rows),
         "trade_volume": volume,
