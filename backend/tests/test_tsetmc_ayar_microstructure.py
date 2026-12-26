@@ -144,3 +144,70 @@ def test_order_book_duplicate_levels_are_not_live():
     result = normalize_order_book({"bestLimits": [row, dict(row)]}, now=NOW)
     assert result["status"] == "UNVERIFIED"
     assert result["duplicate_level_numbers"] is True
+
+
+def _valid_trade_row(trade_no=1, *, age_seconds=10, **overrides):
+    d_even, h_even = exchange_parts(age_seconds=age_seconds)
+    row = {
+        "insCode": "123", "nTran": trade_no, "dEven": d_even, "hEven": h_even,
+        "pTran": 700000, "qTitTran": 100, "canceled": False,
+    }
+    row.update(overrides)
+    return row
+
+
+def test_trade_tape_missing_instrument_code_is_not_live():
+    row = _valid_trade_row()
+    row.pop("insCode")
+    result = normalize_trade_tape({"trade": [row]}, expected_ins_code="123", now=NOW)
+    assert result["status"] == "UNVERIFIED"
+    assert result["missing_identity_count"] == 1
+    assert result["reason"] == "TRADE_TAPE_INSTRUMENT_ID_MISSING"
+
+
+def test_trade_tape_unknown_cancel_state_is_not_live():
+    result = normalize_trade_tape(
+        {"trade": [_valid_trade_row(canceled=None)]},
+        expected_ins_code="123", now=NOW,
+    )
+    assert result["status"] == "UNVERIFIED"
+    assert result["unknown_cancel_state_count"] == 1
+    assert result["reason"] == "TRADE_CANCEL_STATE_UNVERIFIED"
+
+
+def test_trade_tape_duplicate_trade_numbers_are_not_live():
+    result = normalize_trade_tape(
+        {"trade": [_valid_trade_row(7), _valid_trade_row(7)]},
+        expected_ins_code="123", now=NOW,
+    )
+    assert result["status"] == "UNVERIFIED"
+    assert result["duplicate_trade_number_count"] == 1
+    assert result["reason"] == "DUPLICATE_TRADE_NUMBER"
+
+
+def test_trade_tape_stale_row_is_not_hidden_by_a_fresh_latest_row():
+    result = normalize_trade_tape(
+        {"trade": [_valid_trade_row(1, age_seconds=181), _valid_trade_row(2, age_seconds=5)]},
+        expected_ins_code="123", now=NOW,
+    )
+    assert result["status"] == "UNVERIFIED"
+    assert result["stale_or_future_timestamp_count"] == 1
+    assert result["reason"] == "TRADE_TIMESTAMP_STALE_OR_FUTURE"
+
+
+def test_trade_tape_future_dated_row_is_not_live():
+    d_even, h_even = exchange_parts(age_seconds=-45)
+    row = _valid_trade_row(dEven=d_even, hEven=h_even)
+    result = normalize_trade_tape(
+        {"trade": [row]}, expected_ins_code="123", now=NOW,
+    )
+    assert result["status"] == "UNVERIFIED"
+    assert result["stale_or_future_timestamp_count"] == 1
+
+
+def test_trade_tape_requires_an_explicit_expected_instrument_code():
+    result = normalize_trade_tape(
+        {"trade": [_valid_trade_row()]}, expected_ins_code="", now=NOW,
+    )
+    assert result["status"] == "UNVERIFIED"
+    assert result["reason"] == "EXPECTED_INSTRUMENT_ID_MISSING"
