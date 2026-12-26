@@ -166,3 +166,20 @@ def test_mixed_integer_and_string_transaction_id_is_ambiguous_and_blocks_day():
     assert result["decision"] == "WAIT"
     assert result["signal_eligible"] is False
     assert result["execution_enabled"] is False
+
+
+def test_non_ascii_digit_transaction_id_is_rejected_without_raising():
+    day = {
+        "date": "20261225",
+        "daily_row": {"zTotTran": 1, "qTotTran5J": 10},
+        "trades": [{
+            "nTran": "²", "hEven": 120000, "pTran": 1000,
+            "qTitTran": 10, "canceled": 0,
+        }],
+    }
+    result = build_ayar_trade_candle_history([day], now=NOW)
+    assert result["candle_count"] == 0
+    assert "DAILY_TRADE_COUNT_VOLUME_NOT_RECONCILED" in result["blockers"]
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False

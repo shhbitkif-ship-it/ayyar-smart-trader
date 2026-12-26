@@ -175,7 +175,7 @@ def _summarize_trade_timing_and_duplicates(rows):
         number = row.get("nTran")
         if type(number) is int:
             key = ("int", number)
-        elif isinstance(number, str) and number.isdigit():
+        elif isinstance(number, str) and number.isascii() and number.isdigit():
             key = ("string", number)
         else:
             continue
