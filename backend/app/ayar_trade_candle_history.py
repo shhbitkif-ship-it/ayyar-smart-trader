@@ -45,6 +45,11 @@ def build_ayar_trade_candle_history(
         if not isinstance(date, str) or len(date) != 8 or not date.isdigit():
             blockers.append("INVALID_TRADING_DATE")
             continue
+        try:
+            datetime.strptime(date, "%Y%m%d")
+        except ValueError:
+            blockers.append("INVALID_TRADING_DATE")
+            continue
         if date in seen_dates:
             blockers.append("DUPLICATE_TRADING_DATE")
             continue
