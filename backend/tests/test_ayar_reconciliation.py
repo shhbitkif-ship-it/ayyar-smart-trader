@@ -146,3 +146,51 @@ def test_reports_discount_and_near_nav_states_without_approving_signal():
     values["quote"] = TimedValue("exchange", "AYAR-ID", NOW, 100.1, "IRT")
     result = reconcile_ayar_market(**values)
     assert result["quote_nav_state"] == "NEAR_NAV"
+
+
+
+def _nav_history(premiums):
+    rows = []
+    for index, premium in enumerate(premiums):
+        stamp = NOW - timedelta(minutes=(len(premiums) - index) * 5)
+        quote = TimedValue("quote-history", "AYAR-ID", stamp, 100.0 * (1 + premium / 100), "IRT")
+        nav = TimedValue("nav-history", "AYAR-ID", stamp, 100.0, "IRT")
+        rows.append((quote, nav))
+    return rows
+
+
+def test_nav_premium_trend_detects_increasing_and_decreasing_premium():
+    values = valid_inputs(nav_history=_nav_history([0.2, 0.6, 1.0]))
+    result = reconcile_ayar_market(**values)
+    assert result["nav_premium_trend"]["status"] == "OBSERVED_TREND"
+    assert result["nav_premium_trend"]["trend"] == "INCREASING"
+    assert result["nav_premium_trend"]["premium_change_percentage_points"] == 0.8
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+
+    values = valid_inputs(nav_history=_nav_history([1.2, 0.8, 0.4]))
+    result = reconcile_ayar_market(**values)
+    assert result["nav_premium_trend"]["trend"] == "DECREASING"
+
+
+def test_nav_premium_trend_reports_stable_and_insufficient_history():
+    values = valid_inputs(nav_history=_nav_history([0.5, 0.55, 0.52]))
+    result = reconcile_ayar_market(**values)
+    assert result["nav_premium_trend"]["trend"] == "STABLE"
+
+    values = valid_inputs(nav_history=_nav_history([0.5, 0.7]))
+    result = reconcile_ayar_market(**values)
+    assert result["nav_premium_trend"]["status"] == "INSUFFICIENT_HISTORY"
+    assert result["nav_premium_trend"]["trend"] == "UNAVAILABLE"
+
+
+def test_nav_premium_trend_blocks_misaligned_historical_quotes_and_navs():
+    history = _nav_history([0.2, 0.6, 1.0])
+    quote, nav = history[1]
+    history[1] = (
+        quote,
+        TimedValue("nav-history", "AYAR-ID", nav.observed_at - timedelta(minutes=2), 100.0, "IRT"),
+    )
+    result = reconcile_ayar_market(**valid_inputs(nav_history=history))
+    assert result["nav_premium_trend"]["status"] == "BLOCKED"
+    assert result["nav_premium_trend"]["reason"] == "NAV_HISTORY_TIME_SKEW_EXCEEDED"
