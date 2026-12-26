@@ -275,3 +275,46 @@ def test_trade_activity_summary_rejects_naive_timestamps_and_bad_rows():
     result = summarize_trade_tape_activity(tape)
     assert result["status"] == "BLOCKED"
     assert result["reason"] == "TRADE_TAPE_TIMESTAMP_INVALID"
+
+
+
+def test_order_book_depth_summary_reports_visible_depth_without_buy_sell_claim():
+    from app.tsetmc_ayar_microstructure import summarize_order_book_depth
+
+    book = {
+        "status": "LIVE",
+        "levels": [
+            {"level": 1, "bid_price_toman": 70000, "bid_volume_units": 300,
+             "ask_price_toman": 70100, "ask_volume_units": 100},
+            {"level": 2, "bid_price_toman": 69900, "bid_volume_units": 100,
+             "ask_price_toman": 70200, "ask_volume_units": 100},
+        ],
+    }
+    result = summarize_order_book_depth(book)
+    assert result["status"] == "OBSERVED_DEPTH"
+    assert result["sample_scope"] == "VISIBLE_TOP_5_LEVELS"
+    assert result["bid_displayed_depth_units"] == 400
+    assert result["ask_displayed_depth_units"] == 200
+    assert result["depth_imbalance"] == round((400 - 200) / 600, 6)
+    assert result["best_level_bid_ask_imbalance"] == 0.5
+    assert result["microprice_toman"] == 70075
+    assert result["aggressor_side_available"] is False
+    assert result["buy_sell_pressure"] == "UNAVAILABLE"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+
+
+def test_order_book_depth_summary_blocks_unverified_or_malformed_book():
+    from app.tsetmc_ayar_microstructure import summarize_order_book_depth
+
+    assert summarize_order_book_depth({"status": "UNVERIFIED"})["status"] == "BLOCKED"
+    malformed = {
+        "status": "LIVE",
+        "levels": [
+            {"level": 1, "bid_price_toman": 70000, "bid_volume_units": 0,
+             "ask_price_toman": 70100, "ask_volume_units": 100},
+        ],
+    }
+    result = summarize_order_book_depth(malformed)
+    assert result["status"] == "BLOCKED"
+    assert result["reason"] == "ORDER_BOOK_LEVEL_ROW_INVALID"
