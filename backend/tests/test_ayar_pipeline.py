@@ -126,3 +126,43 @@ def test_pipeline_rejects_identity_disagreement_between_stages():
     result = evaluate_ayar_research_pipeline(**values)
     assert result["stage"] == "IDENTITY"
     assert result["reason"] == "PIPELINE_IDENTITY_MISSING_OR_INCONSISTENT"
+
+
+
+def test_pipeline_surfaces_recent_trade_activity_without_using_it_as_signal_score():
+    values = valid_pipeline_inputs()
+    values["trade_tape_activity"] = {
+        "status": "LIVE",
+        "trades": [
+            {"trade_number": 1, "timestamp": "2026-12-25T09:59:40+00:00",
+             "price_toman_per_unit": 100000, "volume_units": 10},
+            {"trade_number": 2, "timestamp": "2026-12-25T09:59:45+00:00",
+             "price_toman_per_unit": 100100, "volume_units": 20},
+        ],
+    }
+    result = evaluate_ayar_research_pipeline(**values)
+    diagnostics = result["trade_activity_diagnostics"]
+    assert result["status"] == "RESEARCH_ONLY"
+    assert diagnostics["status"] == "OBSERVED_SAMPLE"
+    assert diagnostics["sample_count"] == 2
+    assert diagnostics["buy_sell_pressure"] == "UNAVAILABLE"
+    assert result["trade_activity_used_for_signal_score"] is False
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+
+
+def test_pipeline_marks_unverified_trade_activity_as_blocked_diagnostic_only():
+    values = valid_pipeline_inputs()
+    values["trade_tape_activity"] = {"status": "UNVERIFIED", "trades": []}
+    result = evaluate_ayar_research_pipeline(**values)
+    assert result["status"] == "RESEARCH_ONLY"
+    assert result["trade_activity_diagnostics"]["status"] == "BLOCKED"
+    assert result["trade_activity_used_for_signal_score"] is False
+    assert result["decision"] == "WAIT"
+
+
+def test_pipeline_omits_trade_activity_diagnostics_when_no_tape_is_supplied():
+    result = evaluate_ayar_research_pipeline(**valid_pipeline_inputs())
+    assert result["trade_activity_diagnostics"] is None
+    assert result["trade_activity_used_for_signal_score"] is False
