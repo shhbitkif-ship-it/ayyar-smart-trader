@@ -235,6 +235,7 @@ def _reconcile_unique_transaction_numbers(daily_row, trades):
 
     groups = defaultdict(list)
     invalid_id_rows = 0
+    representations_by_numeric_id = defaultdict(set)
     for row in trades:
         if not isinstance(row, dict):
             invalid_id_rows += 1
@@ -242,12 +243,22 @@ def _reconcile_unique_transaction_numbers(daily_row, trades):
         number = row.get("nTran")
         if type(number) is int and number >= 0:
             key = ("int", number)
+            representations_by_numeric_id[number].add("int")
         elif isinstance(number, str) and number.isdigit():
             key = ("string", number)
+            representations_by_numeric_id[int(number)].add("string")
         else:
             invalid_id_rows += 1
             continue
         groups[key].append(row)
+
+    # A numeric ID represented as both an integer and a digit string is
+    # ambiguous: keeping the type in the grouping key would count it twice.
+    # Fail closed instead of guessing whether the two JSON forms are identical.
+    ambiguous_id_type_groups = sum(
+        1 for representations in representations_by_numeric_id.values()
+        if len(representations) > 1
+    )
 
     duplicate_groups = [items for items in groups.values() if len(items) > 1]
     duplicate_rows = sum(len(items) - 1 for items in duplicate_groups)
@@ -299,6 +310,7 @@ def _reconcile_unique_transaction_numbers(daily_row, trades):
 
     unavailable = (
         invalid_id_rows > 0
+        or ambiguous_id_type_groups > 0
         or non_clock_conflicts > 0
         or invalid_quantity_rows > 0
         or unknown_cancellation_rows > 0
@@ -319,6 +331,7 @@ def _reconcile_unique_transaction_numbers(daily_row, trades):
         "duplicate_nTran_groups": len(duplicate_groups),
         "duplicate_nTran_rows": duplicate_rows,
         "invalid_nTran_rows": invalid_id_rows,
+        "ambiguous_nTran_id_type_groups": ambiguous_id_type_groups,
         "non_clock_conflicting_groups": non_clock_conflicts,
         "clock_conflicting_groups": clock_conflicts,
         "candidate_executed_trade_count": executed_count if not unavailable else None,
