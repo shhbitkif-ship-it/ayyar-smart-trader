@@ -65,10 +65,22 @@ class ReconciliationPolicy:
     max_spread_pct: float
     max_trade_volume_difference: float
     max_trade_value_difference: float
+    premium_neutral_band_pct: float = 0.3
 
 
 def _finite_positive(value: float) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > 0
+
+
+def _to_toman(value: float, unit: str) -> float | None:
+    if not isinstance(unit, str):
+        return None
+    normalized = unit.strip().upper()
+    if normalized in {"IRT", "TOMAN", "T", "تومان"}:
+        return float(value)
+    if normalized in {"IRR", "RIAL", "ریال"}:
+        return float(value) / 10.0
+    return None
 
 
 def _aware(value: datetime) -> bool:
@@ -115,6 +127,7 @@ def reconcile_ayar_market(
     numeric_limits = (
         policy.max_quote_nav_premium_pct, policy.max_spread_pct,
         policy.max_trade_volume_difference, policy.max_trade_value_difference,
+        policy.premium_neutral_band_pct,
     )
     if any(not isinstance(x, (int, float)) or isinstance(x, bool) or not math.isfinite(x) or x < 0 for x in numeric_limits):
         return _blocked("INVALID_NUMERIC_RECONCILIATION_POLICY")
@@ -137,15 +150,19 @@ def reconcile_ayar_market(
         if age < -timedelta(seconds=30) or age > policy.max_observation_age:
             return _blocked("OBSERVATION_STALE_OR_FUTURE_DATED")
 
-    if quote.unit != nav.unit:
-        return _blocked("QUOTE_NAV_UNIT_MISMATCH")
     if not _finite_positive(quote.value) or not _finite_positive(nav.value):
+        return _blocked("QUOTE_OR_NAV_VALUE_INVALID")
+    quote_toman = _to_toman(quote.value, quote.unit)
+    nav_toman = _to_toman(nav.value, nav.unit)
+    if quote_toman is None or nav_toman is None:
+        return _blocked("QUOTE_NAV_UNIT_UNSUPPORTED")
+    if not _finite_positive(quote_toman) or not _finite_positive(nav_toman):
         return _blocked("QUOTE_OR_NAV_VALUE_INVALID")
     times = [item.observed_at.astimezone(timezone.utc) for item in observations]
     if max(times) - min(times) > policy.max_cross_source_skew:
         return _blocked("QUOTE_NAV_ORDERBOOK_TIME_SKEW_EXCEEDED")
 
-    premium_pct = (quote.value / nav.value - 1.0) * 100.0
+    premium_pct = (quote_toman / nav_toman - 1.0) * 100.0
     if abs(premium_pct) > policy.max_quote_nav_premium_pct:
         return _blocked("QUOTE_NAV_PREMIUM_OUTSIDE_POLICY")
 
@@ -199,11 +216,22 @@ def reconcile_ayar_market(
     if abs(value - daily_summary.value) > policy.max_trade_value_difference:
         return _blocked("DAILY_TRADE_VALUE_MISMATCH")
 
+    premium_band = policy.premium_neutral_band_pct
+    premium_state = (
+        "NEAR_NAV" if abs(premium_pct) <= premium_band
+        else "PREMIUM" if premium_pct > 0 else "DISCOUNT"
+    )
     return {
         "status": "RECONCILED_SHAPE_ONLY",
         "decision": "WAIT",
         "reason": "Observations reconcile within the supplied policy; provider authority, exchange completeness, session status, fees, slippage and strategy validation remain separate blockers.",
         "quote_nav_premium_pct": round(premium_pct, 6),
+        "quote_nav_discount_pct": round(-premium_pct, 6),
+        "quote_nav_state": premium_state,
+        "premium_neutral_band_pct": premium_band,
+        "quote_toman": round(quote_toman, 4),
+        "nav_fair_value_toman": round(nav_toman, 4),
+        "quote_minus_nav_toman": round(quote_toman - nav_toman, 4),
         "order_book_spread_pct": round(spread_pct, 6),
         "trades_reconciled": len(rows),
         "trade_volume": volume,
