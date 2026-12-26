@@ -94,3 +94,53 @@ def test_invalid_trade_schema_fails_closed():
     result = normalize_trade_tape({"trade": {}}, expected_ins_code="123", now=NOW)
     assert result["status"] == "UNAVAILABLE"
     assert result["trades"] == []
+
+
+def test_order_book_requires_a_valid_two_sided_best_level_before_live_status():
+    d_even, h_even = exchange_parts()
+    result = normalize_order_book({"bestLimits": [{
+        "number": 1, "pMeDem": 700000, "qTitMeDem": 1200,
+        "dEven": d_even, "hEven": h_even,
+    }]}, now=NOW)
+    assert result["status"] == "UNVERIFIED"
+    assert result["best_bid_ask_valid"] is False
+    assert result["reason"] == "ORDER_BOOK_LEVEL_STRUCTURE_INVALID"
+
+
+def test_order_book_rejects_crossed_best_level_even_with_fresh_timestamp():
+    d_even, h_even = exchange_parts()
+    result = normalize_order_book({"bestLimits": [{
+        "number": 1, "pMeDem": 702000, "qTitMeDem": 1200,
+        "pMeOf": 701000, "qTitMeOf": 900,
+        "dEven": d_even, "hEven": h_even,
+    }]}, now=NOW)
+    assert result["status"] == "UNVERIFIED"
+    assert result["best_bid_ask_valid"] is False
+    assert result["microprice_toman"] is None
+
+
+def test_order_book_exposes_depth_imbalance_microprice_and_spread_as_diagnostics():
+    d_even, h_even = exchange_parts()
+    result = normalize_order_book({"bestLimits": [
+        {"number": 1, "pMeDem": 700000, "qTitMeDem": 300,
+         "pMeOf": 701000, "qTitMeOf": 100, "dEven": d_even, "hEven": h_even},
+        {"number": 2, "pMeDem": 699000, "qTitMeDem": 200,
+         "pMeOf": 702000, "qTitMeOf": 100, "dEven": d_even, "hEven": h_even},
+    ]}, now=NOW)
+    assert result["status"] == "LIVE"
+    assert result["depth_bid_units"] == 500
+    assert result["depth_ask_units"] == 200
+    assert result["depth_imbalance"] == round((500 - 200) / 700, 6)
+    assert result["microprice_toman"] == round((70100 * 300 + 70000 * 100) / 400, 4)
+    assert result["spread_pct"] > 0
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+
+
+def test_order_book_duplicate_levels_are_not_live():
+    d_even, h_even = exchange_parts()
+    row = {"number": 1, "pMeDem": 700000, "qTitMeDem": 100,
+           "pMeOf": 701000, "qTitMeOf": 100, "dEven": d_even, "hEven": h_even}
+    result = normalize_order_book({"bestLimits": [row, dict(row)]}, now=NOW)
+    assert result["status"] == "UNVERIFIED"
+    assert result["duplicate_level_numbers"] is True
