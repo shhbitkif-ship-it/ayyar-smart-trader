@@ -53,6 +53,7 @@ def evaluate_ayar_research_pipeline(
     now: datetime,
     trade_tape_activity: dict | None = None,
     order_book_depth: dict | None = None,
+    nav_history: list[tuple[TimedValue, TimedValue]] | tuple[tuple[TimedValue, TimedValue], ...] | None = None,
 ) -> dict[str, Any]:
     """Run snapshot -> reconciliation -> technical analysis, failing closed.
 
@@ -70,6 +71,7 @@ def evaluate_ayar_research_pipeline(
     reconciliation = reconcile_ayar_market(
         identity=identity, quote=quote, nav=nav, order_book=order_book,
         trades=trades, daily_summary=daily_summary, policy=policy, now=now,
+        nav_history=nav_history,
     )
     if reconciliation.get("status") != "RECONCILED_SHAPE_ONLY":
         return _blocked("MARKET_RECONCILIATION",
