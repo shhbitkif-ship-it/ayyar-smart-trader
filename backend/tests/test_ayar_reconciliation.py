@@ -60,11 +60,11 @@ def test_blocks_instrument_mismatch():
     assert result["reason"] == "SOURCE_INSTRUMENT_ID_MISMATCH"
 
 
-def test_blocks_quote_nav_unit_mismatch():
+def test_blocks_unsupported_quote_nav_unit():
     values = valid_inputs()
-    values["nav"] = TimedValue("exchange-nav", "AYAR-ID", NOW, 100.0, "RIAL")
+    values["nav"] = TimedValue("exchange-nav", "AYAR-ID", NOW, 100.0, "UNKNOWN")
     result = reconcile_ayar_market(**values)
-    assert result["reason"] == "QUOTE_NAV_UNIT_MISMATCH"
+    assert result["reason"] == "QUOTE_NAV_UNIT_UNSUPPORTED"
 
 
 def test_blocks_stale_or_skewed_observations():
@@ -115,3 +115,34 @@ def test_blocks_missing_policy_and_bad_evaluation_time():
     assert reconcile_ayar_market(**values)["reason"] == "RECONCILIATION_POLICY_MISSING"
     values = valid_inputs(now=datetime(2026, 12, 25, 10, 0))
     assert reconcile_ayar_market(**values)["reason"] == "EVALUATION_TIME_MUST_BE_TIMEZONE_AWARE"
+
+
+
+def test_normalizes_rial_quote_and_toman_nav_before_premium_calculation():
+    values = valid_inputs()
+    values["quote"] = TimedValue("exchange", "AYAR-ID", NOW, 1_020_000, "IRR")
+    values["nav"] = TimedValue("exchange-nav", "AYAR-ID", NOW, 100_000, "IRT")
+    result = reconcile_ayar_market(**values)
+    assert result["status"] == "RECONCILED_SHAPE_ONLY"
+    assert result["quote_toman"] == 102000
+    assert result["nav_fair_value_toman"] == 100000
+    assert result["quote_minus_nav_toman"] == 2000
+    assert result["quote_nav_premium_pct"] == 2.0
+    assert result["quote_nav_discount_pct"] == -2.0
+    assert result["quote_nav_state"] == "PREMIUM"
+
+
+def test_reports_discount_and_near_nav_states_without_approving_signal():
+    values = valid_inputs()
+    values["quote"] = TimedValue("exchange", "AYAR-ID", NOW, 98.0, "IRT")
+    result = reconcile_ayar_market(**values)
+    assert result["quote_nav_state"] == "DISCOUNT"
+    assert result["quote_nav_premium_pct"] == -2.0
+    assert result["quote_nav_discount_pct"] == 2.0
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+
+    values = valid_inputs()
+    values["quote"] = TimedValue("exchange", "AYAR-ID", NOW, 100.1, "IRT")
+    result = reconcile_ayar_market(**values)
+    assert result["quote_nav_state"] == "NEAR_NAV"
