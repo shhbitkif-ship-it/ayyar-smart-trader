@@ -16,7 +16,9 @@ from .ayar_reconciliation import (
 from .instrument_identity import InstrumentIdentity
 from .market_data_validation import MarketDataSnapshot, validate_ayar_snapshot
 from .session_calendar import SessionCalendar
-from .tsetmc_ayar_microstructure import summarize_trade_tape_activity
+from .tsetmc_ayar_microstructure import (
+    summarize_order_book_depth, summarize_trade_tape_activity,
+)
 
 
 def _blocked(stage: str, reason: str, *, validation: dict | None = None,
@@ -50,6 +52,7 @@ def evaluate_ayar_research_pipeline(
     policy: ReconciliationPolicy | None,
     now: datetime,
     trade_tape_activity: dict | None = None,
+    order_book_depth: dict | None = None,
 ) -> dict[str, Any]:
     """Run snapshot -> reconciliation -> technical analysis, failing closed.
 
@@ -82,6 +85,7 @@ def evaluate_ayar_research_pipeline(
                         validation=validation, reconciliation=reconciliation)
 
     trade_activity = summarize_trade_tape_activity(trade_tape_activity) if trade_tape_activity is not None else None
+    depth_activity = summarize_order_book_depth(order_book_depth) if order_book_depth is not None else None
 
     return {
         "status": "RESEARCH_ONLY",
@@ -93,6 +97,8 @@ def evaluate_ayar_research_pipeline(
         "analysis": analysis,
         "trade_activity_diagnostics": trade_activity,
         "trade_activity_used_for_signal_score": False,
+        "order_book_depth_diagnostics": depth_activity,
+        "order_book_depth_used_for_signal_score": False,
         "signal_eligible": False,
         "execution_enabled": False,
         "entry": None,
