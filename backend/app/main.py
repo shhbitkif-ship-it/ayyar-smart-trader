@@ -9,6 +9,7 @@ from .tsetmc_ayar import fetch_ayar_shadow_quote
 from .iran_gold_etfs import fetch_iran_gold_etfs
 from .tsetmc_ayar_microstructure import fetch_ayar_microstructure
 from .tsetmc_ayar_nav import fetch_ayar_nav_snapshot
+from .ayar_history_store import AyarSnapshotStore, HistoryStoreUnavailable
 from .tsetmc_ayar_history_fetcher import fetch_ayar_executed_trade_history
 from .config import DEFAULT_RISK_PER_TRADE, MAX_DAILY_LOSS, MAX_DRAWDOWN
 from .risk import PositionSizeRequest, calculate_position_size, TradePlanRequest, validate_trade_plan, AtrTradePlanRequest, build_atr_trade_plan, PortfolioRiskRequest, evaluate_portfolio_risk
@@ -61,6 +62,52 @@ async def ayar_market_microstructure():
 async def ayar_nav_snapshot():
     """Read-only AYAR redemption/subscription NAV diagnostics; no premium signal."""
     return await fetch_ayar_nav_snapshot()
+
+
+@app.post("/v1/research/ayar-snapshot-history")
+async def capture_ayar_snapshot_history():
+    """Fetch and append only fresh AYAR quote/NAV observations to configured persistent storage."""
+    try:
+        quote, nav = await asyncio.gather(
+            fetch_ayar_shadow_quote(), fetch_ayar_nav_snapshot()
+        )
+        store = AyarSnapshotStore()
+        persistence = store.append_snapshot(quote, nav)
+        return {
+            "status": persistence["status"],
+            "quote_status": quote.get("status"),
+            "nav_status": nav.get("status"),
+            "persistence": persistence,
+            "notice": "فقط مشاهدات معتبر و دارای زمان منبع و زمان دریافت ذخیره می‌شوند؛ تاریخچه مصنوعی ساخته نمی‌شود.",
+            "signal_eligible": False,
+            "execution_enabled": False,
+        }
+    except HistoryStoreUnavailable as error:
+        return {
+            "status": "HISTORY_STORE_NOT_CONFIGURED",
+            "reason": str(error),
+            "notice": "برای ماندگاری تاریخچه باید AYAR_HISTORY_DB_PATH به مسیر دیسک پایدار متصل شود.",
+            "signal_eligible": False,
+            "execution_enabled": False,
+        }
+
+
+@app.get("/v1/research/ayar-snapshot-history")
+def read_ayar_snapshot_history(
+    observation_type: str = Query(default="QUOTE", pattern="^(QUOTE|NAV)$"),
+    limit: int = Query(default=100, ge=1, le=1000),
+):
+    """Read real append-only AYAR quote or NAV observations; never creates signals."""
+    try:
+        return AyarSnapshotStore().read_history(observation_type, limit)
+    except HistoryStoreUnavailable as error:
+        return {
+            "status": "HISTORY_STORE_NOT_CONFIGURED",
+            "reason": str(error),
+            "observations": [],
+            "signal_eligible": False,
+            "execution_enabled": False,
+        }
 
 
 @app.get("/v1/research/ayar-trade-history")
