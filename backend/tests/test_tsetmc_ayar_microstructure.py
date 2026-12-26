@@ -76,8 +76,9 @@ def test_trade_tape_without_date_is_unverified_not_live():
         "qTitTran": 100, "canceled": False,
     }]}, expected_ins_code="123", now=NOW)
     assert result["status"] == "UNVERIFIED"
-    assert result["trades"][0]["timestamp"] is None
-    assert result["timestamp_quality"] == "MISSING_OR_STALE"
+    assert result["trades"] == []
+    assert result["missing_identity_count"] == 1
+    assert result["timestamp_quality"] == "MISSING_OR_STALE_OR_INCOMPLETE"
 
 
 def test_trade_tape_stale_rows_are_not_live():
@@ -87,7 +88,7 @@ def test_trade_tape_stale_rows_are_not_live():
         "pTran": 700000, "qTitTran": 100, "canceled": False,
     }]}, expected_ins_code="123", now=NOW)
     assert result["status"] == "UNVERIFIED"
-    assert result["reason"] == "TRADE_TAPE_TIMESTAMP_OR_IDENTITY_NOT_VERIFIED"
+    assert result["reason"] == "TRADE_TIMESTAMP_STALE_OR_FUTURE"
 
 
 def test_invalid_trade_schema_fails_closed():
