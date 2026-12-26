@@ -77,7 +77,7 @@ def test_trade_tape_without_date_is_unverified_not_live():
     }]}, expected_ins_code="123", now=NOW)
     assert result["status"] == "UNVERIFIED"
     assert result["trades"] == []
-    assert result["missing_identity_count"] == 1
+    assert result["missing_timestamp_count"] == 1
     assert result["timestamp_quality"] == "MISSING_OR_STALE_OR_INCOMPLETE"
 
 
