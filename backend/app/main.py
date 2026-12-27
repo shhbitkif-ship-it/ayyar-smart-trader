@@ -1,6 +1,6 @@
 import asyncio
 from datetime import datetime, timezone
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from .engine import evaluate
 from .schemas import Candle, EvaluateRequest, SignalResponse
 from .verified_market_data import fetch_server_verified_candles
@@ -66,13 +66,13 @@ async def ayar_nav_snapshot():
 
 
 @app.post("/v1/research/ayar-snapshot-history")
-async def capture_ayar_snapshot_history():
+async def capture_ayar_snapshot_history(request: Request):
     """Fetch and append only fresh AYAR quote/NAV observations to configured persistent storage."""
     try:
         quote, nav = await asyncio.gather(
             fetch_ayar_shadow_quote(), fetch_ayar_nav_snapshot()
         )
-        store = get_ayar_history_store()
+        store = get_ayar_history_store(request.scope.get("env"))
         if isinstance(store, AyarD1SnapshotStore):
             persistence = await store.append_snapshot(quote, nav)
         else:
@@ -98,12 +98,13 @@ async def capture_ayar_snapshot_history():
 
 @app.get("/v1/research/ayar-snapshot-history")
 async def read_ayar_snapshot_history(
+    request: Request,
     observation_type: str = Query(default="QUOTE", pattern="^(QUOTE|NAV)$"),
     limit: int = Query(default=100, ge=1, le=1000),
 ):
     """Read real append-only AYAR quote or NAV observations; never creates signals."""
     try:
-        store = get_ayar_history_store()
+        store = get_ayar_history_store(request.scope.get("env"))
         if isinstance(store, AyarD1SnapshotStore):
             return await store.read_history(observation_type, limit)
         return store.read_history(observation_type, limit)
