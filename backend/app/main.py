@@ -10,6 +10,7 @@ from .iran_gold_etfs import fetch_iran_gold_etfs
 from .tsetmc_ayar_microstructure import fetch_ayar_microstructure
 from .tsetmc_ayar_nav import fetch_ayar_nav_snapshot
 from .ayar_history_store import AyarSnapshotStore, HistoryStoreUnavailable
+from .ayar_d1_history_store import AyarD1SnapshotStore, get_ayar_history_store
 from .tsetmc_ayar_history_fetcher import fetch_ayar_executed_trade_history
 from .config import DEFAULT_RISK_PER_TRADE, MAX_DAILY_LOSS, MAX_DRAWDOWN
 from .risk import PositionSizeRequest, calculate_position_size, TradePlanRequest, validate_trade_plan, AtrTradePlanRequest, build_atr_trade_plan, PortfolioRiskRequest, evaluate_portfolio_risk
@@ -71,8 +72,11 @@ async def capture_ayar_snapshot_history():
         quote, nav = await asyncio.gather(
             fetch_ayar_shadow_quote(), fetch_ayar_nav_snapshot()
         )
-        store = AyarSnapshotStore()
-        persistence = store.append_snapshot(quote, nav)
+        store = get_ayar_history_store()
+        if isinstance(store, AyarD1SnapshotStore):
+            persistence = await store.append_snapshot(quote, nav)
+        else:
+            persistence = store.append_snapshot(quote, nav)
         return {
             "status": persistence["status"],
             "quote_status": quote.get("status"),
@@ -93,13 +97,16 @@ async def capture_ayar_snapshot_history():
 
 
 @app.get("/v1/research/ayar-snapshot-history")
-def read_ayar_snapshot_history(
+async def read_ayar_snapshot_history(
     observation_type: str = Query(default="QUOTE", pattern="^(QUOTE|NAV)$"),
     limit: int = Query(default=100, ge=1, le=1000),
 ):
     """Read real append-only AYAR quote or NAV observations; never creates signals."""
     try:
-        return AyarSnapshotStore().read_history(observation_type, limit)
+        store = get_ayar_history_store()
+        if isinstance(store, AyarD1SnapshotStore):
+            return await store.read_history(observation_type, limit)
+        return store.read_history(observation_type, limit)
     except HistoryStoreUnavailable as error:
         return {
             "status": "HISTORY_STORE_UNAVAILABLE",
