@@ -84,9 +84,9 @@ async def capture_ayar_snapshot_history():
         }
     except HistoryStoreUnavailable as error:
         return {
-            "status": "HISTORY_STORE_NOT_CONFIGURED",
+            "status": "HISTORY_STORE_UNAVAILABLE",
             "reason": str(error),
-            "notice": "برای ماندگاری تاریخچه باید AYAR_HISTORY_DB_PATH به مسیر دیسک پایدار متصل شود.",
+            "notice": "ذخیره‌سازی تاریخچه در این محیط در دسترس نیست؛ برای Cloudflare Workers باید اتصال و binding واقعی D1 پیکربندی شود.",
             "signal_eligible": False,
             "execution_enabled": False,
         }
@@ -102,8 +102,9 @@ def read_ayar_snapshot_history(
         return AyarSnapshotStore().read_history(observation_type, limit)
     except HistoryStoreUnavailable as error:
         return {
-            "status": "HISTORY_STORE_NOT_CONFIGURED",
+            "status": "HISTORY_STORE_UNAVAILABLE",
             "reason": str(error),
+            "notice": "ذخیره‌سازی تاریخچه در این محیط در دسترس نیست؛ برای Cloudflare Workers باید اتصال و binding واقعی D1 پیکربندی شود.",
             "observations": [],
             "signal_eligible": False,
             "execution_enabled": False,
