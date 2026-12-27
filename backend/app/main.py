@@ -90,7 +90,7 @@ async def capture_ayar_snapshot_history(request: Request):
         return {
             "status": "HISTORY_STORE_UNAVAILABLE",
             "reason": str(error),
-            "notice": "ذخیره‌سازی تاریخچه در این محیط در دسترس نیست؛ برای Cloudflare Workers باید اتصال و binding واقعی D1 پیکربندی شود.",
+            "notice": "ذخیره‌سازی تاریخچه در دسترس نیست؛ در Railway باید Volume دائمی به مسیر /data متصل و AYAR_HISTORY_DB_PATH روی /data/ayar_history.sqlite3 تنظیم شود.",
             "signal_eligible": False,
             "execution_enabled": False,
         }
@@ -112,7 +112,7 @@ async def read_ayar_snapshot_history(
         return {
             "status": "HISTORY_STORE_UNAVAILABLE",
             "reason": str(error),
-            "notice": "ذخیره‌سازی تاریخچه در این محیط در دسترس نیست؛ برای Cloudflare Workers باید اتصال و binding واقعی D1 پیکربندی شود.",
+            "notice": "ذخیره‌سازی تاریخچه در دسترس نیست؛ در Railway باید Volume دائمی به مسیر /data متصل و AYAR_HISTORY_DB_PATH روی /data/ayar_history.sqlite3 تنظیم شود.",
             "observations": [],
             "signal_eligible": False,
             "execution_enabled": False,
