@@ -18,10 +18,10 @@ database, configure a Worker binding, or switch the API to D1.
    workflow; local migration state does not update a remote database.
 4. Verify the table, indexes, uniqueness constraint, and append-only triggers
    with staging-only read/write probes.
-5. Implement and test a runtime-compatible D1 adapter for the repository's
-   Cloudflare Workers Python application. The current SQLite adapter is not
-   that adapter. Do not assume a JavaScript D1 binding can be called directly
-   from Python without a supported binding bridge and explicit runtime tests.
+5. Run the D1 adapter unit tests and a real staging Worker smoke test using
+   the `AYAR_HISTORY_DB` binding. The adapter uses the documented Python API
+   (`prepare`, `bind`, `batch`, `run`); mocked tests do not replace a real D1
+   integration test.
 6. Only after staging validation, separately approve production database,
    binding, backup/retention, and deployment changes.
 
@@ -40,6 +40,7 @@ database, configure a Worker binding, or switch the API to D1.
 
 ## Not yet verified
 
-No D1 database or binding has been selected or provisioned. The migration has
-not been applied locally or remotely. No D1 query adapter exists yet, and no
-database operation or deployment has been performed.
+No D1 database or binding has been selected or provisioned. The adapter code
+is present but has not been exercised against a real D1 database. The
+migration has not been applied locally or remotely. No database operation
+or deployment has been performed.
