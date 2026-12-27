@@ -41,7 +41,8 @@ def test_order_book_without_exchange_timestamp_is_observation_only():
 def test_order_book_rejects_stale_exchange_timestamp():
     d_even, h_even = exchange_parts(age_seconds=181)
     result = normalize_order_book({"bestLimits": [{
-        "number": 1, "pMeDem": 700000, "pMeOf": 701000,
+        "number": 1, "pMeDem": 700000, "qTitMeDem": 1200,
+        "pMeOf": 701000, "qTitMeOf": 900,
         "dEven": d_even, "hEven": h_even,
     }]}, now=NOW)
     assert result["status"] == "OBSERVED_UNTIMESTAMPED"
@@ -72,7 +73,7 @@ def test_trade_tape_filters_cancelled_and_checks_identity_and_freshness():
 
 def test_trade_tape_without_date_is_unverified_not_live():
     result = normalize_trade_tape({"trade": [{
-        "nTran": 1, "hEven": 110000, "pTran": 700000,
+        "insCode": "123", "nTran": 1, "hEven": 110000, "pTran": 700000,
         "qTitTran": 100, "canceled": False,
     }]}, expected_ins_code="123", now=NOW)
     assert result["status"] == "UNVERIFIED"
