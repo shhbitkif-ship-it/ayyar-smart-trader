@@ -16,11 +16,16 @@ If the variable is missing, capture/read endpoints return
 `HISTORY_STORE_NOT_CONFIGURED`; the application does not silently write to
 an ephemeral directory.
 
-This first adapter uses Python SQLite and is intended for a runtime that
+This first adapter uses Python SQLite and is intended only for a runtime that
 supports the standard `sqlite3` module and a mounted persistent filesystem.
-It is not a Cloudflare D1 adapter and must not be enabled on a runtime that
-does not support SQLite or on an ephemeral filesystem. A managed database
-adapter is required for such deployments.
+The repository backend is configured for Cloudflare Workers Python; therefore
+this SQLite adapter is not the production persistence path for that runtime.
+SQLite is imported lazily so an unavailable SQLite extension cannot prevent
+the API from starting. If SQLite is unavailable or its storage cannot be
+opened, the history endpoints fail closed with a `SQLITE_RUNTIME_UNSUPPORTED`
+or `SQLITE_STORAGE_UNAVAILABLE` reason. This is not a Cloudflare D1 adapter.
+A managed D1 binding and adapter must be implemented and configured before
+snapshot history can be enabled on Workers.
 
 ## Integrity rules
 
@@ -28,6 +33,12 @@ adapter is required for such deployments.
   `FRESH_UNITS_UNVERIFIED` are eligible for storage.
 - Both provider exchange timestamp and backend retrieval timestamp must be
   timezone-aware and are stored separately.
+- Only the exact AYAR instrument code `34144395039913458` and symbol
+  `AYAR` are admitted; other instrument payloads are rejected.
+- Quote/NAV source timestamps are checked against retrieval time again at
+  persistence: quote age is capped at 180 seconds, NAV at 900 seconds, and
+  future skew at 30 seconds.
+- Quote price and both raw NAV values must be finite positive numbers.
 - Exact duplicate observations are ignored by a SHA-256 content hash.
 - Database triggers reject UPDATE and DELETE; the table is append-only.
 - Quote and NAV are stored independently. One may be stored even if the other
