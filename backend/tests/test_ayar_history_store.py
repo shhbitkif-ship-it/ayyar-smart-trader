@@ -88,3 +88,49 @@ def test_history_store_requires_explicit_persistent_path(monkeypatch):
     monkeypatch.delenv("AYAR_HISTORY_DB_PATH", raising=False)
     with pytest.raises(HistoryStoreUnavailable, match="AYAR_HISTORY_DB_PATH_NOT_CONFIGURED"):
         AyarSnapshotStore()
+
+
+
+def test_history_store_rejects_non_ayar_instrument_and_symbol(tmp_path):
+    store = AyarSnapshotStore(str(tmp_path / "history.sqlite3"))
+    foreign_quote = _quote()
+    foreign_quote["instrument_code"] = "123456789"
+    wrong_symbol_nav = _nav()
+    wrong_symbol_nav["symbol"] = "OTHER"
+    result = store.append_snapshot(foreign_quote, wrong_symbol_nav)
+    assert result["status"] == "NO_VALID_OBSERVATIONS"
+    assert store.read_history("QUOTE")["count"] == 0
+    assert store.read_history("NAV")["count"] == 0
+
+
+def test_history_store_rejects_observation_age_outside_adapter_limits(tmp_path):
+    store = AyarSnapshotStore(str(tmp_path / "history.sqlite3"))
+    stale_quote = _quote(
+        stamp="2026-12-26T07:55:00+00:00",
+        retrieved="2026-12-26T08:00:01+00:00",
+    )
+    future_nav = _nav()
+    future_nav["exchange_timestamp"] = "2026-12-26T08:01:00+00:00"
+    future_nav["retrieved_at"] = "2026-12-26T08:00:02+00:00"
+    result = store.append_snapshot(stale_quote, future_nav)
+    assert result["status"] == "NO_VALID_OBSERVATIONS"
+    assert store.read_history("QUOTE")["count"] == 0
+    assert store.read_history("NAV")["count"] == 0
+
+
+def test_history_store_rejects_live_quote_without_positive_price(tmp_path):
+    store = AyarSnapshotStore(str(tmp_path / "history.sqlite3"))
+    quote = _quote()
+    quote["price"] = None
+    result = store.append_snapshot(quote, _nav())
+    assert result["inserted"] == 1
+    assert store.read_history("QUOTE")["count"] == 0
+    assert store.read_history("NAV")["count"] == 1
+
+
+def test_history_store_rejects_memory_path_with_separate_connections():
+    with pytest.raises(
+        HistoryStoreUnavailable,
+        match="SQLITE_IN_MEMORY_NOT_SUPPORTED_WITH_PER_OPERATION_CONNECTIONS",
+    ):
+        AyarSnapshotStore(":memory:")
