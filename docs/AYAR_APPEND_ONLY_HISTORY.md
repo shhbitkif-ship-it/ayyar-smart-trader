@@ -13,8 +13,8 @@
 Set `AYAR_HISTORY_DB_PATH` to a path on a persistent mounted volume, for
 example `/var/data/ayar-history.sqlite3` on a service with a persistent disk.
 If the variable is missing, capture/read endpoints return
-`HISTORY_STORE_NOT_CONFIGURED`; the application does not silently write to
-an ephemeral directory.
+`HISTORY_STORE_UNAVAILABLE` with a configuration reason; the application
+does not silently write to an ephemeral directory.
 
 This first adapter uses Python SQLite and is intended only for a runtime that
 supports the standard `sqlite3` module and a mounted persistent filesystem.
@@ -23,9 +23,11 @@ this SQLite adapter is not the production persistence path for that runtime.
 SQLite is imported lazily so an unavailable SQLite extension cannot prevent
 the API from starting. If SQLite is unavailable or its storage cannot be
 opened, the history endpoints fail closed with a `SQLITE_RUNTIME_UNSUPPORTED`
-or `SQLITE_STORAGE_UNAVAILABLE` reason. This is not a Cloudflare D1 adapter.
-A managed D1 binding and adapter must be implemented and configured before
-snapshot history can be enabled on Workers.
+or `SQLITE_STORAGE_UNAVAILABLE` reason. SQLite schema, read, and write
+failures are also translated into explicit unavailable responses rather than
+being reported as successful history operations. This is not a Cloudflare D1
+adapter. A managed D1 binding and adapter must be implemented and configured
+before snapshot history can be enabled on Workers.
 
 ## Integrity rules
 
