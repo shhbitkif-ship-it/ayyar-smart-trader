@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import hashlib
 import json
+import math
 import os
 import sqlite3
 from pathlib import Path
@@ -57,15 +58,33 @@ def _aware_iso(value: Any) -> str | None:
 
 def _observation(kind: str, payload: dict) -> dict | None:
     expected_status = "LIVE" if kind == "QUOTE" else "FRESH_UNITS_UNVERIFIED"
-    if not isinstance(payload, dict) or payload.get("status") != expected_status:
+    max_age_seconds = 180 if kind == "QUOTE" else 900
+    if kind not in {"QUOTE", "NAV"} or not isinstance(payload, dict):
+        return None
+    if payload.get("status") != expected_status or payload.get("symbol") != "AYAR":
         return None
     instrument_code = payload.get("instrument_code")
+    # TSETMC's resolved AYAR fund code; reject any other instrument before persistence.
+    if instrument_code != "34144395039913458":
+        return None
     exchange_time = _aware_iso(payload.get("timestamp") if kind == "QUOTE" else payload.get("exchange_timestamp"))
     retrieved_at = _aware_iso(payload.get("retrieved_at"))
-    if not isinstance(instrument_code, str) or not instrument_code.isdigit():
-        return None
     if exchange_time is None or retrieved_at is None:
         return None
+    exchange_dt = datetime.fromisoformat(exchange_time)
+    retrieved_dt = datetime.fromisoformat(retrieved_at)
+    age_seconds = (retrieved_dt - exchange_dt).total_seconds()
+    if age_seconds < -30 or age_seconds > max_age_seconds:
+        return None
+    if kind == "QUOTE":
+        price = payload.get("price")
+        if isinstance(price, bool) or not isinstance(price, (int, float)) or not math.isfinite(price) or price <= 0:
+            return None
+    else:
+        for field in ("redemption_value_raw", "subscription_value_raw"):
+            value = payload.get(field)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+                return None
     # Keep only normalized, provenance-bearing fields; never infer missing values.
     safe_payload = {
         key: payload.get(key) for key in (
@@ -98,10 +117,11 @@ class AyarSnapshotStore:
             raise HistoryStoreUnavailable("AYAR_HISTORY_DB_PATH_NOT_CONFIGURED")
         self.path = Path(configured)
         if str(self.path) == ":memory:":
-            self._dsn = ":memory:"
-        else:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            self._dsn = str(self.path)
+            raise HistoryStoreUnavailable(
+                "SQLITE_IN_MEMORY_NOT_SUPPORTED_WITH_PER_OPERATION_CONNECTIONS"
+            )
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._dsn = str(self.path)
 
     def _connect(self):
         connection = sqlite3.connect(self._dsn, timeout=5)
