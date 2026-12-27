@@ -251,7 +251,15 @@ def test_nav_premium_trend_blocks_stale_or_future_history():
 
 def test_nav_premium_trend_requires_chronological_samples_and_reports_components():
     history = _nav_history([0.2, 0.6, 1.0])
-    result = reconcile_ayar_market(**valid_inputs(nav_history=history))
+    history_policy = ReconciliationPolicy(
+        max_observation_age=timedelta(minutes=20),
+        max_cross_source_skew=POLICY.max_cross_source_skew,
+        max_quote_nav_premium_pct=POLICY.max_quote_nav_premium_pct,
+        max_spread_pct=POLICY.max_spread_pct,
+        max_trade_volume_difference=POLICY.max_trade_volume_difference,
+        max_trade_value_difference=POLICY.max_trade_value_difference,
+    )
+    result = reconcile_ayar_market(**valid_inputs(nav_history=history, policy=history_policy))
     trend = result["nav_premium_trend"]
     assert trend["quote_change_pct"] == 0.798403
     assert trend["nav_change_pct"] == 0.0
@@ -259,5 +267,5 @@ def test_nav_premium_trend_requires_chronological_samples_and_reports_components
 
     history = _nav_history([0.2, 0.6, 1.0])
     history[0], history[1] = history[1], history[0]
-    result = reconcile_ayar_market(**valid_inputs(nav_history=history))
+    result = reconcile_ayar_market(**valid_inputs(nav_history=history, policy=history_policy))
     assert result["nav_premium_trend"]["reason"] == "NAV_HISTORY_NOT_CHRONOLOGICAL"
