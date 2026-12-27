@@ -321,3 +321,32 @@ jobs:
               "execution_enabled": policy["execution_enabled"]
           }, ensure_ascii=False))
           PY
+
+  docker-image-smoke:
+    name: Build and smoke-test Railway Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Build API image from repository root
+        run: docker build --pull -f Dockerfile -t ayyar-smart-trader-api:ci .
+      - name: Start API container
+        run: |
+          docker run -d --name ayyar-api-ci \
+            -p 8000:8000 \
+            -e AYAR_HISTORY_DB_PATH=/tmp/ayar_history.sqlite3 \
+            ayyar-smart-trader-api:ci
+      - name: Verify API health endpoint
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8000/health; then
+              echo
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs ayyar-api-ci
+          exit 1
+      - name: Stop API container
+        if: always()
+        run: docker rm -f ayyar-api-ci || true
