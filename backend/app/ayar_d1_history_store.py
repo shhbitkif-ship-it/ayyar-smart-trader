@@ -57,15 +57,29 @@ class AyarD1SnapshotStore:
             observations.append(row)
         return {"status":"OK","observation_type":observation_type,"count":len(observations),"observations":observations,"signal_eligible":False,"execution_enabled":False}
 
-def get_ayar_history_store():
-    """Use D1 in Workers; allow SQLite only when running outside Workers."""
+def get_ayar_history_store(worker_env: Any = None):
+    """Use the request-scoped ASGI env binding in Workers.
+
+    Outside Workers, fall back to the explicitly configured local SQLite
+    research adapter. A Workers request with no D1 binding fails closed.
+    """
+    if worker_env is not None:
+        database = getattr(worker_env, BINDING_NAME, None)
+        if database is None:
+            raise HistoryStoreUnavailable("D1_BINDING_NOT_CONFIGURED")
+        return AyarD1SnapshotStore(database)
+
     try:
         from workers import env
-    except (ImportError,ModuleNotFoundError):
+    except (ImportError, ModuleNotFoundError):
         return AyarSnapshotStore()
     except Exception as error:
         raise HistoryStoreUnavailable("WORKERS_ENV_UNAVAILABLE") from error
-    try: database = getattr(env, BINDING_NAME, None)
-    except Exception as error: raise HistoryStoreUnavailable("D1_BINDING_LOOKUP_FAILED") from error
-    if database is None: raise HistoryStoreUnavailable("D1_BINDING_NOT_CONFIGURED")
+
+    try:
+        database = getattr(env, BINDING_NAME, None)
+    except Exception as error:
+        raise HistoryStoreUnavailable("D1_BINDING_LOOKUP_FAILED") from error
+    if database is None:
+        raise HistoryStoreUnavailable("D1_BINDING_NOT_CONFIGURED")
     return AyarD1SnapshotStore(database)
