@@ -43,6 +43,14 @@ class HistoryStoreUnavailable(RuntimeError):
     pass
 
 
+def _is_sqlite_error(error: Exception) -> bool:
+    try:
+        import sqlite3
+    except (ImportError, ModuleNotFoundError):
+        return False
+    return isinstance(error, sqlite3.Error)
+
+
 def _aware_iso(value: Any) -> str | None:
     if not isinstance(value, str):
         return None
@@ -141,8 +149,17 @@ class AyarSnapshotStore:
         return connection
 
     def initialize(self) -> None:
-        with self._connect() as connection:
-            connection.executescript(SCHEMA)
+        try:
+            with self._connect() as connection:
+                connection.executescript(SCHEMA)
+        except HistoryStoreUnavailable:
+            raise
+        except Exception as error:
+            if _is_sqlite_error(error):
+                raise HistoryStoreUnavailable(
+                    "SQLITE_SCHEMA_OPERATION_FAILED_USE_MANAGED_D1_ADAPTER"
+                ) from error
+            raise
 
     def append_snapshot(self, quote: dict, nav: dict) -> dict:
         records = [row for row in (_observation("QUOTE", quote), _observation("NAV", nav)) if row]
@@ -153,19 +170,28 @@ class AyarSnapshotStore:
                 "signal_eligible": False,
                 "execution_enabled": False,
             }
-        self.initialize()
-        inserted = 0
-        with self._connect() as connection:
-            for row in records:
-                cursor = connection.execute(
-                    """INSERT OR IGNORE INTO ayar_observations
-                    (observation_type, instrument_code, exchange_timestamp,
-                     retrieved_at, source, status, payload_json, content_hash)
-                    VALUES (:observation_type, :instrument_code, :exchange_timestamp,
-                            :retrieved_at, :source, :status, :payload_json, :content_hash)""",
-                    row,
-                )
-                inserted += cursor.rowcount
+        try:
+            self.initialize()
+            inserted = 0
+            with self._connect() as connection:
+                for row in records:
+                    cursor = connection.execute(
+                        """INSERT OR IGNORE INTO ayar_observations
+                        (observation_type, instrument_code, exchange_timestamp,
+                         retrieved_at, source, status, payload_json, content_hash)
+                        VALUES (:observation_type, :instrument_code, :exchange_timestamp,
+                                :retrieved_at, :source, :status, :payload_json, :content_hash)""",
+                        row,
+                    )
+                    inserted += cursor.rowcount
+        except HistoryStoreUnavailable:
+            raise
+        except Exception as error:
+            if _is_sqlite_error(error):
+                raise HistoryStoreUnavailable(
+                    "SQLITE_WRITE_OPERATION_FAILED_USE_MANAGED_D1_ADAPTER"
+                ) from error
+            raise
         return {
             "status": "APPENDED" if inserted else "DUPLICATE_IGNORED",
             "inserted": inserted,
@@ -179,15 +205,24 @@ class AyarSnapshotStore:
             raise ValueError("observation_type must be QUOTE or NAV")
         if type(limit) is not int or not 1 <= limit <= 1000:
             raise ValueError("limit must be between 1 and 1000")
-        self.initialize()
-        with self._connect() as connection:
-            rows = connection.execute(
-                """SELECT observation_type, instrument_code, exchange_timestamp,
-                          retrieved_at, source, status, payload_json
-                   FROM ayar_observations WHERE observation_type = ?
-                   ORDER BY exchange_timestamp DESC, id DESC LIMIT ?""",
-                (observation_type, limit),
-            ).fetchall()
+        try:
+            self.initialize()
+            with self._connect() as connection:
+                rows = connection.execute(
+                    """SELECT observation_type, instrument_code, exchange_timestamp,
+                              retrieved_at, source, status, payload_json
+                       FROM ayar_observations WHERE observation_type = ?
+                       ORDER BY exchange_timestamp DESC, id DESC LIMIT ?""",
+                    (observation_type, limit),
+                ).fetchall()
+        except HistoryStoreUnavailable:
+            raise
+        except Exception as error:
+            if _is_sqlite_error(error):
+                raise HistoryStoreUnavailable(
+                    "SQLITE_READ_OPERATION_FAILED_USE_MANAGED_D1_ADAPTER"
+                ) from error
+            raise
         return {
             "status": "HISTORY_AVAILABLE" if rows else "HISTORY_EMPTY",
             "observation_type": observation_type,
