@@ -11,7 +11,6 @@ import hashlib
 import json
 import math
 import os
-import sqlite3
 from pathlib import Path
 from typing import Any
 
@@ -120,11 +119,24 @@ class AyarSnapshotStore:
             raise HistoryStoreUnavailable(
                 "SQLITE_IN_MEMORY_NOT_SUPPORTED_WITH_PER_OPERATION_CONNECTIONS"
             )
-        self.path.parent.mkdir(parents=True, exist_ok=True)
         self._dsn = str(self.path)
 
     def _connect(self):
-        connection = sqlite3.connect(self._dsn, timeout=5)
+        # Import lazily so unsupported SQLite C extensions cannot prevent the
+        # Cloudflare Workers Python application from importing at startup.
+        try:
+            import sqlite3
+        except (ImportError, ModuleNotFoundError) as error:
+            raise HistoryStoreUnavailable(
+                "SQLITE_RUNTIME_UNSUPPORTED_USE_MANAGED_D1_ADAPTER"
+            ) from error
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            connection = sqlite3.connect(self._dsn, timeout=5)
+        except (OSError, sqlite3.Error) as error:
+            raise HistoryStoreUnavailable(
+                "SQLITE_STORAGE_UNAVAILABLE_USE_MANAGED_D1_ADAPTER"
+            ) from error
         connection.row_factory = sqlite3.Row
         return connection
 
