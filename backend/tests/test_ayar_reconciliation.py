@@ -160,7 +160,15 @@ def _nav_history(premiums):
 
 
 def test_nav_premium_trend_detects_increasing_and_decreasing_premium():
-    values = valid_inputs(nav_history=_nav_history([0.2, 0.6, 1.0]))
+    history_policy = ReconciliationPolicy(
+        max_observation_age=timedelta(minutes=20),
+        max_cross_source_skew=POLICY.max_cross_source_skew,
+        max_quote_nav_premium_pct=POLICY.max_quote_nav_premium_pct,
+        max_spread_pct=POLICY.max_spread_pct,
+        max_trade_volume_difference=POLICY.max_trade_volume_difference,
+        max_trade_value_difference=POLICY.max_trade_value_difference,
+    )
+    values = valid_inputs(nav_history=_nav_history([0.2, 0.6, 1.0]), policy=history_policy)
     result = reconcile_ayar_market(**values)
     assert result["nav_premium_trend"]["status"] == "OBSERVED_TREND"
     assert result["nav_premium_trend"]["trend"] == "INCREASING"
@@ -168,17 +176,25 @@ def test_nav_premium_trend_detects_increasing_and_decreasing_premium():
     assert result["decision"] == "WAIT"
     assert result["signal_eligible"] is False
 
-    values = valid_inputs(nav_history=_nav_history([1.2, 0.8, 0.4]))
+    values = valid_inputs(nav_history=_nav_history([1.2, 0.8, 0.4]), policy=history_policy)
     result = reconcile_ayar_market(**values)
     assert result["nav_premium_trend"]["trend"] == "DECREASING"
 
 
 def test_nav_premium_trend_reports_stable_and_insufficient_history():
-    values = valid_inputs(nav_history=_nav_history([0.5, 0.55, 0.52]))
+    history_policy = ReconciliationPolicy(
+        max_observation_age=timedelta(minutes=20),
+        max_cross_source_skew=POLICY.max_cross_source_skew,
+        max_quote_nav_premium_pct=POLICY.max_quote_nav_premium_pct,
+        max_spread_pct=POLICY.max_spread_pct,
+        max_trade_volume_difference=POLICY.max_trade_volume_difference,
+        max_trade_value_difference=POLICY.max_trade_value_difference,
+    )
+    values = valid_inputs(nav_history=_nav_history([0.5, 0.55, 0.52]), policy=history_policy)
     result = reconcile_ayar_market(**values)
     assert result["nav_premium_trend"]["trend"] == "STABLE"
 
-    values = valid_inputs(nav_history=_nav_history([0.5, 0.7]))
+    values = valid_inputs(nav_history=_nav_history([0.5, 0.7]), policy=history_policy)
     result = reconcile_ayar_market(**values)
     assert result["nav_premium_trend"]["status"] == "INSUFFICIENT_HISTORY"
     assert result["nav_premium_trend"]["trend"] == "UNAVAILABLE"
@@ -191,7 +207,15 @@ def test_nav_premium_trend_blocks_misaligned_historical_quotes_and_navs():
         quote,
         TimedValue("nav-history", "AYAR-ID", nav.observed_at - timedelta(minutes=2), 100.0, "IRT"),
     )
-    result = reconcile_ayar_market(**valid_inputs(nav_history=history))
+    history_policy = ReconciliationPolicy(
+        max_observation_age=timedelta(minutes=20),
+        max_cross_source_skew=POLICY.max_cross_source_skew,
+        max_quote_nav_premium_pct=POLICY.max_quote_nav_premium_pct,
+        max_spread_pct=POLICY.max_spread_pct,
+        max_trade_volume_difference=POLICY.max_trade_volume_difference,
+        max_trade_value_difference=POLICY.max_trade_value_difference,
+    )
+    result = reconcile_ayar_market(**valid_inputs(nav_history=history, policy=history_policy))
     assert result["nav_premium_trend"]["status"] == "BLOCKED"
     assert result["nav_premium_trend"]["reason"] == "NAV_HISTORY_TIME_SKEW_EXCEEDED"
 
@@ -203,7 +227,15 @@ def test_nav_premium_trend_blocks_stale_or_future_history():
         TimedValue(old_quote.source, old_quote.instrument_id, NOW - timedelta(hours=1), old_quote.value, old_quote.unit),
         TimedValue(old_nav.source, old_nav.instrument_id, NOW - timedelta(hours=1), old_nav.value, old_nav.unit),
     )
-    result = reconcile_ayar_market(**valid_inputs(nav_history=history))
+    history_policy = ReconciliationPolicy(
+        max_observation_age=timedelta(minutes=20),
+        max_cross_source_skew=POLICY.max_cross_source_skew,
+        max_quote_nav_premium_pct=POLICY.max_quote_nav_premium_pct,
+        max_spread_pct=POLICY.max_spread_pct,
+        max_trade_volume_difference=POLICY.max_trade_volume_difference,
+        max_trade_value_difference=POLICY.max_trade_value_difference,
+    )
+    result = reconcile_ayar_market(**valid_inputs(nav_history=history, policy=history_policy))
     assert result["nav_premium_trend"]["reason"] == "NAV_HISTORY_STALE_OR_FUTURE_DATED"
 
     history = _nav_history([0.2, 0.6, 1.0])
@@ -213,7 +245,7 @@ def test_nav_premium_trend_blocks_stale_or_future_history():
         TimedValue(q.source, q.instrument_id, future, q.value, q.unit),
         TimedValue(n.source, n.instrument_id, future, n.value, n.unit),
     )
-    result = reconcile_ayar_market(**valid_inputs(nav_history=history))
+    result = reconcile_ayar_market(**valid_inputs(nav_history=history, policy=history_policy))
     assert result["nav_premium_trend"]["reason"] == "NAV_HISTORY_STALE_OR_FUTURE_DATED"
 
 
