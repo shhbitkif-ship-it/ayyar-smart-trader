@@ -154,3 +154,28 @@ def test_history_store_fails_closed_when_sqlite_runtime_is_unavailable(tmp_path,
         match="SQLITE_RUNTIME_UNSUPPORTED_USE_MANAGED_D1_ADAPTER",
     ):
         store.read_history("QUOTE")
+
+
+
+def test_history_store_translates_sqlite_read_errors_to_unavailable(tmp_path, monkeypatch):
+    import sqlite3
+
+    store = AyarSnapshotStore(str(tmp_path / "history.sqlite3"))
+    monkeypatch.setattr(store, "initialize", lambda: None)
+
+    class BrokenConnection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, *args, **kwargs):
+            raise sqlite3.OperationalError("database disk image is malformed")
+
+    monkeypatch.setattr(store, "_connect", lambda: BrokenConnection())
+    with pytest.raises(
+        HistoryStoreUnavailable,
+        match="SQLITE_READ_OPERATION_FAILED_USE_MANAGED_D1_ADAPTER",
+    ):
+        store.read_history("QUOTE")
