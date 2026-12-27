@@ -205,6 +205,14 @@ def test_pipeline_blocks_unverified_order_book_depth_as_diagnostic():
 def test_pipeline_exposes_historical_nav_premium_trend_as_research_only():
     values = valid_pipeline_inputs()
     now = values["now"]
+    values["policy"] = ReconciliationPolicy(
+        max_observation_age=timedelta(minutes=15),
+        max_cross_source_skew=timedelta(seconds=30),
+        max_quote_nav_premium_pct=2.1,
+        max_spread_pct=1.0,
+        max_trade_volume_difference=0.01,
+        max_trade_value_difference=1.0,
+    )
     values["nav_history"] = [
         (
             TimedValue("quote-history", "AYAR-ID", now - timedelta(minutes=10), 100.2, "IRT"),
