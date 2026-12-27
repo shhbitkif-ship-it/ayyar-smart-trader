@@ -134,3 +134,23 @@ def test_history_store_rejects_memory_path_with_separate_connections():
         match="SQLITE_IN_MEMORY_NOT_SUPPORTED_WITH_PER_OPERATION_CONNECTIONS",
     ):
         AyarSnapshotStore(":memory:")
+
+
+
+def test_history_store_fails_closed_when_sqlite_runtime_is_unavailable(tmp_path, monkeypatch):
+    import builtins
+
+    store = AyarSnapshotStore(str(tmp_path / "history.sqlite3"))
+    original_import = builtins.__import__
+
+    def import_without_sqlite(name, *args, **kwargs):
+        if name == "sqlite3":
+            raise ModuleNotFoundError("sqlite3 unavailable in this runtime")
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", import_without_sqlite)
+    with pytest.raises(
+        HistoryStoreUnavailable,
+        match="SQLITE_RUNTIME_UNSUPPORTED_USE_MANAGED_D1_ADAPTER",
+    ):
+        store.read_history("QUOTE")
