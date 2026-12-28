@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from app.ayar_trade_candle_history import build_ayar_trade_candle_history
 
