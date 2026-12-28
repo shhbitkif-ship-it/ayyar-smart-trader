@@ -447,91 +447,89 @@ jobs:
 
 
   webgw-ayar-diagnostic:
-    name: Probe TSE WebGW for AYAR quote and L1 book
+    name: Probe TSE WebGW search, AYAR quote and L1 book
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Read-only WebGW reachability and schema probe
+      - name: Discover AYAR ISIN then probe live quote and order book
         run: |
           python - <<'PY'
           import json
-          import socket
-          import ssl
           import time
           import urllib.error
+          import urllib.parse
           import urllib.request
 
-          host = "webgw.tse.ir"
-          candidate_isin = "IRTKMOFD0001"
-          url = (
-              "https://webgw.tse.ir/InstrumentProvider/api/v1/"
-              "Instrument/LiveInstrumentByIdQuery/fa?InstrumentId="
-              + candidate_isin
-          )
-          result = {
-              "host": host,
-              "candidate_isin": candidate_isin,
-              "isin_authority_verified": False,
-              "signal_eligible": False,
-              "execution_enabled": False,
-          }
-          started = time.monotonic()
-          try:
-              addresses = sorted({item[4][0] for item in socket.getaddrinfo(
-                  host, 443, type=socket.SOCK_STREAM
-              )})
-              result["dns"] = {"status": "OK", "addresses": addresses}
-          except Exception as exc:
-              result["dns"] = {"status": "FAILED", "error_type": type(exc).__name__}
-              result["elapsed_ms"] = round((time.monotonic() - started) * 1000)
-              print("TSE_WEBGW_DIAGNOSTIC", json.dumps(result, ensure_ascii=False))
-              raise SystemExit(0)
-
-          try:
-              context = ssl.create_default_context()
-              with socket.create_connection((host, 443), timeout=5) as raw:
-                  with context.wrap_socket(raw, server_hostname=host) as secure:
-                      result["tls"] = {
-                          "status": "OK",
-                          "version": secure.version(),
-                          "certificate_verified": True,
-                      }
-          except Exception as exc:
-              result["tls"] = {"status": "FAILED", "error_type": type(exc).__name__}
-              result["http"] = {"status": "NOT_TESTED"}
-              result["elapsed_ms"] = round((time.monotonic() - started) * 1000)
-              print("TSE_WEBGW_DIAGNOSTIC", json.dumps(result, ensure_ascii=False))
-              raise SystemExit(0)
-
-          request = urllib.request.Request(url, headers={
+          base = "https://webgw.tse.ir/InstrumentProvider/api/v1"
+          result = {"host": "webgw.tse.ir", "signal_eligible": False,
+                    "execution_enabled": False, "isin_source": "live WebGW search"}
+          headers = {
               "User-Agent": "Mozilla/5.0 (compatible; AYAR-read-only-diagnostic/1.0)",
               "Accept": "application/json,text/plain,*/*",
               "Referer": "https://www.tse.ir/",
-          })
-          try:
+          }
+          started = time.monotonic()
+
+          def get_json(url):
+              request = urllib.request.Request(url, headers=headers)
               with urllib.request.urlopen(request, timeout=8) as response:
                   body = response.read(65536)
-                  try:
-                      payload = json.loads(body.decode("utf-8"))
-                      result["http"] = {
-                          "status": "OK",
-                          "status_code": response.status,
-                          "content_type": response.headers.get("Content-Type"),
-                          "bytes_sampled": len(body),
-                          "json_top_level_type": type(payload).__name__,
-                          "top_level_keys": list(payload)[:20] if isinstance(payload, dict) else [],
-                      }
-                  except Exception:
-                      result["http"] = {
-                          "status": "NON_JSON",
-                          "status_code": response.status,
-                          "content_type": response.headers.get("Content-Type"),
-                          "bytes_sampled": len(body),
+                  return response.status, response.headers.get("Content-Type"), json.loads(
+                      body.decode("utf-8-sig")
+                  ), len(body)
+
+          try:
+              search_url = base + "/Instrument/InstrumentShortcut/fa?" + urllib.parse.urlencode({
+                  "SimpleSearchText": "عیار", "PageNumber": 1, "PageSize": 20
+              })
+              status, content_type, payload, size = get_json(search_url)
+              items = payload.get("items", []) if isinstance(payload, dict) else []
+              exact = [
+                  item for item in items
+                  if str(item.get("instrument_Name", "")).strip() == "عیار"
+                  or str(item.get("instrument_English", "")).strip().lower() == "ayar"
+              ]
+              result["search"] = {
+                  "status": "OK", "http_status": status, "content_type": content_type,
+                  "bytes_sampled": size, "result_count": len(items),
+                  "exact_match_count": len(exact),
+              }
+              if len(exact) != 1:
+                  result["identity"] = "NOT_UNIQUELY_RESOLVED"
+                  result["quote_and_book"] = "NOT_TESTED"
+              else:
+                  isin = str(exact[0].get("instrumentid", "")).strip()
+                  name = str(exact[0].get("instrument_Name", "")).strip()
+                  result["identity"] = {
+                      "status": "RESOLVED_FROM_WEBGW_SEARCH",
+                      "instrument_name": name,
+                      "isin_present": bool(isin),
+                      "isin_suffix": isin[-4:] if len(isin) >= 4 else None,
+                  }
+                  if not isin:
+                      result["quote_and_book"] = "NOT_TESTED_MISSING_ISIN"
+                  else:
+                      live_url = base + "/Instrument/LiveInstrumentByIdQuery/fa?" + urllib.parse.urlencode({
+                          "InstrumentId": isin
+                      })
+                      live_status, live_type, live, live_size = get_json(live_url)
+                      if not isinstance(live, dict):
+                          raise ValueError("Live endpoint returned non-object JSON")
+                      buy = live.get("listOrderBookBuy")
+                      sell = live.get("listOrderBookSell")
+                      result["quote_and_book"] = {
+                          "status": "OK", "http_status": live_status,
+                          "content_type": live_type, "bytes_sampled": live_size,
+                          "response_name": live.get("instrumentName"),
+                          "response_isin_matches_search": str(live.get("instrumentId", "")) == isin,
+                          "last_price_present": live.get("lastPrice") is not None,
+                          "order_book_buy_levels": len(buy) if isinstance(buy, list) else None,
+                          "order_book_sell_levels": len(sell) if isinstance(sell, list) else None,
                       }
           except urllib.error.HTTPError as exc:
-              result["http"] = {"status": "HTTP_ERROR", "status_code": exc.code}
+              result["failure"] = {"status": "HTTP_ERROR", "http_status": exc.code}
           except Exception as exc:
-              result["http"] = {"status": "FAILED", "error_type": type(exc).__name__}
+              result["failure"] = {"status": "FAILED", "error_type": type(exc).__name__}
 
           result["elapsed_ms"] = round((time.monotonic() - started) * 1000)
           print("TSE_WEBGW_DIAGNOSTIC", json.dumps(result, ensure_ascii=False))
