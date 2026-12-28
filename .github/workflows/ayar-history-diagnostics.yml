@@ -2,6 +2,11 @@ name: AYAR historical data diagnostics
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feat/ayar-signal-engine-spec
+    paths:
+      - ".github/workflows/ayar-history-diagnostics.yml"
   schedule:
     - cron: "35 5 * * 0-3,6"
 
