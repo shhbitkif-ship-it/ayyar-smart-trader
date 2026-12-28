@@ -137,3 +137,27 @@ Sources reviewed:
 - `https://github.com/solitraderbusiness/tsetmc-mcp/blob/main/docs/endpoints.md` says the JSON API only answers on the `cdn.` subdomain.
 
 The mirror is not considered a validated alternate until a controlled live request verifies exact endpoint paths, response schema, AYAR identity, and day-level reconciliation. This documentation/code correction does not change any trading gate: WAIT, signal disabled, execution disabled.
+
+
+## Independent-source investigation: legacy TSETMC surfaces (28 December 2026)
+
+A fresh endpoint survey suggests TSETMC exposes more than one historical transport family:
+- Current JSON CDN: `https://cdn.tsetmc.com/api/`.
+- Legacy delimited-data surface: `http://old.tsetmc.com/tsev2/data/`.
+- Legacy service host: `http://service.tsetmc.com/tsev2/data/`.
+
+A separate endpoint catalogue also lists historical `Trade/GetTradeHistory/{insCode}/{date}/false`, daily closing-price history, and best-limit history, but labels these routes as reverse-engineered / undocumented. A newer community endpoint test script lists 55 known endpoint patterns, including the legacy market-watch Excel route; it is a survey, not an official availability guarantee.
+
+Potential next research path:
+1. Inspect legacy data/service response formats and determine whether they expose per-execution AYAR trades (not only daily OHLC or snapshots).
+2. If they do, compare one closed AYAR session against official daily `qTotTran5J`, `qTotCap`, and `zTotTran`.
+3. Require transaction identifiers or another defensible deduplication key, cancellation semantics, instrument identity, timestamps, and full-session coverage before treating it as independent evidence.
+4. Keep each provider's rows separate; never add two feeds together to manufacture completeness.
+5. Until the source is directly probed and reconciled, it is only a research candidate and cannot change readiness.
+
+References reviewed:
+- `https://github.com/amirziveh/tsetmc-skill/blob/master/CLAUDE.md` (legacy data/service surfaces; explicitly reverse-engineered).
+- `https://github.com/amirziveh/tsetmc-skill/blob/master/references/tsetmc-api-endpoints.md` (endpoint catalogue; reverse-engineered).
+- `https://github.com/BabakEslami/tse-market-data/blob/main/scripts/test_active_tsetmc_endpoints.py` (community endpoint survey).
+
+Important distinction: these legacy hosts are still within the TSETMC ecosystem, so they are not yet an independent market-data authority. They may offer transport redundancy or a different representation, but independent completeness evidence remains unproven. Current engine state remains WAIT; signal and execution disabled.
