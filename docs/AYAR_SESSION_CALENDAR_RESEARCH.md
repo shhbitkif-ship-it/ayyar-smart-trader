@@ -161,3 +161,27 @@ References reviewed:
 - `https://github.com/BabakEslami/tse-market-data/blob/main/scripts/test_active_tsetmc_endpoints.py` (community endpoint survey).
 
 Important distinction: these legacy hosts are still within the TSETMC ecosystem, so they are not yet an independent market-data authority. They may offer transport redundancy or a different representation, but independent completeness evidence remains unproven. Current engine state remains WAIT; signal and execution disabled.
+
+
+## Legacy execution-export candidate identified (28 December 2026)
+
+The endpoint catalogue contains a more promising candidate than the previously noted daily-history route:
+
+`http://old.tsetmc.com/tsev2/data/Export-txt.aspx?a=InsTrade&InsCode={insCode}&DateFrom={date}&DateTo={date}&b=0`
+
+The catalogue describes this as an 11-column CSV export with headers, in contrast to `InstTradeHistory.aspx`, which is explicitly daily OHLC/volume/count summary data and is not a per-execution feed.
+
+This distinction matters:
+- `InstTradeHistory.aspx` cannot be used to construct intraday candles; it contains daily aggregates.
+- `Export-txt.aspx?a=InsTrade` is a candidate for per-execution records, but the exact 11-column schema, timestamp semantics, transaction ID availability, cancellation flags, date inclusivity, pagination/row caps, and AYAR coverage have not yet been verified from a real response.
+- The legacy endpoint is documented with HTTP, not HTTPS, in the community catalogue. It must not be used for production/live signals unless transport integrity and source authenticity are addressed. A successful response alone is not proof of completeness.
+- The endpoint remains TSETMC-origin data, so it is an alternate representation/transport, not an independent market-data authority.
+
+Next validation sequence:
+1. Obtain a real closed-session AYAR response for a single date, read-only.
+2. Record status, content type, byte count, header row, row count, and a redacted sample (no secrets).
+3. Identify unique trade key, date/time, price, quantity, cancellation status and any row cap.
+4. Reconcile unique rows, executed volume and trade count against official daily `qTotTran5J`, `qTotCap`, and `zTotTran`.
+5. Compare against CDN `Trade/GetTradeHistory/{insCode}/{date}/false` as a separate feed. Never combine rows or claim independence merely because URLs differ.
+
+No parser or runtime integration is enabled until these facts are confirmed. Trading readiness remains blocked (WAIT, signal disabled, execution disabled).
