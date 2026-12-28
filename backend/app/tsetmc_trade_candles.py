@@ -244,9 +244,12 @@ def _reconcile_unique_transaction_numbers(daily_row, trades):
             continue
         number = row.get("nTran")
         if type(number) is int and number >= 0:
-            key = ("int", number)
+            key = int(number)
         elif isinstance(number, str) and number.isdigit():
-            key = ("string", number)
+            # TSETMC may serialize the same transaction number as an integer
+            # in one row and a digit string in another. Canonicalize both so
+            # representation changes cannot evade duplicate detection.
+            key = int(number)
         else:
             invalid_id_rows += 1
             continue
