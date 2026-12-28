@@ -332,7 +332,7 @@ def test_order_book_rejects_stale_secondary_level_even_when_best_level_is_fresh(
     ]}, now=NOW)
     assert result["status"] == "OBSERVED_UNTIMESTAMPED"
     assert result["stale_or_future_level_timestamp_count"] == 1
-    assert result["reason"] == "ORDER_BOOK_LEVEL_TIMESTAMP_NOT_VERIFIED_FRESH"
+    assert result["reason"] == "ORDER_BOOK_TIMESTAMP_NOT_VERIFIED_FRESH"
     assert result["signal_eligible"] is False
 
 
