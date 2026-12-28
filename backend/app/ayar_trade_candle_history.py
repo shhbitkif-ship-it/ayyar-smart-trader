@@ -7,13 +7,13 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from .tsetmc_trade_candles import (
+from .session_calendar import SessionCalendar, validate_session_calendar\nfrom .tsetmc_trade_candles import (
     _reconcile_unique_transaction_numbers,
     aggregate_trade_candles,
 )
 
 
-def build_ayar_trade_candle_history(trading_days, *, now=None, min_candles=200):
+def build_ayar_trade_candle_history(trading_days, *, now=None, min_candles=200, session_calendar=None):
     """Assemble complete 5m bars only for days reconciling to TSETMC daily totals.
 
     Each item must contain date (YYYYMMDD), daily_row, and trades (raw
