@@ -226,3 +226,49 @@ def test_fetcher_does_not_claim_identity_verified_when_isin_is_absent():
     assert result["decision"] == "WAIT"
     assert result["signal_eligible"] is False
     assert result["execution_enabled"] is False
+
+
+def test_fetcher_can_probe_allowlisted_tsetmc_mirror_without_changing_request_mode():
+    calls = []
+
+    def fake_get_json(path, timeout=8, base_url=None):
+        calls.append((path, base_url))
+        if path.startswith("Instrument/"):
+            return {"instrumentSearch": [{
+                "lVal18AFC": "عیار",
+                "lVal30": "صندوق طلای عیار مفید",
+                "insCode": "34144395039913458",
+            }]}
+        if path.startswith("ClosingPrice/"):
+            return {"closingPriceDaily": [
+                {"dEven": "20261224", "zTotTran": 0, "qTotTran5J": 0}
+            ]}
+        if path.startswith("Trade/"):
+            return {"tradeHistory": []}
+        raise AssertionError(path)
+
+    with patch.object(fetcher, "_get_json", side_effect=fake_get_json):
+        result = fetcher.fetch_ayar_executed_trade_history(
+            now=datetime(2026, 12, 24, 15, 0, tzinfo=timezone.utc),
+            max_trading_days=1,
+            api_base="https://cdn10.tsetmc.com/api/",
+        )
+
+    assert result["api_host"] == "https://cdn10.tsetmc.com/api/"
+    assert calls == [
+        ("Instrument/GetInstrumentSearch/%D8%B9%DB%8C%D8%A7%D8%B1", "https://cdn10.tsetmc.com/api/"),
+        ("ClosingPrice/GetClosingPriceDailyList/34144395039913458/0", "https://cdn10.tsetmc.com/api/"),
+        ("Trade/GetTradeHistory/34144395039913458/20261224/false", "https://cdn10.tsetmc.com/api/"),
+    ]
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+
+
+def test_fetcher_rejects_unapproved_tsetmc_host():
+    try:
+        fetcher.fetch_ayar_executed_trade_history(api_base="https://example.com/api/")
+    except ValueError as error:
+        assert "unsupported TSETMC API host" in str(error)
+    else:
+        raise AssertionError("expected unsupported host validation")
