@@ -62,9 +62,38 @@ The TSETMC executed-trade history remains research-only. This work does not enab
 
 ## Executed-trade probe result (28 December 2026)
 
-The scheduled diagnostic workflow completed successfully as a workflow, but the data probe itself returned `SOURCE_UNAVAILABLE` at `INSTRUMENT_SEARCH`: the GitHub Actions runner timed out while connecting to the TSETMC endpoint. No instrument match, daily rows, or executed-trade rows were obtained in this run. A successful workflow exit therefore means the diagnostic program handled the upstream failure safely; it does not mean market data was retrieved or validated.
+The scheduled diagnostic workflow completed successfully as a workflow, but the data probe itself returned SOURCE_UNAVAILABLE at INSTRUMENT_SEARCH: the GitHub Actions runner timed out while connecting to the TSETMC endpoint. No instrument match, daily rows, or executed-trade rows were obtained in this run. A successful workflow exit therefore means the diagnostic program handled the upstream failure safely; it does not mean market data was retrieved or validated.
 
 Consequences:
 - Do not infer current AYAR price, trading activity, candle completeness, or session hours from this probe.
-- Keep `signal_eligible=false`, `execution_enabled=false`, and the decision at `WAIT`.
+- Keep signal_eligible=false, execution_enabled=false, and the decision at WAIT.
 - Retry only as a diagnostic after network/source reachability is addressed; preserve the distinction between transport availability, instrument identity, and data-quality validation.
+
+## Free-source fallback assessment (28 December 2026)
+
+The source search found useful complementary sources, but no verified, permanently free, independent replacement for the executed-trade feed:
+
+1. **TSETMC CDN mirror host (cdn10.tsetmc.com)** — community-maintained endpoint documentation lists it as a mirror of the TSETMC API host. It is the next low-cost transport experiment because it appears to expose the same exchange data without a new vendor or credential. It has not yet been probed by this project, and mirror equivalence, reachability from GitHub Actions, and AYAR trade-history coverage must be tested before adoption. The API remains unofficial/undocumented and has no stability guarantee.
+   - https://github.com/BabakEslami/tse-market-data
+   - https://github.com/mazaheriMahdi/fis-agent/blob/main/docs/domain/tsetmc-api.md
+
+2. **Official webgw.tse.ir gateway** — community endpoint notes describe a gateway under the official tse.ir domain with live instrument/order-book and daily archive endpoints. The same notes report that it is reachable only from Iranian IPs in their tests. The documented endpoints are not a proven substitute for raw executed-trade prints. It may be revisited only if the runtime is lawfully hosted on a supported Iranian network and the exact instrument identity is confirmed.
+   - https://github.com/BabakEslami/tse-market-data
+
+3. **Shakhesban AYAR pages** — public pages currently show AYAR daily OHLC, volume, value, trade count, and some fund/order-flow summaries. This is useful as an independent daily aggregate cross-check, not as a source of timestamped individual executions. No public, stable, documented raw-trades API or redistribution permission was established in this review.
+   - https://english.shakhesban.com/markets/fund/عیار/history
+   - https://english.shakhesban.com/markets/fund/عیار
+
+4. **FundAI API** — its developer documentation describes raw per-trade history (including time, price, quantity, trade number, and cancellation status), which is technically close to the missing input. However, each successful per-symbol/per-day raw-trades request costs 5 credits; new accounts receive 100 initial credits and later usage requires purchased credits. This is not a permanently free source, so it is excluded from the project's no-paid-API policy. Its documented live data is at least one minute delayed.
+   - https://fundai.ir/developers
+
+5. **Alanchand API** — the public API page advertises a three-day trial followed by paid subscription. It is excluded from the no-subscription/no-paid-API design. Its fund data may be useful for manual comparison during a trial, but it is not an approved runtime dependency.
+   - https://alanchand.com/media/api
+
+### Decision
+
+- Keep TSETMC as the primary source and do not silently substitute daily aggregates for trade prints.
+- Next technical probe: test the documented TSETMC mirror host from the existing diagnostics runner, using the same read-only endpoints and bounded timeouts. Record transport status separately for the primary and mirror hosts.
+- If the mirror also fails, use public AYAR daily aggregates only as a separately labeled reconciliation/reference input; do not generate 1m/5m candles or intraday signals from daily OHLC.
+- Do not add FundAI or Alanchand as runtime dependencies unless the user explicitly changes the free-only policy.
+- Keep all execution and signal gates closed until instrument identity, trade completeness, session calendar, NAV alignment, liquidity, costs, and walk-forward validation are independently satisfied.
