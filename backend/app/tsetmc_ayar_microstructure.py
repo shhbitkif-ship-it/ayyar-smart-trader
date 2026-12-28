@@ -146,7 +146,7 @@ def normalize_order_book(payload: dict, *, now: datetime | None = None) -> dict:
     else:
         reason = "ORDER_BOOK_LEVEL_TIMESTAMP_NOT_VERIFIED_FRESH"
     return {
-        "status": "LIVE" if live else "UNVERIFIED" if levels and not structure_valid else "OBSERVED_UNTIMESTAMPED" if levels else "EMPTY",
+        "status": "LIVE" if live else "UNVERIFIED" if (levels or invalid_level_number_count) and not structure_valid else "OBSERVED_UNTIMESTAMPED" if levels else "EMPTY",
         "best_bid_ask_valid": bool(uncrossed),
         "duplicate_level_numbers": duplicate_levels,
         "depth_bid_units": total_bid_qty,
