@@ -123,14 +123,17 @@ Source note:
 - No signal, order, deployment, or paid data dependency is enabled by this audit.
 
 
-## Allowlisted mirror-host selection implemented (28 December 2026)
 
-The read-only AYAR history fetcher now accepts either of two exact API base URLs:
-- Primary: `https://cdn.tsetmc.com/api/`
-- Mirror: `https://cdn10.tsetmc.com/api/`
+## TSETMC mirror-host claim re-evaluated (28 December 2026)
 
-The host is selected explicitly per diagnostic call; there is no silent automatic failover. This is deliberate so a primary timeout and mirror success remain separately attributable. All requests retain the same instrument search, daily aggregate, and `GetTradeHistory/{insCode}/{date}/false` paths. Arbitrary hosts and malformed relative paths are rejected. The default remains the primary CDN, so existing callers do not change behavior.
+A second review found conflicting community endpoint references:
+- One registry lists `https://cdn10.tsetmc.com` as a mirror base but does not establish that the same REST API paths are served there.
+- Another endpoint reference explicitly says the JSON API answers only on `cdn.tsetmc.com`.
 
-A unit test verifies that mirror selection routes all three request classes to the mirror and preserves the full-history `false` mode; another rejects an unapproved host. These are mocked unit tests, not evidence that the mirror is reachable or that its data is complete.
+Neither is an official TSETMC API contract. The previous experimental code that treated `https://cdn10.tsetmc.com/api/` as an approved API base has therefore been withdrawn. The runtime remains pinned to the known primary `https://cdn.tsetmc.com/api/` host; no silent host fallback or mixed-host data is allowed.
 
-Next runtime diagnostic: invoke the same bounded AYAR history probe once per host, compare response/transport status and payload fingerprints, and reconcile each host's distinct transaction count and executed quantity against the daily aggregate. Do not combine rows from the two hosts or treat matching mirror payloads as independent-source confirmation.
+Sources reviewed:
+- `https://github.com/mazaheriMahdi/fis-agent/blob/main/docs/domain/tsetmc-api.md` lists the mirror hostname but labels the API as undocumented.
+- `https://github.com/solitraderbusiness/tsetmc-mcp/blob/main/docs/endpoints.md` says the JSON API only answers on the `cdn.` subdomain.
+
+The mirror is not considered a validated alternate until a controlled live request verifies exact endpoint paths, response schema, AYAR identity, and day-level reconciliation. This documentation/code correction does not change any trading gate: WAIT, signal disabled, execution disabled.
