@@ -101,10 +101,17 @@ def build_ayar_trade_candle_history(trading_days, *, now=None, min_candles=200, 
         if age_seconds < -30 or age_seconds > 600:
             blockers.append("LATEST_5M_CANDLE_STALE_OR_FUTURE_DATED")
 
+    # Validate actual 5m bars against the supplied, provenance-bearing calendar.
+    # Missing calendar data remains a hard blocker; no session hours are inferred.
+    session_reason, session_indices = validate_session_calendar(
+        assembled, session_calendar, now=evaluated_at
+    )
+    if session_reason:
+        blockers.append(session_reason)
+
     # These external gates are deliberately not inferred from daily totals.
     blockers.extend([
         "AUTHORITATIVE_AYAR_INSTRUMENT_IDENTITY_NOT_VERIFIED",
-        "OFFICIAL_SESSION_AND_HOLIDAY_CALENDAR_NOT_CONNECTED",
         "FULL_SESSION_TRADE_FEED_COMPLETENESS_NOT_PROVEN",
     ])
     unique_blockers = list(dict.fromkeys(blockers))
@@ -116,6 +123,11 @@ def build_ayar_trade_candle_history(trading_days, *, now=None, min_candles=200, 
         "candles": assembled,
         "candle_count": len(assembled),
         "day_diagnostics": day_diagnostics,
+        "session_validation": {
+            "status": "VALID" if session_reason is None else "BLOCKED",
+            "reason": session_reason,
+            "candle_session_indices": session_indices,
+        },
         "gaps_filled": False,
         "ohlc_from_executed_trades_only": True,
         "blockers": unique_blockers,
