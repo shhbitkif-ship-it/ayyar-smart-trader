@@ -442,8 +442,17 @@ def _network_error_diagnostic(error):
     return diagnostic
 
 
-def _get_json(path, timeout=8):
-    request = urllib.request.Request(BASE + path, headers=HEADERS)
+def _get_json(path, timeout=8, base_url=BASE):
+    """Fetch JSON from the primary TSETMC CDN or its documented mirror only."""
+    allowed_bases = {
+        "https://cdn.tsetmc.com/api/",
+        "https://cdn10.tsetmc.com/api/",
+    }
+    if base_url not in allowed_bases:
+        raise ValueError("unsupported TSETMC API host")
+    if not isinstance(path, str) or path.startswith("/") or "://" in path or ".." in path:
+        raise ValueError("invalid TSETMC API path")
+    request = urllib.request.Request(base_url + path, headers=HEADERS)
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             content_type = response.headers.get("Content-Type", "")
