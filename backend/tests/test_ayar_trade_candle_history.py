@@ -51,7 +51,7 @@ def test_daily_mismatch_rejects_that_day_candles():
     }
     result = build_ayar_trade_candle_history([day], now=NOW)
     assert result["candle_count"] == 0
-    assert "DAILY_TRADE_COUNT_VOLUME_NOT_RECONCILED" in result["blockers"]
+    assert "AGGREGATED_CANDLES_DO_NOT_RECONCILE_TO_DAILY_TOTALS" in result["blockers"]
 
 
 def test_duplicate_trading_date_is_blocked():
