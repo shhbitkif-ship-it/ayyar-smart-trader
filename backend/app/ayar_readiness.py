@@ -77,8 +77,14 @@ def build_ayar_readiness_report(
 
     nav_timestamp = _parse_aware_timestamp(nav.get("exchange_timestamp"))
     nav_fresh = now is not None and _fresh(nav_timestamp, now, MAX_NAV_AGE)
+    nav_identity_ok = (
+        nav.get("instrument_code") == AYAR_INSTRUMENT_CODE
+        and isinstance(nav.get("source"), str)
+        and bool(nav.get("source").strip())
+    )
     nav_observed = (
-        nav.get("status") == "FRESH_UNITS_VERIFIED"
+        nav_identity_ok
+        and nav.get("status") == "FRESH_UNITS_VERIFIED"
         and nav.get("source_unit") in {"RIAL_PER_UNIT", "TOMAN_PER_UNIT"}
         and _valid_positive(nav.get("redemption_value"))
         and _valid_positive(nav.get("subscription_value"))
@@ -129,6 +135,7 @@ def build_ayar_readiness_report(
             "quote_observed": quote_observed,
             "quote_timestamp_fresh": quote_fresh,
             "nav_status": nav.get("status", "UNAVAILABLE"),
+            "nav_instrument_identity_and_source_present": nav_identity_ok,
             "nav_observed_with_verified_units": nav_observed,
             "nav_timestamp_fresh": nav_fresh,
             "microstructure_status": microstructure.get("status", "UNAVAILABLE"),
