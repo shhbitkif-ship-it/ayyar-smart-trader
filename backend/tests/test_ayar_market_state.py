@@ -34,7 +34,10 @@ def test_open_only_inside_explicit_instrument_session():
 
 
 def test_outside_session_is_closed():
-    later = NOW + timedelta(hours=2)\n    fresh_quote = quote()\n    fresh_quote["timestamp"] = later.isoformat()\n    result = evaluate_ayar_trading_state(fresh_quote, schedule(), now=later)
+    later = NOW + timedelta(hours=2)
+    fresh_quote = quote()
+    fresh_quote["timestamp"] = later.isoformat()
+    result = evaluate_ayar_trading_state(fresh_quote, schedule(), now=later)
     assert result["status"] == "CLOSED"
     assert result["reason_codes"] == ["OUTSIDE_DECLARED_SESSION"]
 
