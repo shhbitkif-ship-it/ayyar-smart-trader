@@ -114,3 +114,11 @@ def test_invalid_or_unknown_cancellation_rows_reject_day():
     assert result["candle_count"] == 0
     assert "DAILY_TRADE_COUNT_VOLUME_NOT_RECONCILED" in result["blockers"]
     assert result["decision"] == "WAIT"
+
+
+def test_history_reports_session_calendar_blocker_and_never_promotes_signal():
+    result = build_ayar_trade_candle_history([], now=NOW)
+    assert result["status"] == "HISTORY_DIAGNOSTIC_BLOCKED"
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
