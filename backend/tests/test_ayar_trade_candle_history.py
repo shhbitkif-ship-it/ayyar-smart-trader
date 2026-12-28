@@ -65,3 +65,52 @@ def test_duplicate_trading_date_is_blocked():
     }
     result = build_ayar_trade_candle_history([day, day], now=NOW)
     assert "DUPLICATE_TRADING_DATE" in result["blockers"]
+
+
+def test_duplicate_transaction_rows_cannot_inflate_aggregated_candles():
+    trade = {
+        "nTran": 77, "hEven": 120000, "pTran": 1000,
+        "qTitTran": 10, "canceled": 0,
+    }
+    day = {
+        "date": "20261225",
+        "daily_row": {"zTotTran": 1, "qTotTran5J": 10},
+        "trades": [trade, dict(trade)],
+    }
+    result = build_ayar_trade_candle_history([day], now=NOW)
+    assert result["candle_count"] == 0
+    assert "AGGREGATED_CANDLES_DO_NOT_RECONCILE_TO_DAILY_TOTALS" in result["blockers"]
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+
+
+def test_conflicting_duplicate_transaction_clock_rejects_day():
+    day = {
+        "date": "20261225",
+        "daily_row": {"zTotTran": 1, "qTotTran5J": 10},
+        "trades": [
+            {"nTran": 88, "hEven": 120000, "pTran": 1000, "qTitTran": 10, "canceled": 0},
+            {"nTran": 88, "hEven": 120100, "pTran": 1000, "qTitTran": 10, "canceled": 0},
+        ],
+    }
+    result = build_ayar_trade_candle_history([day], now=NOW)
+    assert result["candle_count"] == 0
+    assert "DAILY_TRADE_COUNT_VOLUME_NOT_RECONCILED" in result["blockers"]
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+
+
+def test_invalid_or_unknown_cancellation_rows_reject_day():
+    day = {
+        "date": "20261225",
+        "daily_row": {"zTotTran": 1, "qTotTran5J": 10},
+        "trades": [
+            {"nTran": 99, "hEven": 120000, "pTran": 1000, "qTitTran": 10},
+        ],
+    }
+    result = build_ayar_trade_candle_history([day], now=NOW)
+    assert result["candle_count"] == 0
+    assert "DAILY_TRADE_COUNT_VOLUME_NOT_RECONCILED" in result["blockers"]
+    assert result["decision"] == "WAIT"
