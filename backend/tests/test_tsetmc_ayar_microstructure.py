@@ -319,3 +319,37 @@ def test_order_book_depth_summary_blocks_unverified_or_malformed_book():
     result = summarize_order_book_depth(malformed)
     assert result["status"] == "BLOCKED"
     assert result["reason"] == "ORDER_BOOK_LEVEL_ROW_INVALID"
+
+
+def test_order_book_rejects_stale_secondary_level_even_when_best_level_is_fresh():
+    fresh_date, fresh_time = exchange_parts(age_seconds=5)
+    stale_date, stale_time = exchange_parts(age_seconds=181)
+    result = normalize_order_book({"bestLimits": [
+        {"number": 1, "pMeDem": 700000, "qTitMeDem": 1200,
+         "pMeOf": 701000, "qTitMeOf": 900, "dEven": fresh_date, "hEven": fresh_time},
+        {"number": 2, "pMeDem": 699000, "qTitMeDem": 800,
+         "pMeOf": 702000, "qTitMeOf": 700, "dEven": stale_date, "hEven": stale_time},
+    ]}, now=NOW)
+    assert result["status"] == "OBSERVED_UNTIMESTAMPED"
+    assert result["stale_or_future_level_timestamp_count"] == 1
+    assert result["reason"] == "ORDER_BOOK_LEVEL_TIMESTAMP_NOT_VERIFIED_FRESH"
+    assert result["signal_eligible"] is False
+
+
+def test_order_book_rejects_secondary_level_missing_timestamp_even_when_best_is_fresh():
+    d_even, h_even = exchange_parts(age_seconds=5)
+    result = normalize_order_book({"bestLimits": [
+        {"number": 1, "pMeDem": 700000, "qTitMeDem": 1200,
+         "pMeOf": 701000, "qTitMeOf": 900, "dEven": d_even, "hEven": h_even},
+        {"number": 2, "pMeDem": 699000, "qTitMeDem": 800,
+         "pMeOf": 702000, "qTitMeOf": 700},
+    ]}, now=NOW)
+    assert result["status"] == "OBSERVED_UNTIMESTAMPED"
+    assert result["missing_level_timestamp_count"] == 1
+    assert result["reason"] == "ORDER_BOOK_LEVEL_TIMESTAMP_MISSING"
+
+
+def test_order_book_rejects_naive_evaluation_time():
+    result = normalize_order_book({"bestLimits": []}, now=datetime(2026, 12, 2, 8, 0))
+    assert result["status"] == "UNVERIFIED"
+    assert result["reason"] == "EVALUATION_TIME_MUST_BE_TIMEZONE_AWARE"
