@@ -15,7 +15,7 @@ def live_quote(timestamp=NOW):
 
 def live_nav(timestamp=NOW):
     return {
-        "status": "FRESH_UNITS_VERIFIED", "source": "TSETMC FundInfo",
+        "status": "FRESH_UNITS_VERIFIED", "source": "TSETMC Fund/GetETFByInsCode",
         "instrument_code": AYAR_CODE, "source_unit": "RIAL_PER_UNIT",
         "redemption_value": 1000, "subscription_value": 1000,
         "exchange_timestamp": timestamp.isoformat(),
@@ -190,3 +190,30 @@ def test_readiness_rejects_nav_without_exact_ayar_identity_or_source():
     report = build_ayar_readiness_report(live_quote(), nav, live_microstructure(), evaluated_at=NOW)
     assert report["observations"]["nav_instrument_identity_and_source_present"] is False
     assert report["observations"]["nav_observed_with_verified_units"] is False
+
+
+
+def test_readiness_rejects_nav_from_unapproved_source_even_with_ayar_code():
+    nav = live_nav()
+    nav["source"] = "UNVERIFIED_MIRROR"
+    report = build_ayar_readiness_report(live_quote(), nav, live_microstructure(), evaluated_at=NOW)
+    assert report["observations"]["nav_instrument_identity_and_source_present"] is False
+    assert report["observations"]["nav_observed_with_verified_units"] is False
+    assert report["decision"] == "WAIT"
+
+
+def test_readiness_rejects_raw_unverified_tsetmc_nav_payload():
+    raw_nav = {
+        "source": "TSETMC Fund/GetETFByInsCode",
+        "instrument_code": AYAR_CODE,
+        "status": "FRESH_UNITS_UNVERIFIED",
+        "source_unit": "UNVERIFIED",
+        "redemption_value_raw": 700000,
+        "subscription_value_raw": 701000,
+        "exchange_timestamp": NOW.isoformat(),
+    }
+    report = build_ayar_readiness_report(live_quote(), raw_nav, live_microstructure(), evaluated_at=NOW)
+    assert report["observations"]["nav_instrument_identity_and_source_present"] is True
+    assert report["observations"]["nav_observed_with_verified_units"] is False
+    assert report["decision"] == "WAIT"
+    assert report["signal_eligible"] is False
