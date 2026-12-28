@@ -121,3 +121,16 @@ Source note:
 - Do not interpret a successful response or a one-day count/volume match as completeness certification.
 - The next transport experiment should compare the primary CDN host and the documented mirror host using the same AYAR instrument/date/path, recording HTTP/transport outcome, payload row count, distinct transaction count, daily count/volume reconciliation, and payload hash. A mirror is only a transport alternative unless evidence proves independent data provenance.
 - No signal, order, deployment, or paid data dependency is enabled by this audit.
+
+
+## Allowlisted mirror-host selection implemented (28 December 2026)
+
+The read-only AYAR history fetcher now accepts either of two exact API base URLs:
+- Primary: `https://cdn.tsetmc.com/api/`
+- Mirror: `https://cdn10.tsetmc.com/api/`
+
+The host is selected explicitly per diagnostic call; there is no silent automatic failover. This is deliberate so a primary timeout and mirror success remain separately attributable. All requests retain the same instrument search, daily aggregate, and `GetTradeHistory/{insCode}/{date}/false` paths. Arbitrary hosts and malformed relative paths are rejected. The default remains the primary CDN, so existing callers do not change behavior.
+
+A unit test verifies that mirror selection routes all three request classes to the mirror and preserves the full-history `false` mode; another rejects an unapproved host. These are mocked unit tests, not evidence that the mirror is reachable or that its data is complete.
+
+Next runtime diagnostic: invoke the same bounded AYAR history probe once per host, compare response/transport status and payload fingerprints, and reconcile each host's distinct transaction count and executed quantity against the daily aggregate. Do not combine rows from the two hosts or treat matching mirror payloads as independent-source confirmation.
