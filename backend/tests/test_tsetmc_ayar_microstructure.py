@@ -353,3 +353,29 @@ def test_order_book_rejects_naive_evaluation_time():
     result = normalize_order_book({"bestLimits": []}, now=datetime(2026, 12, 2, 8, 0))
     assert result["status"] == "UNVERIFIED"
     assert result["reason"] == "EVALUATION_TIME_MUST_BE_TIMEZONE_AWARE"
+
+
+def test_order_book_rejects_invalid_level_number_instead_of_silently_ignoring_row():
+    d_even, h_even = exchange_parts(age_seconds=5)
+    result = normalize_order_book({"bestLimits": [
+        {"number": 1, "pMeDem": 700000, "qTitMeDem": 1200,
+         "pMeOf": 701000, "qTitMeOf": 900, "dEven": d_even, "hEven": h_even},
+        {"number": 6, "pMeDem": 699000, "qTitMeDem": 800,
+         "pMeOf": 702000, "qTitMeOf": 700, "dEven": d_even, "hEven": h_even},
+    ]}, now=NOW)
+    assert result["status"] == "UNVERIFIED"
+    assert result["invalid_level_number_count"] == 1
+    assert result["reason"] == "ORDER_BOOK_LEVEL_NUMBER_INVALID"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+
+
+def test_order_book_rejects_boolean_level_number():
+    d_even, h_even = exchange_parts(age_seconds=5)
+    result = normalize_order_book({"bestLimits": [
+        {"number": True, "pMeDem": 700000, "qTitMeDem": 1200,
+         "pMeOf": 701000, "qTitMeOf": 900, "dEven": d_even, "hEven": h_even},
+    ]}, now=NOW)
+    assert result["status"] == "EMPTY"
+    assert result["invalid_level_number_count"] == 1
+    assert result["reason"] == "ORDER_BOOK_LEVEL_NUMBER_INVALID"
