@@ -7,6 +7,8 @@ from typing import Any
 
 MAX_QUOTE_AGE = timedelta(minutes=2)
 MAX_NAV_AGE = timedelta(minutes=15)
+MAX_MICROSTRUCTURE_AGE = timedelta(seconds=180)
+AYAR_INSTRUMENT_CODE = "34144395039913458"
 FUTURE_TOLERANCE = timedelta(seconds=30)
 
 
@@ -87,8 +89,25 @@ def build_ayar_readiness_report(
 
     book = microstructure.get("order_book")
     tape = microstructure.get("trade_tape")
-    book_observed = isinstance(book, dict) and book.get("status") == "LIVE"
-    tape_observed = isinstance(tape, dict) and tape.get("status") == "LIVE"
+    microstructure_identity_ok = microstructure.get("instrument_code") == AYAR_INSTRUMENT_CODE
+    book_timestamp = _parse_aware_timestamp(book.get("exchange_timestamp")) if isinstance(book, dict) else None
+    tape_timestamp = _parse_aware_timestamp(tape.get("exchange_timestamp")) if isinstance(tape, dict) else None
+    book_fresh = now is not None and _fresh(book_timestamp, now, MAX_MICROSTRUCTURE_AGE)
+    tape_fresh = now is not None and _fresh(tape_timestamp, now, MAX_MICROSTRUCTURE_AGE)
+    book_observed = (
+        microstructure_identity_ok
+        and isinstance(book, dict)
+        and book.get("status") == "LIVE"
+        and book.get("source") == "TSETMC BestLimits"
+        and book_fresh
+    )
+    tape_observed = (
+        microstructure_identity_ok
+        and isinstance(tape, dict)
+        and tape.get("status") == "LIVE"
+        and tape.get("source") == "TSETMC Trade"
+        and tape_fresh
+    )
     if not (book_observed and tape_observed):
         blockers.append("FRESH_ORDER_BOOK_AND_TRADE_TAPE_NOT_BOTH_AVAILABLE")
 
@@ -113,8 +132,11 @@ def build_ayar_readiness_report(
             "nav_observed_with_verified_units": nav_observed,
             "nav_timestamp_fresh": nav_fresh,
             "microstructure_status": microstructure.get("status", "UNAVAILABLE"),
+            "microstructure_instrument_identity_verified": microstructure_identity_ok,
             "order_book_observed": book_observed,
+            "order_book_timestamp_fresh": book_fresh,
             "trade_tape_observed": tape_observed,
+            "trade_tape_timestamp_fresh": tape_fresh,
         },
         "blockers": blockers,
         "decision": "WAIT",
