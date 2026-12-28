@@ -60,3 +60,19 @@ Before writing a production adapter, confirm all of the following with the provi
 - These results describe the GitHub runner's network path and do not prove the providers themselves are down.
 - Current AYAR signals remain WAIT / not eligible; execution remains disabled.
 - No deployment, service creation, paid subscription, account connection, or app installation is authorized by this evaluation.
+
+
+## CI verification update (28 December 2026)
+
+Latest verified PR workflow: run #1777, merge checkout `3335fa5262928c8b4a5d210c1bf5e603a180dcc9`.
+
+- Backend: 465 tests passed, 1 warning.
+- Android debug APK: Gradle build succeeded; APK artifact uploaded to the CI run. This is a build verification only; the user has not been asked to install it.
+- Railway Docker image: build and `/health` smoke test passed; no Railway service was created and nothing was deployed.
+- Worker unit/integration/bundle checks: passed; these are code checks, not a Cloudflare deployment.
+- TSETMC CDN transport: DNS succeeded, but TCP/443 timed out to all three resolved addresses; TLS and HTTP were not reached.
+- TSE WebGW: timed out at instrument search; AYAR ISIN, quote, and order book were therefore not obtained.
+- Executed-trade history diagnostic: source unavailable at instrument search due to timeout.
+- Production API smoke tests were skipped as expected for this draft PR.
+
+The successful workflow/job conclusions describe CI job execution. The source diagnostics themselves remain unavailable and must not be interpreted as successful market-data retrieval. The PR remains open, draft, and unmerged. Signal and execution eligibility remain false; no live order or signal is authorized.
