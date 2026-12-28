@@ -24,8 +24,15 @@ def live_nav(timestamp=NOW):
 def live_microstructure():
     return {
         "status": "LIVE",
-        "order_book": {"status": "LIVE"},
-        "trade_tape": {"status": "LIVE"},
+        "instrument_code": AYAR_CODE,
+        "order_book": {
+            "status": "LIVE", "source": "TSETMC BestLimits",
+            "exchange_timestamp": NOW.isoformat(),
+        },
+        "trade_tape": {
+            "status": "LIVE", "source": "TSETMC Trade",
+            "exchange_timestamp": NOW.isoformat(),
+        },
     }
 
 
@@ -98,3 +105,36 @@ def test_readiness_does_not_accept_unsupported_nav_unit_even_if_status_claims_ve
     nav["source_unit"] = "UNVERIFIED"
     report = build_ayar_readiness_report({}, nav, {}, evaluated_at=NOW)
     assert report["observations"]["nav_observed_with_verified_units"] is False
+
+
+
+def test_readiness_rejects_stale_microstructure_even_when_status_says_live():
+    micro = live_microstructure()
+    micro["order_book"]["exchange_timestamp"] = (NOW - timedelta(minutes=4)).isoformat()
+    micro["trade_tape"]["exchange_timestamp"] = (NOW - timedelta(minutes=4)).isoformat()
+    report = build_ayar_readiness_report(live_quote(), live_nav(), micro, evaluated_at=NOW)
+    assert report["observations"]["order_book_timestamp_fresh"] is False
+    assert report["observations"]["trade_tape_timestamp_fresh"] is False
+    assert report["observations"]["order_book_observed"] is False
+    assert report["observations"]["trade_tape_observed"] is False
+    assert report["decision"] == "WAIT"
+
+
+def test_readiness_rejects_microstructure_without_exchange_timestamps():
+    micro = live_microstructure()
+    micro["order_book"].pop("exchange_timestamp")
+    micro["trade_tape"].pop("exchange_timestamp")
+    report = build_ayar_readiness_report(live_quote(), live_nav(), micro, evaluated_at=NOW)
+    assert report["observations"]["order_book_timestamp_fresh"] is False
+    assert report["observations"]["trade_tape_timestamp_fresh"] is False
+    assert report["observations"]["order_book_observed"] is False
+    assert report["observations"]["trade_tape_observed"] is False
+
+
+def test_readiness_rejects_microstructure_for_wrong_instrument():
+    micro = live_microstructure()
+    micro["instrument_code"] = "123456789"
+    report = build_ayar_readiness_report(live_quote(), live_nav(), micro, evaluated_at=NOW)
+    assert report["observations"]["microstructure_instrument_identity_verified"] is False
+    assert report["observations"]["order_book_observed"] is False
+    assert report["observations"]["trade_tape_observed"] is False
