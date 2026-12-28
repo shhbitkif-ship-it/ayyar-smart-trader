@@ -28,7 +28,6 @@ def fetch_ayar_executed_trade_history(
     max_trading_days: int = 60,
     now: datetime | None = None,
     timeout: int = 8,
-    api_base: str = "https://cdn.tsetmc.com/api/",
 ):
     """Fetch up to max_trading_days of AYAR trades, newest day first.
 
@@ -46,17 +45,8 @@ def fetch_ayar_executed_trade_history(
         raise ValueError("max_trading_days must be between 1 and 250")
     if type(timeout) is not int or not 1 <= timeout <= 30:
         raise ValueError("timeout must be between 1 and 30 seconds")
-    allowed_bases = {
-        "https://cdn.tsetmc.com/api/",
-        "https://cdn10.tsetmc.com/api/",
-    }
-    if api_base not in allowed_bases:
-        raise ValueError("unsupported TSETMC API host")
-
     def get_json(path, *, timeout):
-        if api_base == "https://cdn.tsetmc.com/api/":
-            return _get_json(path, timeout=timeout)
-        return _get_json(path, timeout=timeout, base_url=api_base)
+        return _get_json(path, timeout=timeout)
 
     try:
         search = get_json(
@@ -183,7 +173,6 @@ def fetch_ayar_executed_trade_history(
         return {
             "status": "FETCH_DIAGNOSTIC_BLOCKED" if blockers else "FETCH_SHAPE_VALIDATED",
             "source": "TSETMC",
-            "api_host": api_base,
             "source_instrument_id": instrument_id,
             "instrument_name": str(instrument.get("lVal30") or ""),
             "source_isin": source_isin or None,
