@@ -42,10 +42,20 @@ def normalize_order_book(payload: dict, *, now: datetime | None = None) -> dict:
         return {
             "status": "UNAVAILABLE", "levels": [], "exchange_timestamp": None,
             "timestamp_quality": "MISSING", "reason": "BEST_LIMITS_SCHEMA_INVALID",
+            "signal_eligible": False, "execution_enabled": False,
         }
     now = now or datetime.now(timezone.utc)
+    if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
+        return {
+            "status": "UNVERIFIED", "levels": [], "exchange_timestamp": None,
+            "timestamp_quality": "INVALID_EVALUATION_TIME",
+            "reason": "EVALUATION_TIME_MUST_BE_TIMEZONE_AWARE",
+            "signal_eligible": False, "execution_enabled": False,
+        }
     levels = []
     stamps = []
+    missing_timestamp_count = 0
+    stale_or_future_timestamp_count = 0
     for row in rows:
         level_no = row.get("number")
         if isinstance(level_no, bool) or not isinstance(level_no, int) or not 1 <= level_no <= 5:
@@ -68,8 +78,13 @@ def normalize_order_book(payload: dict, *, now: datetime | None = None) -> dict:
             "ask_order_count": ask_orders if isinstance(ask_orders, int) and not isinstance(ask_orders, bool) and ask_orders >= 0 else None,
         })
         stamp = _date_time_stamp(row.get("dEven"), row.get("hEven"))
-        if stamp is not None:
-            stamps.append(stamp)
+        if stamp is None:
+            missing_timestamp_count += 1
+            continue
+        age = (now.astimezone(timezone.utc) - stamp.astimezone(timezone.utc)).total_seconds()
+        if age < -30 or age > MAX_TRADE_AGE_SECONDS:
+            stale_or_future_timestamp_count += 1
+        stamps.append(stamp)
     levels.sort(key=lambda item: item["level"])
     level_numbers = [item["level"] for item in levels]
     duplicate_levels = len(level_numbers) != len(set(level_numbers))
@@ -85,8 +100,12 @@ def normalize_order_book(payload: dict, *, now: datetime | None = None) -> dict:
     )
     uncrossed = two_sided and best_bid < best_ask
     exchange_stamp = max(stamps) if stamps else None
-    age = (now.astimezone(timezone.utc) - exchange_stamp).total_seconds() if exchange_stamp else None
-    timestamp_valid = age is not None and -30 <= age <= MAX_TRADE_AGE_SECONDS
+    age = (now.astimezone(timezone.utc) - exchange_stamp.astimezone(timezone.utc)).total_seconds() if exchange_stamp else None
+    timestamp_valid = (
+        bool(levels) and missing_timestamp_count == 0
+        and stale_or_future_timestamp_count == 0
+        and len(stamps) == len(levels)
+    )
     live = bool(levels) and not duplicate_levels and uncrossed and timestamp_valid
     total_bid_qty = sum(
         item["bid_volume_units"] for item in levels
@@ -113,8 +132,17 @@ def normalize_order_book(payload: dict, *, now: datetime | None = None) -> dict:
         (best_ask - best_bid) / ((best_ask + best_bid) / 2) * 100
         if uncrossed else None
     )
+    structure_valid = not duplicate_levels and bool(uncrossed)
+    if live:
+        reason = None
+    elif not structure_valid:
+        reason = "ORDER_BOOK_LEVEL_STRUCTURE_INVALID"
+    elif missing_timestamp_count:
+        reason = "ORDER_BOOK_LEVEL_TIMESTAMP_MISSING"
+    else:
+        reason = "ORDER_BOOK_LEVEL_TIMESTAMP_NOT_VERIFIED_FRESH"
     return {
-        "status": "LIVE" if live else "UNVERIFIED" if levels and (duplicate_levels or not uncrossed) else "OBSERVED_UNTIMESTAMPED" if levels else "EMPTY",
+        "status": "LIVE" if live else "UNVERIFIED" if levels and not structure_valid else "OBSERVED_UNTIMESTAMPED" if levels else "EMPTY",
         "best_bid_ask_valid": bool(uncrossed),
         "duplicate_level_numbers": duplicate_levels,
         "depth_bid_units": total_bid_qty,
@@ -125,13 +153,15 @@ def normalize_order_book(payload: dict, *, now: datetime | None = None) -> dict:
         "levels": levels,
         "exchange_timestamp": exchange_stamp.isoformat() if exchange_stamp else None,
         "age_seconds": round(age, 1) if age is not None else None,
-        "timestamp_quality": "EXCHANGE" if timestamp_valid else "MISSING_OR_STALE",
+        "missing_level_timestamp_count": missing_timestamp_count,
+        "stale_or_future_level_timestamp_count": stale_or_future_timestamp_count,
+        "timestamp_quality": "EXCHANGE" if timestamp_valid else "MISSING_OR_STALE_OR_INCOMPLETE",
         "source": "TSETMC BestLimits",
         "source_price_unit": "ریال",
         "display_price_unit": "تومان/واحد",
         "signal_eligible": False,
         "execution_enabled": False,
-        "reason": None if live else "ORDER_BOOK_LEVEL_STRUCTURE_INVALID" if duplicate_levels or not uncrossed else "ORDER_BOOK_TIMESTAMP_NOT_VERIFIED_FRESH",
+        "reason": reason,
     }
 
 
