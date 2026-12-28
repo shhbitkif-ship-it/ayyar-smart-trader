@@ -2,6 +2,11 @@ name: AYAR historical data diagnostics
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/ayar-history-diagnostics.yml"
   push:
     branches:
       - feat/ayar-signal-engine-spec
