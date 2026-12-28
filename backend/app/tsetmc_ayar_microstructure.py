@@ -111,7 +111,10 @@ def normalize_order_book(payload: dict, *, now: datetime | None = None) -> dict:
         and stale_or_future_timestamp_count == 0
         and len(stamps) == len(levels)
     )
-    live = bool(levels) and not duplicate_levels and uncrossed and timestamp_valid
+    live = (
+        bool(levels) and not duplicate_levels and invalid_level_number_count == 0
+        and uncrossed and timestamp_valid
+    )
     total_bid_qty = sum(
         item["bid_volume_units"] for item in levels
         if isinstance(item["bid_volume_units"], (int, float))
@@ -140,10 +143,10 @@ def normalize_order_book(payload: dict, *, now: datetime | None = None) -> dict:
     structure_valid = not duplicate_levels and invalid_level_number_count == 0 and bool(uncrossed)
     if live:
         reason = None
-    elif not structure_valid:
-        reason = "ORDER_BOOK_LEVEL_STRUCTURE_INVALID"
     elif invalid_level_number_count:
         reason = "ORDER_BOOK_LEVEL_NUMBER_INVALID"
+    elif not structure_valid:
+        reason = "ORDER_BOOK_LEVEL_STRUCTURE_INVALID"
     elif missing_timestamp_count:
         reason = "ORDER_BOOK_LEVEL_TIMESTAMP_MISSING"
     else:
