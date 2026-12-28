@@ -21,7 +21,7 @@ def _aware(value):
     return value.astimezone(timezone.utc)
 
 
-def evaluate_ayar_trading_state(quote: dict | None, schedule: dict | None, *, now: datetime) -> dict:
+def evaluate_ayar_trading_state(quote: dict | None, schedule: dict | None, *, now: datetime, schedule_verifier=None) -> dict:
     quote = quote if isinstance(quote, dict) else {}
     schedule = schedule if isinstance(schedule, dict) else {}
     blockers = []
@@ -30,7 +30,14 @@ def evaluate_ayar_trading_state(quote: dict | None, schedule: dict | None, *, no
     if now_utc is None:
         blockers.append("EVALUATION_TIME_INVALID")
 
-    if schedule.get("source_authority_verified") is not True:
+    # Authority is a trust-boundary decision, not a caller-controlled boolean.
+    # Production must inject a verifier backed by an allowlisted official source
+    # and validated notice evidence. With no verifier, remain fail-closed.
+    try:
+        authority_ok = callable(schedule_verifier) and schedule_verifier(schedule) is True
+    except Exception:
+        authority_ok = False
+    if not authority_ok:
         blockers.append("OFFICIAL_SCHEDULE_AUTHORITY_NOT_VERIFIED")
     if str(schedule.get("instrument_code", "")) != "34144395039913458":
         blockers.append("SCHEDULE_INSTRUMENT_ID_MISMATCH")
