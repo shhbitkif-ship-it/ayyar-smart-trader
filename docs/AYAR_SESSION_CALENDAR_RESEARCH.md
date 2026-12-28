@@ -22,6 +22,11 @@ Other public pages still show older or conflicting schedules. For example, an in
 A separate secondary page gives a 12:00–18:00 schedule for gold funds, but it is not the primary exchange source:
 https://cfinance.ir/tool/bourse-hours/
 
+## Newly observed broker notice (28 December 2026)
+
+A post on the Agah Yaar Telegram channel says that trading hours for some market instruments will change from 8 Dey 1405. The post points users to the instrument status/session display in the broker platform, but the retrieved public post does not provide an AYAR-specific session definition or the underlying exchange notice. Therefore this is a freshness warning, not an authoritative AYAR calendar. Do not change AYAR hours based on it; obtain the full exchange notice and verify its instrument/market-segment scope and effective date first:
+https://t.me/s/agah_yar
+
 ## Current conclusion
 
 - The later 18:00 end-time report is the strongest current public lead found for commodity gold funds.
