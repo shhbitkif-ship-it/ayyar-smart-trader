@@ -478,6 +478,7 @@ jobs:
                       body.decode("utf-8-sig")
                   ), len(body)
 
+          stage = "INSTRUMENT_SEARCH"
           try:
               search_url = base + "/Instrument/InstrumentShortcut/fa?" + urllib.parse.urlencode({
                   "SimpleSearchText": "عیار", "PageNumber": 1, "PageSize": 20
@@ -509,6 +510,7 @@ jobs:
                   if not isin:
                       result["quote_and_book"] = "NOT_TESTED_MISSING_ISIN"
                   else:
+                      stage = "LIVE_QUOTE_AND_ORDER_BOOK"
                       live_url = base + "/Instrument/LiveInstrumentByIdQuery/fa?" + urllib.parse.urlencode({
                           "InstrumentId": isin
                       })
@@ -527,9 +529,21 @@ jobs:
                           "order_book_sell_levels": len(sell) if isinstance(sell, list) else None,
                       }
           except urllib.error.HTTPError as exc:
-              result["failure"] = {"status": "HTTP_ERROR", "http_status": exc.code}
+              result["failure"] = {
+                  "status": "HTTP_ERROR", "stage": stage, "http_status": exc.code
+              }
+          except urllib.error.URLError as exc:
+              reason = getattr(exc, "reason", None)
+              result["failure"] = {
+                  "status": "NETWORK_ERROR",
+                  "stage": stage,
+                  "error_type": type(exc).__name__,
+                  "reason_type": type(reason).__name__ if reason is not None else None,
+              }
           except Exception as exc:
-              result["failure"] = {"status": "FAILED", "error_type": type(exc).__name__}
+              result["failure"] = {
+                  "status": "FAILED", "stage": stage, "error_type": type(exc).__name__
+              }
 
           result["elapsed_ms"] = round((time.monotonic() - started) * 1000)
           print("TSE_WEBGW_DIAGNOSTIC", json.dumps(result, ensure_ascii=False))
