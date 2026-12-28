@@ -7,7 +7,8 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from .session_calendar import SessionCalendar, validate_session_calendar\nfrom .tsetmc_trade_candles import (
+from .session_calendar import SessionCalendar, validate_session_calendar
+from .tsetmc_trade_candles import (
     _reconcile_unique_transaction_numbers,
     aggregate_trade_candles,
 )
