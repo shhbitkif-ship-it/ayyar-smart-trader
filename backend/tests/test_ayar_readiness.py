@@ -15,7 +15,8 @@ def live_quote(timestamp=NOW):
 
 def live_nav(timestamp=NOW):
     return {
-        "status": "FRESH_UNITS_VERIFIED", "source_unit": "RIAL_PER_UNIT",
+        "status": "FRESH_UNITS_VERIFIED", "source": "TSETMC FundInfo",
+        "instrument_code": AYAR_CODE, "source_unit": "RIAL_PER_UNIT",
         "redemption_value": 1000, "subscription_value": 1000,
         "exchange_timestamp": timestamp.isoformat(),
     }
@@ -168,3 +169,24 @@ def test_readiness_rejects_future_microstructure_exchange_timestamps():
     assert report["observations"]["trade_tape_timestamp_fresh"] is False
     assert report["observations"]["order_book_observed"] is False
     assert report["observations"]["trade_tape_observed"] is False
+
+
+
+def test_readiness_rejects_nav_without_exact_ayar_identity_or_source():
+    nav = live_nav()
+    nav.pop("instrument_code")
+    report = build_ayar_readiness_report(live_quote(), nav, live_microstructure(), evaluated_at=NOW)
+    assert report["observations"]["nav_instrument_identity_and_source_present"] is False
+    assert report["observations"]["nav_observed_with_verified_units"] is False
+
+    nav = live_nav()
+    nav["instrument_code"] = "123456789"
+    report = build_ayar_readiness_report(live_quote(), nav, live_microstructure(), evaluated_at=NOW)
+    assert report["observations"]["nav_instrument_identity_and_source_present"] is False
+    assert report["observations"]["nav_observed_with_verified_units"] is False
+
+    nav = live_nav()
+    nav.pop("source")
+    report = build_ayar_readiness_report(live_quote(), nav, live_microstructure(), evaluated_at=NOW)
+    assert report["observations"]["nav_instrument_identity_and_source_present"] is False
+    assert report["observations"]["nav_observed_with_verified_units"] is False
