@@ -204,3 +204,21 @@ Decision:
 2. Keep the legacy export as a research-only candidate until a secure transport and actual schema are verified.
 3. Next diagnostic work should separate DNS, TCP/TLS, HTTP status, and response parsing for the HTTPS CDN route, with bounded timeouts and no credentials. A transport failure must remain distinct from an empty/invalid market-data response.
 4. No live-signal eligibility, trade execution, installation, deployment, paid service, or PR merge is authorized by these CI results.
+
+
+## WebGW connectivity probe and deployment-region constraint (28 December 2026)
+
+A read-only GitHub Actions probe was added for the TSE WebGW route. On run 1765, the job completed with diagnostic output:
+- webgw.tse.ir request failed with URLError after approximately 11.1 seconds.
+- No search response, ISIN, quote, or order-book payload was received. Therefore the search endpoint schema and AYAR identity were not validated by this run.
+- The diagnostic job's green CI status means the probe ran and reported its failure safely; it does not mean WebGW was reachable.
+- In the same run, the TSETMC CDN host resolved in DNS but all three TCP/443 connections timed out. TLS and HTTP were consequently not tested.
+- The raw executed-trade diagnostic also timed out at instrument search. No evidence of missing AYAR trades was obtained.
+
+Community endpoint documentation reports that WebGW is an exchange-site gateway using full ISINs and that its server access was observed to be restricted to Iranian IP addresses. This is reverse-engineered community evidence, not an official service guarantee. See the tse-market-data endpoint reference and its access notes.
+
+Decision:
+1. Do not treat WebGW as a working fallback from GitHub Actions or a typical non-Iran deployment region.
+2. Do not hardcode a candidate AYAR ISIN or integrate WebGW responses until the exact AYAR instrument is resolved and payload identity, quote timestamps, and order-book fields are verified.
+3. Do not route production traffic through an unverified proxy or ask the user to expose credentials. Any future Iran-region probe must be read-only, authorized, and separately reviewed for hosting cost and data integrity.
+4. Keep both data-source adapters fail-closed. Signal remains WAIT; signal_eligible=false; execution_enabled=false.
