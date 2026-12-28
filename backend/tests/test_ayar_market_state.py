@@ -134,3 +134,24 @@ def test_self_asserted_authority_boolean_is_not_trusted_without_verifier():
     assert "OFFICIAL_SCHEDULE_AUTHORITY_NOT_VERIFIED" in result["reason_codes"]
     assert result["signal_eligible"] is False
     assert result["execution_enabled"] is False
+
+
+
+def test_schedule_verifier_exception_fails_closed():
+    result = _evaluate_ayar_trading_state(
+        quote(), schedule(), now=NOW,
+        schedule_verifier=lambda candidate: (_ for _ in ()).throw(RuntimeError("verifier unavailable")),
+    )
+    assert result["status"] == "UNKNOWN"
+    assert "OFFICIAL_SCHEDULE_AUTHORITY_NOT_VERIFIED" in result["reason_codes"]
+    assert result["execution_enabled"] is False
+
+
+def test_truthy_non_boolean_verifier_result_is_not_authority():
+    result = _evaluate_ayar_trading_state(
+        quote(), schedule(), now=NOW,
+        schedule_verifier=lambda candidate: "verified",
+    )
+    assert result["status"] == "UNKNOWN"
+    assert "OFFICIAL_SCHEDULE_AUTHORITY_NOT_VERIFIED" in result["reason_codes"]
+    assert result["signal_eligible"] is False
