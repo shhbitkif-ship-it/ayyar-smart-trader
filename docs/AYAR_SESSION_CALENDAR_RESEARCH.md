@@ -58,3 +58,13 @@ A calendar for commodity certificates must not be silently reused for AYAR ETF u
 The calendar validator is deliberately fail-closed. Missing calendar data, incomplete provenance, stale snapshots, invalid timezones, overlapping sessions, out-of-session candles, off-grid candles, or gaps inside a declared continuous session must block history validation. No synthetic candles are created.
 
 The TSETMC executed-trade history remains research-only. This work does not enable signals, orders, or deployment.
+
+
+## Executed-trade probe result (28 December 2026)
+
+The scheduled diagnostic workflow completed successfully as a workflow, but the data probe itself returned `SOURCE_UNAVAILABLE` at `INSTRUMENT_SEARCH`: the GitHub Actions runner timed out while connecting to the TSETMC endpoint. No instrument match, daily rows, or executed-trade rows were obtained in this run. A successful workflow exit therefore means the diagnostic program handled the upstream failure safely; it does not mean market data was retrieved or validated.
+
+Consequences:
+- Do not infer current AYAR price, trading activity, candle completeness, or session hours from this probe.
+- Keep `signal_eligible=false`, `execution_enabled=false`, and the decision at `WAIT`.
+- Retry only as a diagnostic after network/source reachability is addressed; preserve the distinction between transport availability, instrument identity, and data-quality validation.
