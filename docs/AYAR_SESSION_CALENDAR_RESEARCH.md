@@ -185,3 +185,22 @@ Next validation sequence:
 5. Compare against CDN `Trade/GetTradeHistory/{insCode}/{date}/false` as a separate feed. Never combine rows or claim independence merely because URLs differ.
 
 No parser or runtime integration is enabled until these facts are confirmed. Trading readiness remains blocked (WAIT, signal disabled, execution disabled).
+
+
+## CI verification and transport boundary (28 December 2026)
+
+The pull-request verification for the current research change completed:
+- Backend: 454 tests passed (one third-party deprecation warning).
+- Railway Docker image build and container health smoke test: passed.
+- Cloudflare Worker code tests: passed; this was a test job only, not a deployment.
+- Android debug APK build: passed; no APK was installed or distributed.
+- Production API smoke test: skipped as expected for a pull request.
+- The separate read-only AYAR history diagnostic completed but could not pass instrument search: `URLError` caused by a network timeout. This is evidence that this GitHub Actions runner could not reach the current TSETMC search route during that run; it is not evidence that AYAR has no trades or that the endpoint is permanently unavailable.
+
+The legacy `Export-txt.aspx?a=InsTrade` candidate remains documented only over HTTP in the reviewed community references. It is therefore not safe to wire into the production market-data path: cleartext transport does not provide authenticated integrity, and no HTTPS equivalent or official contract has been verified. Do not disable TLS verification or silently downgrade to HTTP to work around the CDN timeout.
+
+Decision:
+1. Keep runtime source pinned to the existing HTTPS CDN endpoint.
+2. Keep the legacy export as a research-only candidate until a secure transport and actual schema are verified.
+3. Next diagnostic work should separate DNS, TCP/TLS, HTTP status, and response parsing for the HTTPS CDN route, with bounded timeouts and no credentials. A transport failure must remain distinct from an empty/invalid market-data response.
+4. No live-signal eligibility, trade execution, installation, deployment, paid service, or PR merge is authorized by these CI results.
