@@ -122,3 +122,63 @@ def test_history_reports_session_calendar_blocker_and_never_promotes_signal():
     assert result["decision"] == "WAIT"
     assert result["signal_eligible"] is False
     assert result["execution_enabled"] is False
+
+
+def test_history_applies_declared_session_calendar_to_actual_candles():
+    from zoneinfo import ZoneInfo
+    from app.session_calendar import SessionCalendar, SessionInterval
+
+    tehran = ZoneInfo("Asia/Tehran")
+    session_start = datetime(2026, 12, 25, 12, 0, tzinfo=tehran)
+    session_end = datetime(2026, 12, 25, 13, 0, tzinfo=tehran)
+    calendar = SessionCalendar(
+        timezone_name="Asia/Tehran",
+        source="OFFICIAL_EXCHANGE_CALENDAR",
+        version="test-v1",
+        retrieved_at=NOW - timedelta(hours=1),
+        sessions=[SessionInterval(session_start, session_end)],
+    )
+    day = {
+        "date": "20261225",
+        "daily_row": {"zTotTran": 1, "qTotTran5J": 10},
+        "trades": [{
+            "nTran": 1, "hEven": 120000, "pTran": 1000,
+            "qTitTran": 10, "canceled": 0,
+        }],
+    }
+    result = build_ayar_trade_candle_history([day], now=NOW, session_calendar=calendar)
+    assert result["session_validation"]["status"] == "VALID"
+    assert result["session_validation"]["candle_session_indices"] == [0]
+    assert "OFFICIAL_SESSION_AND_HOLIDAY_CALENDAR_NOT_CONNECTED" not in result["blockers"]
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+
+
+def test_history_rejects_candle_outside_supplied_session_calendar():
+    from zoneinfo import ZoneInfo
+    from app.session_calendar import SessionCalendar, SessionInterval
+
+    tehran = ZoneInfo("Asia/Tehran")
+    calendar = SessionCalendar(
+        timezone_name="Asia/Tehran",
+        source="OFFICIAL_EXCHANGE_CALENDAR",
+        version="test-v1",
+        retrieved_at=NOW - timedelta(hours=1),
+        sessions=[SessionInterval(
+            datetime(2026, 12, 25, 12, 5, tzinfo=tehran),
+            datetime(2026, 12, 25, 13, 0, tzinfo=tehran),
+        )],
+    )
+    day = {
+        "date": "20261225",
+        "daily_row": {"zTotTran": 1, "qTotTran5J": 10},
+        "trades": [{
+            "nTran": 1, "hEven": 120000, "pTran": 1000,
+            "qTitTran": 10, "canceled": 0,
+        }],
+    }
+    result = build_ayar_trade_candle_history([day], now=NOW, session_calendar=calendar)
+    assert result["session_validation"]["status"] == "BLOCKED"
+    assert result["session_validation"]["reason"] == "CANDLE_OUTSIDE_DECLARED_SESSION"
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
