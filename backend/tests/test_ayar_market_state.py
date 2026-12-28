@@ -1,6 +1,16 @@
 from datetime import datetime, timezone, timedelta
 
-from app.ayar_market_state import evaluate_ayar_trading_state
+from app.ayar_market_state import evaluate_ayar_trading_state as _evaluate_ayar_trading_state
+
+
+def evaluate_ayar_trading_state(quote, schedule, *, now):
+    # Unit-test-only trusted verifier injection. Production API intentionally
+    # supplies no verifier until an official source adapter is implemented.
+    return _evaluate_ayar_trading_state(
+        quote, schedule, now=now,
+        schedule_verifier=lambda candidate: isinstance(candidate, dict)
+        and candidate.get("source_authority_verified") is True,
+    )
 
 NOW = datetime(2026, 12, 28, 9, 0, tzinfo=timezone.utc)
 CODE = "34144395039913458"
@@ -114,3 +124,13 @@ def test_instrument_halted_state_never_reports_open():
     result = evaluate_ayar_trading_state(data, schedule(), now=NOW)
     assert result["status"] == "UNKNOWN"
     assert "INSTRUMENT_NOT_CONFIRMED_TRADABLE" in result["reason_codes"]
+
+
+
+def test_self_asserted_authority_boolean_is_not_trusted_without_verifier():
+    result = _evaluate_ayar_trading_state(quote(), schedule(), now=NOW)
+    assert result["status"] == "UNKNOWN"
+    assert result["decision"] == "WAIT"
+    assert "OFFICIAL_SCHEDULE_AUTHORITY_NOT_VERIFIED" in result["reason_codes"]
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
