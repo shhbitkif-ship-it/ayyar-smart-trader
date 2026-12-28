@@ -79,8 +79,7 @@ def build_ayar_readiness_report(
     nav_fresh = now is not None and _fresh(nav_timestamp, now, MAX_NAV_AGE)
     nav_identity_ok = (
         nav.get("instrument_code") == AYAR_INSTRUMENT_CODE
-        and isinstance(nav.get("source"), str)
-        and bool(nav.get("source").strip())
+        and nav.get("source") == "TSETMC Fund/GetETFByInsCode"
     )
     nav_observed = (
         nav_identity_ok
