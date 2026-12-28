@@ -1,7 +1,7 @@
 """Explicit, provenance-bearing exchange session calendar validation.
 
-The module contains no exchange hours or holiday assumptions. Callers must supply
-an authoritative calendar snapshot; missing or ambiguous calendar data fails closed.
+No exchange hours or holidays are assumed. Callers must supply an authoritative
+calendar snapshot; missing or ambiguous calendar data fails closed.
 """
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 BAR_SIZE = timedelta(minutes=5)
 MAX_CALENDAR_AGE = timedelta(days=7)
+FUTURE_TOLERANCE = timedelta(seconds=30)
 
 
 @dataclass(frozen=True)
@@ -29,6 +30,18 @@ class SessionCalendar:
     sessions: Sequence[SessionInterval]
 
 
+def _candle_timestamp(candle: Any) -> datetime | None:
+    raw = candle.get("timestamp") if isinstance(candle, dict) else getattr(candle, "timestamp", None)
+    if isinstance(raw, str):
+        try:
+            raw = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    if not isinstance(raw, datetime) or raw.tzinfo is None or raw.utcoffset() is None:
+        return None
+    return raw.astimezone(timezone.utc)
+
+
 def validate_session_calendar(
     candles: Sequence[Any],
     calendar: SessionCalendar | None,
@@ -37,38 +50,46 @@ def validate_session_calendar(
 ) -> tuple[str | None, list[int]]:
     """Return (blocking reason, session index per candle).
 
-    Session intervals are start-inclusive/end-exclusive and must be supplied
-    in the exchange's documented timezone. Candle timestamps are bar-open times.
+    Intervals are start-inclusive/end-exclusive. Candle timestamps are bar-open
+    times. Every accepted candle must fit wholly inside exactly one declared
+    session and align to its five-minute grid. No gaps are synthesized.
     """
     if calendar is None:
         return "SESSION_CALENDAR_MISSING", []
-    if not all((
-        isinstance(calendar.timezone_name, str) and calendar.timezone_name,
-        isinstance(calendar.source, str) and calendar.source.strip(),
-        isinstance(calendar.version, str) and calendar.version.strip(),
-        isinstance(calendar.retrieved_at, datetime),
-        isinstance(calendar.sessions, Sequence) and len(calendar.sessions) > 0,
-    )):
+    if not isinstance(calendar.timezone_name, str) or not calendar.timezone_name.strip():
+        return "SESSION_CALENDAR_PROVENANCE_INCOMPLETE", []
+    if not isinstance(calendar.source, str) or not calendar.source.strip():
+        return "SESSION_CALENDAR_PROVENANCE_INCOMPLETE", []
+    if not isinstance(calendar.version, str) or not calendar.version.strip():
+        return "SESSION_CALENDAR_PROVENANCE_INCOMPLETE", []
+    if not isinstance(calendar.retrieved_at, datetime):
+        return "SESSION_CALENDAR_PROVENANCE_INCOMPLETE", []
+    if not isinstance(calendar.sessions, Sequence) or isinstance(calendar.sessions, (str, bytes)) or not calendar.sessions:
         return "SESSION_CALENDAR_PROVENANCE_INCOMPLETE", []
     try:
-        ZoneInfo(calendar.timezone_name)
+        exchange_tz = ZoneInfo(calendar.timezone_name)
     except (ZoneInfoNotFoundError, TypeError):
         return "SESSION_CALENDAR_TIMEZONE_INVALID", []
-    if now.tzinfo is None or now.utcoffset() is None:
+    if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
         return "EVALUATION_TIME_MUST_BE_TIMEZONE_AWARE", []
     retrieved = calendar.retrieved_at
     if retrieved.tzinfo is None or retrieved.utcoffset() is None:
         return "SESSION_CALENDAR_TIMESTAMP_INVALID", []
     age = now.astimezone(timezone.utc) - retrieved.astimezone(timezone.utc)
-    if age < timedelta(seconds=-30) or age > MAX_CALENDAR_AGE:
+    if age < -FUTURE_TOLERANCE or age > MAX_CALENDAR_AGE:
         return "SESSION_CALENDAR_STALE_OR_FUTURE_DATED", []
 
     normalized: list[tuple[datetime, datetime]] = []
     try:
         for interval in calendar.sessions:
             start, end = interval.start, interval.end
+            if not isinstance(start, datetime) or not isinstance(end, datetime):
+                return "SESSION_CALENDAR_MALFORMED", []
             if start.tzinfo is None or start.utcoffset() is None or end.tzinfo is None or end.utcoffset() is None:
                 return "SESSION_INTERVAL_TIMEZONE_INVALID", []
+            # Require interval boundaries to carry the declared exchange zone.
+            if start.astimezone(exchange_tz).utcoffset() != start.utcoffset() or end.astimezone(exchange_tz).utcoffset() != end.utcoffset():
+                return "SESSION_INTERVAL_NOT_IN_DECLARED_TIMEZONE", []
             start_utc, end_utc = start.astimezone(timezone.utc), end.astimezone(timezone.utc)
             if end_utc <= start_utc:
                 return "SESSION_INTERVAL_INVALID", []
@@ -85,7 +106,9 @@ def validate_session_calendar(
     previous_ts: datetime | None = None
     previous_session: int | None = None
     for candle in candles:
-        ts = candle.timestamp.astimezone(timezone.utc)
+        ts = _candle_timestamp(candle)
+        if ts is None:
+            return "CANDLE_TIMESTAMP_INVALID", []
         close_time = ts + BAR_SIZE
         matches = [
             i for i, (start, end) in enumerate(normalized)
