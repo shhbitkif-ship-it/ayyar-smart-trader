@@ -71,3 +71,46 @@ def test_wrong_instrument_schedule_never_reports_open():
 def test_future_or_naive_evaluation_time_fails_closed():
     result = evaluate_ayar_trading_state(quote(), schedule(), now=datetime(2026, 12, 28, 9))
     assert result["status"] == "UNKNOWN"
+
+
+def test_invalid_quote_never_reports_closed_from_schedule_only():
+    later = NOW + timedelta(hours=2)
+    stale = quote()
+    stale["timestamp"] = (later - timedelta(minutes=4)).isoformat()
+    result = evaluate_ayar_trading_state(stale, schedule(), now=later)
+    assert result["status"] == "UNKNOWN"
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+
+
+def test_future_quote_timestamp_fails_closed():
+    future = quote()
+    future["timestamp"] = (NOW + timedelta(minutes=1)).isoformat()
+    result = evaluate_ayar_trading_state(future, schedule(), now=NOW)
+    assert result["status"] == "UNKNOWN"
+    assert "QUOTE_TIMESTAMP_STALE_OR_INVALID" in result["reason_codes"]
+
+
+def test_expired_schedule_fails_closed():
+    data = schedule()
+    data["effective_to"] = "2026-12-27"
+    result = evaluate_ayar_trading_state(quote(), data, now=NOW)
+    assert result["status"] == "UNKNOWN"
+    assert result["reason_codes"] == ["SCHEDULE_SCHEMA_OR_EFFECTIVE_DATE_INVALID"]
+
+
+def test_invalid_schedule_timezone_fails_closed():
+    data = schedule()
+    data["timezone"] = "Not/A_Real_Zone"
+    result = evaluate_ayar_trading_state(quote(), data, now=NOW)
+    assert result["status"] == "UNKNOWN"
+    assert result["reason_codes"] == ["SCHEDULE_TIMEZONE_INVALID"]
+
+
+def test_instrument_halted_state_never_reports_open():
+    data = quote()
+    data["market_state"] = "مجاز-متوقف"
+    result = evaluate_ayar_trading_state(data, schedule(), now=NOW)
+    assert result["status"] == "UNKNOWN"
+    assert "INSTRUMENT_NOT_CONFIRMED_TRADABLE" in result["reason_codes"]
