@@ -182,3 +182,26 @@ def test_history_rejects_candle_outside_supplied_session_calendar():
     assert result["session_validation"]["reason"] == "CANDLE_OUTSIDE_DECLARED_SESSION"
     assert result["decision"] == "WAIT"
     assert result["signal_eligible"] is False
+
+
+
+def test_mixed_integer_and_string_transaction_ids_are_same_trade():
+    trade_int = {
+        "nTran": 123, "hEven": 120000, "pTran": 1000,
+        "qTitTran": 10, "canceled": 0,
+    }
+    trade_string = {
+        "nTran": "123", "hEven": 120000, "pTran": 1000,
+        "qTitTran": 10, "canceled": 0,
+    }
+    day = {
+        "date": "20261225",
+        "daily_row": {"zTotTran": 1, "qTotTran5J": 10},
+        "trades": [trade_int, trade_string],
+    }
+    result = build_ayar_trade_candle_history([day], now=NOW)
+    assert result["candle_count"] == 0
+    assert "DAILY_TRADE_COUNT_VOLUME_NOT_RECONCILED" in result["blockers"]
+    assert result["decision"] == "WAIT"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
