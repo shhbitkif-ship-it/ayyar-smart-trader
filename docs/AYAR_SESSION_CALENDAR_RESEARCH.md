@@ -27,6 +27,14 @@ https://cfinance.ir/tool/bourse-hours/
 A post on the Agah Yaar Telegram channel says that trading hours for some market instruments will change from 8 Dey 1405. The post points users to the instrument status/session display in the broker platform, but the retrieved public post does not provide an AYAR-specific session definition or the underlying exchange notice. Therefore this is a freshness warning, not an authoritative AYAR calendar. Do not change AYAR hours based on it; obtain the full exchange notice and verify its instrument/market-segment scope and effective date first:
 https://t.me/s/agah_yar
 
+## 8 Dey 1405 market-hours update (checked 28 December 2026)
+
+Agah Group's public channel announced that, from 8 Dey 1405, equities, rights and equity/mixed funds move to 09:00–13:00 (pre-open 08:45–09:00), and the closing auction for eligible listed equities runs 13:15–13:30. It separately states that commodity deposit certificates will also trade Thursdays 12:00–15:00 (pre-open 11:45–12:00). The announcement does not explicitly state a change to commodity gold ETF unit sessions such as AYAR, and the Thursday extension is expressly described for commodity deposit certificates, not AYAR ETF units. Therefore retain the existing research lead of 12:00–18:00 on Saturday–Wednesday for gold funds only as secondary evidence; do not add Thursday to AYAR. Require an official exchange notice explicitly covering the AYAR ETF or its exact market segment before runtime activation.
+
+Sources checked:
+- Agah Group announcement: https://t.me/s/agahcom?before=8681
+- Secondary report on commodity gold-fund hours: https://armaneghtesadi.com/977528/1405/07/16/
+
 ## Current conclusion
 
 - The later 18:00 end-time report is the strongest current public lead found for commodity gold funds.
