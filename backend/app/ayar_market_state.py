@@ -75,6 +75,15 @@ def evaluate_ayar_trading_state(quote: dict | None, schedule: dict | None, *, no
     ):
         blockers.append("INSTRUMENT_NOT_CONFIRMED_TRADABLE")
 
+    # A stale or otherwise invalid quote must never be classified as OPEN/CLOSED
+    # from the schedule alone; market state is unknown without a valid live quote.
+    if blockers:
+        return {
+            "status": "UNKNOWN", "decision": "WAIT",
+            "reason_codes": sorted(set(blockers)),
+            "signal_eligible": False, "execution_enabled": False,
+        }
+
     try:
         local_now = now_utc.astimezone(tz)
         effective_from = date.fromisoformat(schedule["effective_from"])
