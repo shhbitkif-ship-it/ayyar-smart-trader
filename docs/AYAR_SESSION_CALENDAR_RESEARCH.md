@@ -97,3 +97,27 @@ The source search found useful complementary sources, but no verified, permanent
 - If the mirror also fails, use public AYAR daily aggregates only as a separately labeled reconciliation/reference input; do not generate 1m/5m candles or intraday signals from daily OHLC.
 - Do not add FundAI or Alanchand as runtime dependencies unless the user explicitly changes the free-only policy.
 - Keep all execution and signal gates closed until instrument identity, trade completeness, session calendar, NAV alignment, liquidity, costs, and walk-forward validation are independently satisfied.
+
+
+## Trade-history request-mode audit (28 December 2026)
+
+A focused code review confirmed that `backend/app/tsetmc_ayar_history_fetcher.py` requests:
+
+```
+Trade/GetTradeHistory/{insCode}/{date}/false
+```
+
+This is intentional. The community endpoint reference for `pytse-client` documents that the `true` variant returns only part of the trades, while `false` is the full-history request mode (including cancellation records, which the project separately classifies and excludes from executed OHLC). Do not change the request to `true` as a workaround for incomplete coverage.
+
+The current builder independently compares unique transaction count and executed quantity against the daily aggregate fields, then compares the generated candle totals again. This is a conservative rejection mechanism, not proof that the upstream trade feed is complete: the same upstream source supplies both the raw rows and the daily totals, and community reports of undercoverage need AYAR-specific multi-day replication.
+
+Source note:
+- `https://github.com/Glyphack/pytse-client/blob/master/pytse_client/tse_settings.py` documents the `false` request URL.
+- `https://github.com/Glyphack/pytse-client` documents the `true` mode as returning only part of the trades.
+
+### Result and next bounded experiment
+
+- Keep the existing `false` request mode and all reconciliation gates unchanged.
+- Do not interpret a successful response or a one-day count/volume match as completeness certification.
+- The next transport experiment should compare the primary CDN host and the documented mirror host using the same AYAR instrument/date/path, recording HTTP/transport outcome, payload row count, distinct transaction count, daily count/volume reconciliation, and payload hash. A mirror is only a transport alternative unless evidence proves independent data provenance.
+- No signal, order, deployment, or paid data dependency is enabled by this audit.
