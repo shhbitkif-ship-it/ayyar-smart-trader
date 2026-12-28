@@ -443,13 +443,9 @@ def _network_error_diagnostic(error):
 
 
 def _get_json(path, timeout=8, base_url=BASE):
-    """Fetch JSON from the primary TSETMC CDN or its documented mirror only."""
-    allowed_bases = {
-        "https://cdn.tsetmc.com/api/",
-        "https://cdn10.tsetmc.com/api/",
-    }
-    if base_url not in allowed_bases:
-        raise ValueError("unsupported TSETMC API host")
+    """Fetch JSON only from the verified primary TSETMC API host."""
+    if base_url != BASE:
+        raise ValueError("only the primary TSETMC API host is currently verified")
     if not isinstance(path, str) or path.startswith("/") or "://" in path or ".." in path:
         raise ValueError("invalid TSETMC API path")
     request = urllib.request.Request(base_url + path, headers=HEADERS)
