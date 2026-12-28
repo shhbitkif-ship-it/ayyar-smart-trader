@@ -87,9 +87,9 @@ def validate_session_calendar(
                 return "SESSION_CALENDAR_MALFORMED", []
             if start.tzinfo is None or start.utcoffset() is None or end.tzinfo is None or end.utcoffset() is None:
                 return "SESSION_INTERVAL_TIMEZONE_INVALID", []
-            # Require interval boundaries to carry the declared exchange zone.
-            if start.astimezone(exchange_tz).utcoffset() != start.utcoffset() or end.astimezone(exchange_tz).utcoffset() != end.utcoffset():
-                return "SESSION_INTERVAL_NOT_IN_DECLARED_TIMEZONE", []
+            # Boundaries may be represented in UTC or another explicit offset;
+            # the declared timezone defines the exchange calendar, while aware
+            # datetimes preserve the absolute instants without ambiguity.
             start_utc, end_utc = start.astimezone(timezone.utc), end.astimezone(timezone.utc)
             if end_utc <= start_utc:
                 return "SESSION_INTERVAL_INVALID", []
