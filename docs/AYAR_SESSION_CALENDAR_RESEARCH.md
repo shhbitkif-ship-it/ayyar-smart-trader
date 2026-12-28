@@ -9,7 +9,7 @@ AYAR is a commodity gold ETF, but the fact that its underlying assets and its ex
 The current public research results are inconsistent:
 - A recent instrument-specific market-data page describes AYAR as a commodity ETF and reports its session as Saturday–Wednesday, 09:00–12:30, with ISIN IRTKMOFD0001: https://alanchand.com/gold-fund/ayar
 - General commodity-market reporting describes market-financial instruments' closing time as 18:00 and reports Thursday trading for certain commodity certificates and derivatives from 11:45 to 15:00: https://www.tasnimnews.ir/fa/news/1405/07/03/3705566/
-- The report about the 18:00 close refers to commodity funds, certificates and other market-financial instruments as a group, but does not establish AYAR's exact session or its per-instrument calendar: https://www.tasnimnews.ir/fa/news/1405/08/19/3667489/
+- The report about the 18:00 close refers to commodity funds, certificates and other market-financial instruments as a group, but does not establish AYAR's exact session or its per-instrument calendar: https://www.tasnimnews.ir/fa/news/1405/05/19/3667489/
 
 These secondary sources are useful leads, not an authoritative machine-readable session calendar for AYAR. No fixed weekly hours, Thursday inclusion, holiday rule, or intraday interval is hard-coded from them.
 
