@@ -56,6 +56,7 @@ def normalize_order_book(payload: dict, *, now: datetime | None = None) -> dict:
     stamps = []
     missing_timestamp_count = 0
     stale_or_future_timestamp_count = 0
+    fresh_timestamp_count = 0
     invalid_level_number_count = 0
     for row in rows:
         level_no = row.get("number")
@@ -86,6 +87,8 @@ def normalize_order_book(payload: dict, *, now: datetime | None = None) -> dict:
         age = (now.astimezone(timezone.utc) - stamp.astimezone(timezone.utc)).total_seconds()
         if age < -30 or age > MAX_TRADE_AGE_SECONDS:
             stale_or_future_timestamp_count += 1
+        else:
+            fresh_timestamp_count += 1
         stamps.append(stamp)
     levels.sort(key=lambda item: item["level"])
     level_numbers = [item["level"] for item in levels]
@@ -144,7 +147,7 @@ def normalize_order_book(payload: dict, *, now: datetime | None = None) -> dict:
     elif missing_timestamp_count:
         reason = "ORDER_BOOK_LEVEL_TIMESTAMP_MISSING"
     else:
-        reason = "ORDER_BOOK_LEVEL_TIMESTAMP_NOT_VERIFIED_FRESH"
+        reason = "ORDER_BOOK_TIMESTAMP_NOT_VERIFIED_FRESH"
     return {
         "status": "LIVE" if live else "UNVERIFIED" if (levels or invalid_level_number_count) and not structure_valid else "OBSERVED_UNTIMESTAMPED" if levels else "EMPTY",
         "best_bid_ask_valid": bool(uncrossed),
@@ -160,7 +163,11 @@ def normalize_order_book(payload: dict, *, now: datetime | None = None) -> dict:
         "missing_level_timestamp_count": missing_timestamp_count,
         "stale_or_future_level_timestamp_count": stale_or_future_timestamp_count,
         "invalid_level_number_count": invalid_level_number_count,
-        "timestamp_quality": "EXCHANGE" if timestamp_valid else "MISSING_OR_STALE_OR_INCOMPLETE",
+        "timestamp_quality": (
+            "EXCHANGE" if timestamp_valid
+            else "MISSING_OR_STALE_OR_INCOMPLETE" if fresh_timestamp_count > 0
+            else "MISSING_OR_STALE"
+        ),
         "source": "TSETMC BestLimits",
         "source_price_unit": "ریال",
         "display_price_unit": "تومان/واحد",
