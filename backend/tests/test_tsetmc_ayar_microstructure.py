@@ -376,6 +376,6 @@ def test_order_book_rejects_boolean_level_number():
         {"number": True, "pMeDem": 700000, "qTitMeDem": 1200,
          "pMeOf": 701000, "qTitMeOf": 900, "dEven": d_even, "hEven": h_even},
     ]}, now=NOW)
-    assert result["status"] == "EMPTY"
+    assert result["status"] == "UNVERIFIED"
     assert result["invalid_level_number_count"] == 1
     assert result["reason"] == "ORDER_BOOK_LEVEL_NUMBER_INVALID"
