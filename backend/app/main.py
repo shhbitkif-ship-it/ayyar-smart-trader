@@ -6,6 +6,7 @@ from .schemas import Candle, EvaluateRequest, SignalResponse
 from .verified_market_data import fetch_server_verified_candles
 from .market_data import market_snapshot
 from .tsetmc_ayar import fetch_ayar_shadow_quote
+from .ayar_market_state import evaluate_ayar_trading_state
 from .iran_gold_etfs import fetch_iran_gold_etfs
 from .tsetmc_ayar_microstructure import fetch_ayar_microstructure
 from .tsetmc_ayar_nav import fetch_ayar_nav_snapshot
@@ -51,6 +52,35 @@ async def market_quotes():
 async def ayar_market_quote():
     """Read-only TSETMC Ayar ETF quote; never used by the signal engine."""
     return await fetch_ayar_shadow_quote()
+
+
+@app.get("/v1/market/ayar-trading-state")
+async def ayar_trading_state():
+    """Expose instrument authorization and session state separately; no guessed schedule."""
+    quote = await fetch_ayar_shadow_quote()
+    evaluated_at = datetime.now(timezone.utc)
+    # No official, instrument-specific calendar adapter is connected yet.
+    # Passing no schedule intentionally yields UNKNOWN rather than guessing hours.
+    session = evaluate_ayar_trading_state(quote, None, now=evaluated_at)
+    state_title = quote.get("market_state")
+    instrument_state = (
+        "AUTHORIZED" if isinstance(state_title, str) and "مجاز" in state_title
+        and not any(token in state_title for token in ("ممنوع", "متوقف", "تعلیق"))
+        else "STOPPED_OR_UNKNOWN"
+    )
+    return {
+        "instrument_state": instrument_state,
+        "instrument_state_source": "TSETMC",
+        "quote_status": quote.get("status", "UNAVAILABLE"),
+        "session_state": session["status"],
+        "decision": "WAIT",
+        "reason_codes": session["reason_codes"],
+        "evaluated_at": evaluated_at,
+        "schedule_connected": False,
+        "signal_eligible": False,
+        "execution_enabled": False,
+        "notice": "مجاز بودن نماد به معنی باز بودن جلسه معاملاتی نیست؛ تا اتصال تقویم رسمی مختص عیار، وضعیت جلسه UNKNOWN است.",
+    }
 
 
 @app.get("/v1/market/ayar-microstructure")
