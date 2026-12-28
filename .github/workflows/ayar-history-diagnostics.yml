@@ -90,7 +90,7 @@ jobs:
               print("TSETMC_TRANSPORT", json.dumps(result, ensure_ascii=False))
               raise SystemExit(0)
 
-          def _is_json(body):\n              try:\n                  json.loads(body.decode("utf-8"))\n                  return True\n              except Exception:\n                  return False\n\n          # One bounded GET; no credentials, no TLS downgrade, no retries.
+          # One bounded GET; no credentials, no TLS downgrade, no retries.
           request = urllib.request.Request(URL, headers={
               "User-Agent": "Mozilla/5.0 (compatible; AYAR-read-only-diagnostic/1.0)",
               "Accept": "application/json,text/plain,*/*",
@@ -99,12 +99,17 @@ jobs:
           try:
               with urllib.request.urlopen(request, timeout=10) as response:
                   body = response.read(65536)
+                  try:
+                      json.loads(body.decode("utf-8"))
+                      json_parse = "OK"
+                  except Exception:
+                      json_parse = "NOT_JSON_OR_EMPTY"
                   result["http"] = {
                       "status": "OK",
                       "status_code": response.status,
                       "content_type": response.headers.get("Content-Type"),
                       "bytes_sampled": len(body),
-                      "json_parse": "OK" if body and _is_json(body) else "NOT_JSON_OR_EMPTY"
+                      "json_parse": json_parse
                   }
           except urllib.error.HTTPError as exc:
               result["http"] = {"status": "HTTP_ERROR", "status_code": exc.code}
