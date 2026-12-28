@@ -6,13 +6,11 @@ Date checked: 2026-12-28
 
 AYAR is a commodity gold ETF, but the fact that its underlying assets and its exchange venue are commodity-market related does **not** by itself prove that its unit-trading session is identical to the session for every commodity certificate or derivative.
 
-The current public research results are inconsistent:
-- A recent instrument-specific market-data page describes AYAR as a commodity ETF and reports its session as Saturday–Wednesday, 09:00–12:30, with ISIN IRTKMOFD0001: https://alanchand.com/gold-fund/ayar
-- General commodity-market reporting describes market-financial instruments' closing time as 18:00 and reports Thursday trading for certain commodity certificates and derivatives from 11:45 to 15:00: https://www.tasnimnews.ir/fa/news/1405/07/03/3705566/
-- The report about the 18:00 close refers to commodity funds, certificates and other market-financial instruments as a group, but does not establish AYAR's exact session or its per-instrument calendar: https://www.tasnimnews.ir/fa/news/1405/05/19/3667489/
+A public notice reproduced by Mofid Securities' official Telegram channel says that, from 29 Ordibehesht 1405 until further notice, commodity-exchange commodity funds (including gold and silver funds) trade 11:45–17:00, with pre-opening 11:45–12:00. This is the strongest time-window lead found so far for AYAR because it explicitly includes commodity funds: https://t.me/s/mofidsecuritiesofficial?before=958
 
-These secondary sources are useful leads, not an authoritative machine-readable session calendar for AYAR. No fixed weekly hours, Thursday inclusion, holiday rule, or intraday interval is hard-coded from them.
+However, the public instrument-specific data page currently reports 09:00–12:30, Saturday–Wednesday, for AYAR: https://alanchand.com/gold-fund/ayar. This conflicts with the later general commodity-fund schedule. A separate report on the April 2025 extension says gold funds trade 11:30–18:00: https://www.tasnimnews.ir/fa/news/1404/01/18/3286862/
 
+These sources establish that schedules changed and that AYAR must not be assigned a static schedule from stale pages. The Mofid notice is a useful current lead, but it is a broker's reproduction of an exchange notice rather than the exchange's own machine-readable instrument calendar. It does not by itself prove holiday exceptions, later amendments, or whether the AYAR order-book session has any instrument-specific variation. No fixed weekly hours are hard-coded.
 ## Required authoritative input
 
 Before a calendar can be considered production-valid, the adapter must obtain an official exchange notice/calendar or authoritative instrument-specific trading-state feed and retain:
