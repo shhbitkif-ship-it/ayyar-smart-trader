@@ -39,11 +39,22 @@ def evaluate_ayar_trading_state(quote: dict | None, schedule: dict | None, *, no
     elif (now_utc - retrieved).total_seconds() < -30 or (now_utc - retrieved).total_seconds() > 7 * 86400:
         blockers.append("SCHEDULE_STALE_OR_FUTURE_DATED")
 
+    # Do not parse a timezone until the required schedule metadata exists.
+    # An absent schedule must return UNKNOWN rather than raising from ZoneInfo("").
+    if blockers:
+        return {
+            "status": "UNKNOWN", "decision": "WAIT", "reason_codes": sorted(set(blockers)),
+            "signal_eligible": False, "execution_enabled": False,
+        }
+
     try:
-        tz = ZoneInfo(schedule.get("timezone", ""))
-    except (ZoneInfoNotFoundError, TypeError):
-        tz = None
-        blockers.append("SCHEDULE_TIMEZONE_INVALID")
+        tz = ZoneInfo(schedule["timezone"])
+    except (ZoneInfoNotFoundError, TypeError, ValueError):
+        return {
+            "status": "UNKNOWN", "decision": "WAIT",
+            "reason_codes": ["SCHEDULE_TIMEZONE_INVALID"],
+            "signal_eligible": False, "execution_enabled": False,
+        }
 
     if quote.get("source") != "TSETMC" or quote.get("status") != "LIVE":
         blockers.append("LIVE_TSETMC_QUOTE_UNAVAILABLE")
@@ -57,12 +68,6 @@ def evaluate_ayar_trading_state(quote: dict | None, schedule: dict | None, *, no
         token in market_state for token in ("ممنوع", "متوقف", "تعلیق")
     ):
         blockers.append("INSTRUMENT_NOT_CONFIRMED_TRADABLE")
-
-    if blockers:
-        return {
-            "status": "UNKNOWN", "decision": "WAIT", "reason_codes": sorted(set(blockers)),
-            "signal_eligible": False, "execution_enabled": False,
-        }
 
     try:
         local_now = now_utc.astimezone(tz)
