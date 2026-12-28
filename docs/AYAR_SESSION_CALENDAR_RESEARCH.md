@@ -222,3 +222,26 @@ Decision:
 2. Do not hardcode a candidate AYAR ISIN or integrate WebGW responses until the exact AYAR instrument is resolved and payload identity, quote timestamps, and order-book fields are verified.
 3. Do not route production traffic through an unverified proxy or ask the user to expose credentials. Any future Iran-region probe must be read-only, authorized, and separately reviewed for hosting cost and data integrity.
 4. Keep both data-source adapters fail-closed. Signal remains WAIT; signal_eligible=false; execution_enabled=false.
+
+
+
+## Readiness microstructure freshness gate and CI run 1768 (28 December 2026)
+
+The readiness gate now independently checks the order-book and trade-tape observations rather than trusting a provider's `status: LIVE` label alone. Both observations must:
+- carry the exact AYAR instrument code `34144395039913458` at the enclosing microstructure payload;
+- identify their expected TSETMC payload source (`TSETMC BestLimits` for the book and `TSETMC Trade` for the tape);
+- include an exchange timestamp that is timezone-aware, not future-dated beyond the allowed skew, and no older than 180 seconds at evaluation time.
+
+Missing timestamps, stale observations, mismatched instrument identity, or unexpected source labels leave readiness blocked. This is a conservative observation gate; it does not prove source completeness or exchange authority.
+
+Added regression tests cover stale book/tape timestamps, missing timestamps, and a wrong AYAR instrument code. Pull-request CI run 1768 on head `9ec9e99e57628e8153bd9bb98b812817b9f13628` reported:
+- Backend: 457 passed, one third-party deprecation warning.
+- Railway Docker image build and `/health` smoke test: passed.
+- Cloudflare Worker unit/integration/bundle tests: passed (code tests only; no deployment).
+- WebGW probe job completed but its diagnostic outcome was a network timeout at instrument search; no AYAR ISIN, quote, or L1 book was received.
+- TSETMC CDN transport diagnostic: DNS succeeded, but TCP/443 timed out to all three resolved addresses; TLS and HTTP were not tested.
+- Executed-trade history diagnostic: `SOURCE_UNAVAILABLE` at `INSTRUMENT_SEARCH` due to timeout. No conclusion about AYAR trade availability or feed completeness can be drawn.
+- Android debug APK build was still running when this note was recorded; no APK installation or distribution occurred.
+- Production API smoke tests were skipped for this pull request.
+
+The green status of a diagnostic job indicates that the diagnostic script ran successfully and reported its result; it does not mean the external source was reachable. Keep signal decision at WAIT, with signal and execution disabled. No deployment, PR merge, paid service, or user installation is authorized.
