@@ -138,3 +138,33 @@ def test_readiness_rejects_microstructure_for_wrong_instrument():
     assert report["observations"]["microstructure_instrument_identity_verified"] is False
     assert report["observations"]["order_book_observed"] is False
     assert report["observations"]["trade_tape_observed"] is False
+
+
+
+def test_readiness_rejects_order_book_with_unexpected_source_label():
+    micro = live_microstructure()
+    micro["order_book"]["source"] = "UNVERIFIED_MIRROR"
+    report = build_ayar_readiness_report(live_quote(), live_nav(), micro, evaluated_at=NOW)
+    assert report["observations"]["order_book_observed"] is False
+    assert report["observations"]["trade_tape_observed"] is True
+    assert report["decision"] == "WAIT"
+
+
+def test_readiness_rejects_trade_tape_with_unexpected_source_label():
+    micro = live_microstructure()
+    micro["trade_tape"]["source"] = "UNVERIFIED_MIRROR"
+    report = build_ayar_readiness_report(live_quote(), live_nav(), micro, evaluated_at=NOW)
+    assert report["observations"]["order_book_observed"] is True
+    assert report["observations"]["trade_tape_observed"] is False
+    assert report["decision"] == "WAIT"
+
+
+def test_readiness_rejects_future_microstructure_exchange_timestamps():
+    micro = live_microstructure()
+    micro["order_book"]["exchange_timestamp"] = (NOW + timedelta(minutes=1)).isoformat()
+    micro["trade_tape"]["exchange_timestamp"] = (NOW + timedelta(minutes=1)).isoformat()
+    report = build_ayar_readiness_report(live_quote(), live_nav(), micro, evaluated_at=NOW)
+    assert report["observations"]["order_book_timestamp_fresh"] is False
+    assert report["observations"]["trade_tape_timestamp_fresh"] is False
+    assert report["observations"]["order_book_observed"] is False
+    assert report["observations"]["trade_tape_observed"] is False
