@@ -56,9 +56,11 @@ def normalize_order_book(payload: dict, *, now: datetime | None = None) -> dict:
     stamps = []
     missing_timestamp_count = 0
     stale_or_future_timestamp_count = 0
+    invalid_level_number_count = 0
     for row in rows:
         level_no = row.get("number")
         if isinstance(level_no, bool) or not isinstance(level_no, int) or not 1 <= level_no <= 5:
+            invalid_level_number_count += 1
             continue
         bid_price = _number(row, "pMeDem", "pd")
         ask_price = _number(row, "pMeOf", "po")
@@ -132,11 +134,13 @@ def normalize_order_book(payload: dict, *, now: datetime | None = None) -> dict:
         (best_ask - best_bid) / ((best_ask + best_bid) / 2) * 100
         if uncrossed else None
     )
-    structure_valid = not duplicate_levels and bool(uncrossed)
+    structure_valid = not duplicate_levels and invalid_level_number_count == 0 and bool(uncrossed)
     if live:
         reason = None
     elif not structure_valid:
         reason = "ORDER_BOOK_LEVEL_STRUCTURE_INVALID"
+    elif invalid_level_number_count:
+        reason = "ORDER_BOOK_LEVEL_NUMBER_INVALID"
     elif missing_timestamp_count:
         reason = "ORDER_BOOK_LEVEL_TIMESTAMP_MISSING"
     else:
@@ -155,6 +159,7 @@ def normalize_order_book(payload: dict, *, now: datetime | None = None) -> dict:
         "age_seconds": round(age, 1) if age is not None else None,
         "missing_level_timestamp_count": missing_timestamp_count,
         "stale_or_future_level_timestamp_count": stale_or_future_timestamp_count,
+        "invalid_level_number_count": invalid_level_number_count,
         "timestamp_quality": "EXCHANGE" if timestamp_valid else "MISSING_OR_STALE_OR_INCOMPLETE",
         "source": "TSETMC BestLimits",
         "source_price_unit": "ریال",
