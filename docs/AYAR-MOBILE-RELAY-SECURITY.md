@@ -1,0 +1,49 @@
+# AYAR mobile relay security decision
+
+Status: design decision only; no deployment or credential configuration is authorized.
+
+## Current verified topology
+
+- Android `BuildConfig.API_BASE_URL` defaults to the Cloudflare Worker origin.
+- `cloudflare/worker.js` exports `worker_core.js`; the Worker currently has no backend-origin proxy for `POST /v1/ingest/ayar-observation`.
+- FastAPI defines that ingestion route and persists signed envelopes with a durable SQLite replay ledger when configured.
+- The current envelope authenticator is a shared HMAC secret. It must never be embedded in the Android APK.
+- The current Android TSETMC fallback is display-only and does not submit observations.
+
+## Decision: device signatures, not a shared APK secret
+
+Do not make the Worker sign arbitrary anonymous phone submissions with its server-side HMAC key. That would turn the public Worker into a signing oracle and would prove only that the Worker forwarded a request, not that TSETMC produced the bytes.
+
+The proposed mobile path is:
+
+1. Android generates a per-install Ed25519 key pair using Android Keystore where supported. The private key never leaves the device.
+2. A separately authorized, short-lived, single-use pairing code registers the public key with the backend. Pairing codes must be provisioned out-of-band by an authenticated operator; no public self-registration endpoint.
+3. Backend stores the registered public key, device status, creation/revocation timestamps, and a key identifier in persistent storage.
+4. Android fetches only fixed allowlisted TSETMC GET routes, retains the exact response bytes, and signs a canonical envelope containing the device ID, key ID, nonce/observation ID, retrieval time, source host/path, HTTP status, content type, byte count, and SHA-256 digest.
+5. Cloudflare Worker proxies only the exact relay/register and relay/observation paths to a configured HTTPS backend origin. It must not accept arbitrary target URLs, add a signing identity, or log request bodies/secrets.
+6. Backend verifies the device signature against an active registered public key, validates the exact allowlisted route and source metadata, enforces freshness/size limits, and atomically persists the observation and replay key.
+7. Revocation immediately blocks future submissions from that device. Duplicate submissions are idempotently rejected.
+
+## Trust boundaries and limitations
+
+- A valid device signature proves possession of a registered device key; it does **not** cryptographically prove that the payload truly came from TSETMC. A rooted or compromised phone can fabricate observations.
+- Therefore mobile-relayed observations remain `research_only`, `signal_eligible=false`, and `execution_enabled=false`. They cannot independently authorize a trade or override server-side market-data checks.
+- Where a trusted server-side TSETMC source is reachable, compare observations and record provenance. Disagreement or missing corroboration keeps the data ineligible.
+- The Worker-to-backend hop uses HTTPS. Backend origin and device-pairing configuration are deployment secrets/settings, never source constants.
+- Persistent replay storage is mandatory. In-memory replay caches are not acceptable.
+- Apply per-device and per-IP rate limits, strict body limits, short timestamp windows, nonce uniqueness, and audit events without recording secrets or full payloads in logs.
+
+## Required implementation and test gates
+
+- Ed25519 signing/verification test vectors and malformed-signature tests.
+- Pairing-code expiry, single-use, brute-force throttling, and revoked-device tests.
+- Replay, stale/future timestamp, clock-skew, route allowlist, host allowlist, body-size, and content-hash tests.
+- Worker tests proving only fixed paths/methods are proxied and no arbitrary URL can be supplied.
+- Backend tests proving a device signature is required and the old shared-HMAC path is not exposed to mobile clients.
+- Persistence restart/concurrency tests for device registry, observations, and replay keys.
+- End-to-end test through Worker to a test backend before any production configuration.
+- Explicit operator approval before adding secrets, backend bindings, persistent volumes, routes, or deployment changes.
+
+## Current safe state
+
+No Android-to-Worker ingestion call is enabled. No shared secret is present in the APK. No production endpoint, secret, persistent volume, or deployment has been configured. All ingestion remains research-only and trading execution remains disabled.
