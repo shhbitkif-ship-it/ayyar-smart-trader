@@ -35,9 +35,16 @@ def test_collector_builds_only_fixed_allowlisted_routes(kind, kwargs, expected):
     "kind,kwargs",
     [
         ("QUOTE", {"trade_date": "20261229"}),
+        ("QUOTE", {"days": 31}),
+        ("NAV", {"trade_date": "20261229"}),
+        ("NAV", {"days": 1}),
+        ("ORDER_BOOK", {"trade_date": "20261229"}),
+        ("ORDER_BOOK", {"days": 2}),
         ("TRADE_BATCH", {"trade_date": "../../other"}),
+        ("TRADE_BATCH", {"trade_date": "20261229", "days": 31}),
         ("DAILY_RECONCILIATION", {"days": 0}),
         ("DAILY_RECONCILIATION", {"days": True}),
+        ("DAILY_RECONCILIATION", {"trade_date": "20261229", "days": 30}),
         ("UNREVIEWED", {}),
     ],
 )
