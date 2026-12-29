@@ -18,6 +18,7 @@ from .tsetmc_ayar import (
 
 MAX_NAV_AGE_SECONDS = 900
 MAX_FUTURE_SKEW_SECONDS = 30
+AYAR_INSTRUMENT_CODE = "34144395039913458"
 
 
 def normalize_ayar_nav(search_payload: dict, nav_payload: dict,
@@ -219,7 +220,10 @@ def calculate_ayar_premium_discount(
     if quote.get("status") != "LIVE" or nav.get("status") != "FRESH_UNITS_VERIFIED":
         return {**blocked, "reason": "QUOTE_OR_NAV_NOT_FRESH_AND_VERIFIED"}
     code = quote.get("instrument_code")
-    if not code or code != nav.get("instrument_code"):
+    if (
+        code != AYAR_INSTRUMENT_CODE
+        or nav.get("instrument_code") != AYAR_INSTRUMENT_CODE
+    ):
         return {**blocked, "reason": "QUOTE_NAV_INSTRUMENT_MISMATCH"}
     if not isinstance(unit_verification, dict) or unit_verification.get("status") != "AUTHORITATIVELY_VERIFIED":
         return {**blocked, "reason": "AUTHORITATIVE_NAV_UNIT_VERIFICATION_REQUIRED"}
