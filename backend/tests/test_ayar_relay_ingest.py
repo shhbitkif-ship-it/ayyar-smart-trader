@@ -148,3 +148,79 @@ def test_replay_store_requires_persistent_path():
     from app.ayar_relay_ingest import SQLiteReplayStore
     with pytest.raises(ValueError):
         SQLiteReplayStore(":memory:")
+
+
+
+def test_signed_envelope_and_replay_key_persist_atomically(tmp_path):
+    from app.ayar_relay_ingest import SQLiteReplayStore, accept_signed_envelope
+
+    envelope = make_envelope()
+    db_path = tmp_path / "relay" / "observations.sqlite3"
+    first_store = SQLiteReplayStore(str(db_path))
+    accepted = accept_signed_envelope(
+        envelope, secret=SECRET, now=NOW, replay_store=first_store,
+    )
+    assert accepted["accepted"] is True
+    assert accepted["replay_protection"] == "DURABLE_SQLITE_UNIQUE_CONSTRAINT"
+
+    # The stored envelope is recoverable after constructing a new store instance.
+    restarted_store = SQLiteReplayStore(str(db_path))
+    restored = restarted_store.read_observation(envelope["observation_id"])
+    assert restored == envelope
+    assert restored["signature"] == envelope["signature"]
+
+    # A replay cannot create a second observation.
+    duplicate = accept_signed_envelope(
+        envelope, secret=SECRET, now=NOW, replay_store=restarted_store,
+    )
+    assert duplicate["accepted"] is False
+    assert duplicate["reason"] == "DUPLICATE_OBSERVATION"
+    assert duplicate["signal_eligible"] is False
+    assert duplicate["execution_enabled"] is False
+
+
+def test_atomic_store_does_not_record_replay_when_envelope_insert_fails(tmp_path, monkeypatch):
+    from app.ayar_relay_ingest import SQLiteReplayStore, accept_signed_envelope
+
+    envelope = make_envelope()
+    store = SQLiteReplayStore(str(tmp_path / "relay.sqlite3"))
+    original = store._connect
+
+    class BrokenConnection:
+        def __init__(self, connection):
+            self.connection = connection
+        def __enter__(self):
+            self.connection.execute("""
+                CREATE TABLE IF NOT EXISTS ayar_relay_observations (
+                    observation_id TEXT PRIMARY KEY,
+                    accepted_at TEXT NOT NULL,
+                    envelope_sha256 TEXT NOT NULL,
+                    envelope_json TEXT NOT NULL
+                )
+            """)
+            self.connection.execute("""
+                CREATE TRIGGER IF NOT EXISTS reject_relay_observation
+                BEFORE INSERT ON ayar_relay_observations
+                BEGIN SELECT RAISE(ABORT, 'forced test failure'); END
+            """)
+            return self.connection
+        def __exit__(self, *args):
+            return self.connection.__exit__(*args)
+
+    def broken_connect():
+        return BrokenConnection(original())
+
+    monkeypatch.setattr(store, "_connect", broken_connect)
+    result = accept_signed_envelope(
+        envelope, secret=SECRET, now=NOW, replay_store=store,
+    )
+    assert result["accepted"] is False
+    assert result["reason"] == "REPLAY_STORE_UNAVAILABLE"
+
+    monkeypatch.setattr(store, "_connect", original)
+    with original() as connection:
+        count = connection.execute(
+            "SELECT COUNT(*) FROM ayar_relay_replay WHERE observation_id = ?",
+            (envelope["observation_id"],),
+        ).fetchone()[0]
+    assert count == 0
