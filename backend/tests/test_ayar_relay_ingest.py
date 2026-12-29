@@ -289,3 +289,39 @@ def test_rejects_route_suffix_query_and_parameter_variants(observation_type, sou
     assert result["reason"] == "OBSERVATION_ROUTE_NOT_ALLOWLISTED"
     assert result["signal_eligible"] is False
     assert result["execution_enabled"] is False
+
+
+
+def test_concurrent_duplicate_envelopes_are_accepted_exactly_once(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from app.ayar_relay_ingest import SQLiteReplayStore, accept_signed_envelope
+
+    envelope = make_envelope()
+    store = SQLiteReplayStore(str(tmp_path / "concurrent" / "replay.sqlite3"))
+
+    def submit_once(_):
+        return accept_signed_envelope(
+            envelope, secret=SECRET, now=NOW, replay_store=store,
+        )
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        results = list(pool.map(submit_once, range(24)))
+
+    accepted = [result for result in results if result["accepted"]]
+    duplicates = [result for result in results if result["reason"] == "DUPLICATE_OBSERVATION"]
+    assert len(accepted) == 1
+    assert len(duplicates) == 23
+    assert all(result["signal_eligible"] is False for result in results)
+    assert all(result["execution_enabled"] is False for result in results)
+
+    with store._connect() as connection:
+        replay_count = connection.execute(
+            "SELECT COUNT(*) FROM ayar_relay_replay WHERE observation_id = ?",
+            (envelope["observation_id"],),
+        ).fetchone()[0]
+        observation_count = connection.execute(
+            "SELECT COUNT(*) FROM ayar_relay_observations WHERE observation_id = ?",
+            (envelope["observation_id"],),
+        ).fetchone()[0]
+    assert replay_count == 1
+    assert observation_count == 1
