@@ -409,3 +409,52 @@ def test_daily_reconciliation_requires_both_volume_and_trade_count_to_match():
     )
     assert unavailable["status"] == "UNAVAILABLE"
 
+def test_candle_grid_completeness_detects_missing_unexpected_and_duplicate_bars():
+    from app.tsetmc_trade_candles import assess_candle_grid_completeness
+
+    expected = [
+        "2026-12-15T09:30:00+03:30",
+        "2026-12-15T09:35:00+03:30",
+        "2026-12-15T09:40:00+03:30",
+    ]
+    complete = [
+        {"timestamp": "2026-12-15T06:00:00+00:00"},
+        {"timestamp": "2026-12-15T06:05:00+00:00"},
+        {"timestamp": "2026-12-15T06:10:00+00:00"},
+    ]
+    result = assess_candle_grid_completeness(complete, expected)
+    assert result["status"] == "MATCH"
+    assert result["missing_bucket_count"] == 0
+
+    incomplete = [
+        {"timestamp": "2026-12-15T06:00:00+00:00"},
+        {"timestamp": "2026-12-15T06:10:00+00:00"},
+        {"timestamp": "2026-12-15T06:15:00+00:00"},
+        {"timestamp": "2026-12-15T06:15:00+00:00"},
+    ]
+    result = assess_candle_grid_completeness(incomplete, expected)
+    assert result["status"] == "MISMATCH"
+    assert result["missing_bucket_count"] == 1
+    assert result["unexpected_bucket_count"] == 1
+    assert result["duplicate_observed_candle_count"] == 1
+    assert result["signal_eligible"] is False
+
+
+def test_candle_grid_completeness_fails_closed_on_naive_or_empty_expected_grid():
+    from app.tsetmc_trade_candles import assess_candle_grid_completeness
+
+    naive_expected = assess_candle_grid_completeness(
+        [{"timestamp": "2026-12-15T06:00:00+00:00"}],
+        ["2026-12-15T09:30:00"],
+    )
+    assert naive_expected["status"] == "UNAVAILABLE"
+
+    naive_candle = assess_candle_grid_completeness(
+        [{"timestamp": "2026-12-15T09:30:00"}],
+        ["2026-12-15T09:30:00+03:30"],
+    )
+    assert naive_candle["status"] == "UNAVAILABLE"
+
+    empty = assess_candle_grid_completeness([], [])
+    assert empty["status"] == "UNAVAILABLE"
+
