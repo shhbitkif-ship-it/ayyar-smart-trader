@@ -235,12 +235,13 @@ def calculate_ayar_premium_discount(
         return {**blocked, "reason": "QUOTE_OR_NAV_UNIT_UNSUPPORTED"}
     if unit_verification.get("verified_unit") != nav_unit:
         return {**blocked, "reason": "NAV_UNIT_VERIFICATION_DOES_NOT_MATCH_PAYLOAD"}
-    try:
-        skew_limit = int(max_timestamp_skew_seconds)
-    except (TypeError, ValueError, OverflowError):
+    if (
+        isinstance(max_timestamp_skew_seconds, bool)
+        or not isinstance(max_timestamp_skew_seconds, int)
+        or max_timestamp_skew_seconds < 0
+    ):
         return {**blocked, "reason": "TIMESTAMP_SKEW_LIMIT_INVALID"}
-    if isinstance(max_timestamp_skew_seconds, bool) or skew_limit < 0:
-        return {**blocked, "reason": "TIMESTAMP_SKEW_LIMIT_INVALID"}
+    skew_limit = max_timestamp_skew_seconds
 
     quote_stamp = parse_timestamp(quote.get("timestamp"))
     nav_stamp = parse_timestamp(nav.get("exchange_timestamp"))
