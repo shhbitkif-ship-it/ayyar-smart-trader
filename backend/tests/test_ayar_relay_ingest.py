@@ -1,4 +1,5 @@
 from datetime import datetime, timezone, timedelta
+import base64
 import hashlib
 
 import pytest
@@ -23,8 +24,9 @@ def make_envelope(**changes):
         "content_type": "application/json",
         "retrieved_at": NOW.isoformat(),
         "exchange_timestamp": NOW.isoformat(),
-        "response_bytes": 42,
+        "response_bytes": len(b'{"sample":true}'),
         "source_body_sha256": hashlib.sha256(b'{"sample":true}').hexdigest(),
+        "source_body_base64": base64.b64encode(b'{"sample":true}').decode("ascii"),
         "observation_id": "",
         "payload": {"sample": True},
         "signature": "",
@@ -224,3 +226,22 @@ def test_atomic_store_does_not_record_replay_when_envelope_insert_fails(tmp_path
             (envelope["observation_id"],),
         ).fetchone()[0]
     assert count == 0
+
+
+
+def test_rejects_source_body_hash_mismatch_even_with_valid_hmac():
+    envelope = make_envelope(source_body_base64=base64.b64encode(b'{"sample":false}').decode("ascii"))
+    result = validate_envelope(envelope, secret=SECRET, now=NOW)
+    assert result["reason"] == "SOURCE_BODY_HASH_MISMATCH"
+
+
+def test_rejects_source_body_byte_count_mismatch():
+    envelope = make_envelope(response_bytes=999)
+    result = validate_envelope(envelope, secret=SECRET, now=NOW)
+    assert result["reason"] == "SOURCE_BODY_BYTE_COUNT_MISMATCH"
+
+
+def test_rejects_invalid_source_body_base64():
+    envelope = make_envelope(source_body_base64="not-base64!")
+    result = validate_envelope(envelope, secret=SECRET, now=NOW)
+    assert result["reason"] == "SOURCE_BODY_BASE64_INVALID"
