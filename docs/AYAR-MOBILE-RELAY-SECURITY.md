@@ -47,3 +47,20 @@ The proposed mobile path is:
 ## Current safe state
 
 No Android-to-Worker ingestion call is enabled. No shared secret is present in the APK. No production endpoint, secret, persistent volume, or deployment has been configured. All ingestion remains research-only and trading execution remains disabled.
+
+## Implementation progress (2026-12-29)
+
+Implemented in the repository (not deployed):
+- A persistent SQLite device registry stores 32-byte Ed25519 public keys only.
+- A single operator-provisioned pairing token can register exactly one device; token consumption and device insertion share a transaction.
+- The FastAPI registration endpoint is bounded, accepts only the exact JSON fields, fails closed when the pairing token or persistent DB path is absent, and returns research-only flags.
+- Tests cover successful registration, restart persistence, duplicate token use, invalid token/key, missing configuration, and unexpected request fields.
+
+Still not implemented:
+- Ed25519 observation signature verification and signed-observation ingestion.
+- Device revocation endpoint and operator rotation/re-pairing procedure.
+- Worker fixed-path proxy and backend-origin binding.
+- Android Keystore key generation and registration UI/client.
+- Rate limiting and end-to-end Worker-to-test-backend verification.
+
+The registration endpoint alone does not establish a trusted data relay. Do not configure `AYAR_DEVICE_PAIRING_TOKEN`, expose the endpoint through the Worker, or enable mobile ingestion until the remaining controls and end-to-end tests are complete and explicitly approved.
