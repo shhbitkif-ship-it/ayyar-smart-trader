@@ -21,12 +21,59 @@ from .backtest import BacktestRequest, WalkForwardRequest, backtest, run_walk_fo
 from .historical_quality import CandleQualityRequest, inspect_candle_series
 from .historical_session_audit import audit_session_candles
 from .ayar_relay_ingest import MAX_ENVELOPE_BYTES, SQLiteReplayStore, accept_signed_envelope
+from .ayar_device_registry import (
+    DevicePairingRejected, DeviceRegistryUnavailable, SQLiteDeviceRegistry,
+)
 
 app = FastAPI(
     title="Ayyar Smart Trader API",
     version="0.4.0",
     description="Iran and global gold market data with source timestamps, stale-data protection and conservative signal evaluation.",
 )
+
+
+@app.post("/v1/relay/devices/register")
+async def register_ayar_relay_device(request: Request):
+    """Consume one operator-provisioned pairing token and store a device public key."""
+    pairing_token = os.environ.get("AYAR_DEVICE_PAIRING_TOKEN", "")
+    database_path = os.environ.get("AYAR_RELAY_DB_PATH", "")
+    if len(pairing_token.encode("utf-8")) < 32 or not database_path or database_path == ":memory:":
+        raise HTTPException(status_code=503, detail="Device pairing is not configured.")
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type != "application/json":
+        raise HTTPException(status_code=415, detail="Content-Type must be application/json.")
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > 8192:
+                raise HTTPException(status_code=413, detail="Pairing request is too large.")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid Content-Length.")
+    body = await request.body()
+    if len(body) > 8192:
+        raise HTTPException(status_code=413, detail="Pairing request is too large.")
+    try:
+        payload = json.loads(body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise HTTPException(status_code=400, detail="Pairing request must be valid JSON.")
+    if not isinstance(payload, dict) or set(payload) != {"pairing_token", "public_key"}:
+        raise HTTPException(status_code=400, detail="Pairing request fields are invalid.")
+    try:
+        result = SQLiteDeviceRegistry(database_path).register_once(
+            pairing_token=payload["pairing_token"],
+            expected_token=pairing_token,
+            public_key_b64=payload["public_key"],
+        )
+    except DevicePairingRejected as error:
+        raise HTTPException(status_code=401, detail=str(error)) from error
+    except DeviceRegistryUnavailable as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    return {
+        **result,
+        "notice": "Device public key registered. Observation ingestion is not enabled by registration.",
+        "signal_eligible": False,
+        "execution_enabled": False,
+    }
 
 
 @app.post("/v1/ingest/ayar-observation")
