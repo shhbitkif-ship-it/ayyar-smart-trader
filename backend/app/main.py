@@ -36,9 +36,18 @@ app = FastAPI(
 async def register_ayar_relay_device(request: Request):
     """Consume one operator-provisioned pairing token and store a device public key."""
     pairing_token = os.environ.get("AYAR_DEVICE_PAIRING_TOKEN", "")
+    pairing_expires_raw = os.environ.get("AYAR_DEVICE_PAIRING_EXPIRES_AT", "")
     database_path = os.environ.get("AYAR_RELAY_DB_PATH", "")
-    if len(pairing_token.encode("utf-8")) < 32 or not database_path or database_path == ":memory:":
+    if len(pairing_token.encode("utf-8")) < 32 or not database_path or database_path == ":memory:" or not pairing_expires_raw:
         raise HTTPException(status_code=503, detail="Device pairing is not configured.")
+    try:
+        pairing_expires_at = datetime.fromisoformat(pairing_expires_raw.replace("Z", "+00:00"))
+    except ValueError:
+        raise HTTPException(status_code=503, detail="Device pairing expiry is invalid.")
+    if pairing_expires_at.tzinfo is None or pairing_expires_at.utcoffset() is None:
+        raise HTTPException(status_code=503, detail="Device pairing expiry must include a timezone.")
+    if datetime.now(timezone.utc) >= pairing_expires_at.astimezone(timezone.utc):
+        raise HTTPException(status_code=410, detail="Device pairing token has expired.")
     content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
     if content_type != "application/json":
         raise HTTPException(status_code=415, detail="Content-Type must be application/json.")
