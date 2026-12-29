@@ -36,16 +36,26 @@ REQUEST_TIMEOUT = httpx.Timeout(15.0, connect=8.0)
 def source_path(observation_type: str, *, trade_date: str | None = None, days: int = 30) -> str:
     """Return one exact reviewed GET route; reject caller-controlled paths."""
     if observation_type == "QUOTE":
+        if trade_date is not None or days != 30:
+            raise ValueError("QUOTE does not accept trade_date or days parameters")
         return f"/api/ClosingPrice/GetClosingPriceInfo/{AYAR_INSTRUMENT_CODE}"
     if observation_type == "NAV":
+        if trade_date is not None or days != 30:
+            raise ValueError("NAV does not accept trade_date or days parameters")
         return f"/api/Fund/GetETFByInsCode/{AYAR_INSTRUMENT_CODE}"
     if observation_type == "ORDER_BOOK":
+        if trade_date is not None or days != 30:
+            raise ValueError("ORDER_BOOK does not accept trade_date or days parameters")
         return f"/api/BestLimits/{AYAR_INSTRUMENT_CODE}"
     if observation_type == "TRADE_BATCH":
+        if days != 30:
+            raise ValueError("TRADE_BATCH does not accept days")
         if not isinstance(trade_date, str) or not re.fullmatch(r"20[0-9]{6}", trade_date):
             raise ValueError("TRADE_BATCH requires a YYYYMMDD trade_date")
         return f"/api/Trade/GetTradeHistory/{AYAR_INSTRUMENT_CODE}/{trade_date}/false"
     if observation_type == "DAILY_RECONCILIATION":
+        if trade_date is not None:
+            raise ValueError("DAILY_RECONCILIATION does not accept trade_date")
         if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 1000:
             raise ValueError("DAILY_RECONCILIATION days must be between 1 and 1000")
         return f"/api/ClosingPrice/GetClosingPriceDailyList/{AYAR_INSTRUMENT_CODE}/{days}"
