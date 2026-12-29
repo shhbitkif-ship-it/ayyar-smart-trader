@@ -186,3 +186,72 @@ def validate_ayar_nav_unit(
         "unit_verified": False,
         "notice": "Consistency only; authoritative unit documentation and independent source approval remain required.",
     }
+
+
+def calculate_ayar_premium_discount(
+    quote: dict,
+    nav: dict,
+    *,
+    unit_verification: dict,
+    max_timestamp_skew_seconds: int = 180,
+) -> dict:
+    """Calculate quote-vs-redemption NAV only after explicit unit verification.
+
+    Timestamps must be timezone-aware and closely aligned. This helper is not
+    called by the live adapter; current TSETMC NAV units remain unverified.
+    """
+    from .tsetmc_ayar import _parse_aware_timestamp
+
+    blocked = {"status": "BLOCKED", "premium_discount_pct": None,
+               "signal_eligible": False, "execution_enabled": False}
+    if not isinstance(quote, dict) or not isinstance(nav, dict):
+        return {**blocked, "reason": "QUOTE_OR_NAV_MISSING"}
+    if quote.get("status") != "LIVE" or nav.get("status") != "FRESH_UNITS_VERIFIED":
+        return {**blocked, "reason": "QUOTE_OR_NAV_NOT_FRESH_AND_VERIFIED"}
+    code = quote.get("instrument_code")
+    if not code or code != nav.get("instrument_code"):
+        return {**blocked, "reason": "QUOTE_NAV_INSTRUMENT_MISMATCH"}
+    if not isinstance(unit_verification, dict) or unit_verification.get("status") != "AUTHORITATIVELY_VERIFIED":
+        return {**blocked, "reason": "AUTHORITATIVE_NAV_UNIT_VERIFICATION_REQUIRED"}
+    if not isinstance(unit_verification.get("evidence_id"), str) or not unit_verification["evidence_id"].strip():
+        return {**blocked, "reason": "NAV_UNIT_VERIFICATION_EVIDENCE_MISSING"}
+    quote_unit = quote.get("unit")
+    nav_unit = nav.get("source_unit")
+    if quote_unit != "TOMAN_PER_UNIT" or nav_unit not in {"RIAL_PER_UNIT", "TOMAN_PER_UNIT"}:
+        return {**blocked, "reason": "QUOTE_OR_NAV_UNIT_UNSUPPORTED"}
+    if unit_verification.get("verified_unit") != nav_unit:
+        return {**blocked, "reason": "NAV_UNIT_VERIFICATION_DOES_NOT_MATCH_PAYLOAD"}
+    try:
+        skew_limit = int(max_timestamp_skew_seconds)
+    except (TypeError, ValueError, OverflowError):
+        return {**blocked, "reason": "TIMESTAMP_SKEW_LIMIT_INVALID"}
+    if isinstance(max_timestamp_skew_seconds, bool) or skew_limit < 0:
+        return {**blocked, "reason": "TIMESTAMP_SKEW_LIMIT_INVALID"}
+
+    quote_stamp = _parse_aware_timestamp(quote.get("timestamp"))
+    nav_stamp = _parse_aware_timestamp(nav.get("exchange_timestamp"))
+    if quote_stamp is None or nav_stamp is None:
+        return {**blocked, "reason": "QUOTE_OR_NAV_TIMESTAMP_INVALID"}
+    skew = abs((quote_stamp - nav_stamp).total_seconds())
+    if skew > skew_limit:
+        return {**blocked, "reason": "QUOTE_NAV_TIMESTAMPS_NOT_ALIGNED",
+                "timestamp_skew_seconds": round(skew, 3)}
+
+    price = quote.get("price")
+    redemption = nav.get("redemption_value")
+    if any(isinstance(v, bool) or not isinstance(v, (int, float))
+           or not math.isfinite(v) or v <= 0 for v in (price, redemption)):
+        return {**blocked, "reason": "QUOTE_OR_NAV_VALUE_INVALID"}
+    nav_toman = redemption / 10 if nav_unit == "RIAL_PER_UNIT" else redemption
+    premium_pct = (price - nav_toman) / nav_toman * 100
+    return {
+        "status": "CALCULATED_DIAGNOSTIC_ONLY",
+        "premium_discount_pct": round(premium_pct, 6),
+        "quote_price_toman_per_unit": float(price),
+        "redemption_nav_toman_per_unit": float(nav_toman),
+        "timestamp_skew_seconds": round(skew, 3),
+        "unit_verification_evidence_id": unit_verification["evidence_id"].strip(),
+        "signal_eligible": False,
+        "execution_enabled": False,
+        "notice": "Diagnostic only; this calculation does not approve a trading signal or execution.",
+    }
