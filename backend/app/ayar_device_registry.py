@@ -30,6 +30,7 @@ class SQLiteDeviceRegistry:
         self.path = Path(path)
 
     def _connect(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
         connection = sqlite3.connect(str(self.path), timeout=10, isolation_level="IMMEDIATE")
         connection.execute("PRAGMA busy_timeout=10000")
         connection.execute("""
