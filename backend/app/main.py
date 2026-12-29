@@ -1,4 +1,6 @@
 import asyncio
+import json
+import os
 from datetime import datetime, timezone
 from fastapi import FastAPI, HTTPException, Query, Request
 from .engine import evaluate
@@ -18,12 +20,66 @@ from .risk import PositionSizeRequest, calculate_position_size, TradePlanRequest
 from .backtest import BacktestRequest, WalkForwardRequest, backtest, run_walk_forward_backtest
 from .historical_quality import CandleQualityRequest, inspect_candle_series
 from .historical_session_audit import audit_session_candles
+from .ayar_relay_ingest import MAX_ENVELOPE_BYTES, SQLiteReplayStore, accept_signed_envelope
 
 app = FastAPI(
     title="Ayyar Smart Trader API",
     version="0.4.0",
     description="Iran and global gold market data with source timestamps, stale-data protection and conservative signal evaluation.",
 )
+
+
+@app.post("/v1/ingest/ayar-observation")
+async def ingest_ayar_observation(request: Request):
+    """Accept signed, bounded AYAR relay observations; persist research-only evidence."""
+    secret_value = os.environ.get("AYAR_RELAY_HMAC_SECRET", "")
+    database_path = os.environ.get("AYAR_RELAY_DB_PATH", "")
+    if len(secret_value.encode("utf-8")) < 32 or not database_path or database_path == ":memory:":
+        raise HTTPException(
+            status_code=503,
+            detail="AYAR relay ingestion is not configured with a secret and persistent database path.",
+        )
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type != "application/json":
+        raise HTTPException(status_code=415, detail="Content-Type must be application/json.")
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > MAX_ENVELOPE_BYTES:
+                raise HTTPException(status_code=413, detail="Relay envelope is too large.")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid Content-Length.")
+    chunks = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > MAX_ENVELOPE_BYTES:
+            raise HTTPException(status_code=413, detail="Relay envelope is too large.")
+        chunks.append(chunk)
+    try:
+        envelope = json.loads(b"".join(chunks).decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise HTTPException(status_code=400, detail="Relay envelope must be valid UTF-8 JSON.")
+    result = accept_signed_envelope(
+        envelope,
+        secret=secret_value.encode("utf-8"),
+        now=datetime.now(timezone.utc),
+        replay_store=SQLiteReplayStore(database_path),
+    )
+    if result.get("reason") == "DUPLICATE_OBSERVATION":
+        status_code = 409
+    elif result.get("accepted") is True:
+        status_code = 202
+    elif result.get("reason") == "REPLAY_STORE_UNAVAILABLE":
+        status_code = 503
+    else:
+        status_code = 401 if result.get("reason") == "SIGNATURE_INVALID" else 400
+    from fastapi.responses import JSONResponse
+    return JSONResponse(status_code=status_code, content={
+        **result,
+        "signal_eligible": False,
+        "execution_enabled": False,
+    })
 
 
 @app.get("/health")
