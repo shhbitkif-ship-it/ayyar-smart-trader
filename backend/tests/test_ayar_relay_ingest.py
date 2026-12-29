@@ -106,3 +106,45 @@ def test_rejects_wrong_observation_route_for_type():
 def test_rejects_malformed_body_hash():
     envelope = make_envelope(source_body_sha256="bad")
     assert validate_envelope(envelope, secret=SECRET, now=NOW)["reason"] == "SOURCE_BODY_HASH_INVALID"
+
+
+def test_durable_replay_ledger_survives_store_recreation(tmp_path):
+    from app.ayar_relay_ingest import SQLiteReplayStore, accept_signed_envelope
+
+    envelope = make_envelope()
+    db_path = tmp_path / "replay" / "ledger.sqlite3"
+    first = accept_signed_envelope(
+        envelope, secret=SECRET, now=NOW,
+        replay_store=SQLiteReplayStore(str(db_path)),
+    )
+    assert first["accepted"] is True
+    assert first["replay_protection"] == "DURABLE_SQLITE_UNIQUE_CONSTRAINT"
+
+    # A fresh store instance simulates a process restart.
+    second = accept_signed_envelope(
+        envelope, secret=SECRET, now=NOW,
+        replay_store=SQLiteReplayStore(str(db_path)),
+    )
+    assert second["accepted"] is False
+    assert second["reason"] == "DUPLICATE_OBSERVATION"
+    assert second["signal_eligible"] is False
+    assert second["execution_enabled"] is False
+
+
+def test_durable_replay_ledger_rejects_invalid_envelope_without_recording(tmp_path):
+    from app.ayar_relay_ingest import SQLiteReplayStore, accept_signed_envelope
+
+    envelope = make_envelope()
+    envelope["payload"]["sample"] = "tampered"
+    result = accept_signed_envelope(
+        envelope, secret=SECRET, now=NOW,
+        replay_store=SQLiteReplayStore(str(tmp_path / "ledger.sqlite3")),
+    )
+    assert result["accepted"] is False
+    assert result["reason"] == "SIGNATURE_INVALID"
+
+
+def test_replay_store_requires_persistent_path():
+    from app.ayar_relay_ingest import SQLiteReplayStore
+    with pytest.raises(ValueError):
+        SQLiteReplayStore(":memory:")
