@@ -200,7 +200,17 @@ def calculate_ayar_premium_discount(
     Timestamps must be timezone-aware and closely aligned. This helper is not
     called by the live adapter; current TSETMC NAV units remain unverified.
     """
-    from .tsetmc_ayar import _parse_aware_timestamp
+    def parse_timestamp(value):
+        if not isinstance(value, str) or not value.strip():
+            return None
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            return None
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            return None
+        return parsed.astimezone(timezone.utc)
+
 
     blocked = {"status": "BLOCKED", "premium_discount_pct": None,
                "signal_eligible": False, "execution_enabled": False}
@@ -228,8 +238,8 @@ def calculate_ayar_premium_discount(
     if isinstance(max_timestamp_skew_seconds, bool) or skew_limit < 0:
         return {**blocked, "reason": "TIMESTAMP_SKEW_LIMIT_INVALID"}
 
-    quote_stamp = _parse_aware_timestamp(quote.get("timestamp"))
-    nav_stamp = _parse_aware_timestamp(nav.get("exchange_timestamp"))
+    quote_stamp = parse_timestamp(quote.get("timestamp"))
+    nav_stamp = parse_timestamp(nav.get("exchange_timestamp"))
     if quote_stamp is None or nav_stamp is None:
         return {**blocked, "reason": "QUOTE_OR_NAV_TIMESTAMP_INVALID"}
     skew = abs((quote_stamp - nav_stamp).total_seconds())
