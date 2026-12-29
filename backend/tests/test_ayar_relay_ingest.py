@@ -314,6 +314,37 @@ def test_concurrent_duplicate_envelopes_are_accepted_exactly_once(tmp_path):
     assert all(result["signal_eligible"] is False for result in results)
     assert all(result["execution_enabled"] is False for result in results)
 
+
+
+def test_concurrent_distinct_envelopes_do_not_collide(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from app.ayar_relay_ingest import SQLiteReplayStore, accept_signed_envelope
+
+    store = SQLiteReplayStore(str(tmp_path / "concurrent-distinct" / "replay.sqlite3"))
+    envelopes = [
+        make_envelope(exchange_timestamp=(NOW + timedelta(seconds=index)).isoformat())
+        for index in range(12)
+    ]
+    assert len({item["observation_id"] for item in envelopes}) == len(envelopes)
+    submissions = [item for envelope in envelopes for item in (envelope, envelope)]
+
+    def submit_once(envelope):
+        return accept_signed_envelope(
+            envelope, secret=SECRET, now=NOW, replay_store=store,
+        )
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        results = list(pool.map(submit_once, submissions))
+
+    accepted = [result for result in results if result["accepted"]]
+    duplicates = [result for result in results if result["reason"] == "DUPLICATE_OBSERVATION"]
+    assert len(accepted) == 12
+    assert len(duplicates) == 12
+    assert all(result["signal_eligible"] is False for result in results)
+    assert all(result["execution_enabled"] is False for result in results)
+    for envelope in envelopes:
+        assert store.read_observation(envelope["observation_id"]) is not None
+
     with store._connect() as connection:
         replay_count = connection.execute(
             "SELECT COUNT(*) FROM ayar_relay_replay WHERE observation_id = ?",
