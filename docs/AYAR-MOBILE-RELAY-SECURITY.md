@@ -52,7 +52,8 @@ No Android-to-Worker ingestion call is enabled. No shared secret is present in t
 
 Implemented in the repository (not deployed):
 - A persistent SQLite device registry stores 32-byte Ed25519 public keys only.
-- A single operator-provisioned pairing token can register exactly one device; token consumption and device insertion share a transaction.
+- A single operator-provisioned pairing token with a required timezone-aware expiry (`AYAR_DEVICE_PAIRING_EXPIRES_AT`) can register exactly one device; token consumption and device insertion share a transaction.
+- The registration route is `POST /v1/relay/devices/register`; it is not exposed through the Worker.
 - The FastAPI registration endpoint is bounded, accepts only the exact JSON fields, fails closed when the pairing token or persistent DB path is absent, and returns research-only flags.
 - Tests cover successful registration, restart persistence, duplicate token use, invalid token/key, missing configuration, and unexpected request fields.
 
