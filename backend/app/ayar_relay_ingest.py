@@ -306,7 +306,9 @@ class SQLiteReplayStore:
                     (observation_id,),
                 ).fetchone()
         except sqlite3.Error:
-            return None
+            # A storage/read failure is not equivalent to an absent observation.
+            # Propagate it so callers can report an unavailable audit store.
+            raise
         return json.loads(row["envelope_json"]) if row else None
 
 
