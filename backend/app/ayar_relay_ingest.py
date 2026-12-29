@@ -1,0 +1,169 @@
+"""Offline validation for signed, read-only AYAR relay envelopes.
+
+This module is deliberately not wired to FastAPI yet. Production replay
+protection requires a durable atomic store and a separately reviewed secret
+rotation/configuration path; an in-memory cache is not sufficient.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import hashlib
+import hmac
+import json
+import re
+from typing import Any
+
+AYAR_INSTRUMENT_CODE = "34144395039913458"
+ALLOWED_HOST = "cdn.tsetmc.com"
+MAX_ENVELOPE_BYTES = 1_000_000
+MAX_PAYLOAD_BYTES = 512_000
+MAX_FUTURE_SKEW_SECONDS = 30
+MAX_MESSAGE_AGE_SECONDS = 180
+
+# Observation types are tied to one fixed read-only source route each.
+ROUTE_PATTERNS = {
+    "QUOTE": re.compile(r"^/api/ClosingPrice/GetClosingPriceInfo/" + AYAR_INSTRUMENT_CODE + r"$"),
+    "NAV": re.compile(r"^/api/Fund/GetETFByInsCode/" + AYAR_INSTRUMENT_CODE + r"$"),
+    "ORDER_BOOK": re.compile(r"^/api/BestLimits/" + AYAR_INSTRUMENT_CODE + r"$"),
+    "TRADE_BATCH": re.compile(r"^/api/Trade/GetTradeHistory/" + AYAR_INSTRUMENT_CODE + r"/[0-9]{8}/false$"),
+    "DAILY_RECONCILIATION": re.compile(r"^/api/ClosingPrice/GetClosingPriceDailyList/" + AYAR_INSTRUMENT_CODE + r"/[1-9][0-9]{0,3}$"),
+}
+REQUIRED_FIELDS = {
+    "schema_version", "provider", "instrument_code", "observation_type",
+    "source_host", "source_path", "http_status", "content_type",
+    "retrieved_at", "exchange_timestamp", "response_bytes",
+    "source_body_sha256", "observation_id", "payload", "signature",
+}
+
+
+def canonical_envelope_bytes(envelope: dict[str, Any]) -> bytes:
+    """Canonical UTF-8 JSON for all fields except the detached signature."""
+    unsigned = {key: value for key, value in envelope.items() if key != "signature"}
+    return json.dumps(
+        unsigned, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        allow_nan=False,
+    ).encode("utf-8")
+
+
+def expected_observation_id(envelope: dict[str, Any]) -> str:
+    """Stable ID bound to source identity, observation type, timestamp and body."""
+    stamp = envelope.get("exchange_timestamp") or envelope.get("retrieved_at")
+    material = "|".join((
+        str(envelope.get("provider", "")),
+        str(envelope.get("instrument_code", "")),
+        str(envelope.get("observation_type", "")),
+        str(envelope.get("source_path", "")),
+        str(stamp),
+        str(envelope.get("source_body_sha256", "")),
+    ))
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
+def sign_envelope(envelope: dict[str, Any], secret: bytes) -> str:
+    if not isinstance(secret, bytes) or len(secret) < 32:
+        raise ValueError("HMAC secret must contain at least 32 bytes")
+    return hmac.new(secret, canonical_envelope_bytes(envelope), hashlib.sha256).hexdigest()
+
+
+def _parse_utc(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        return None
+    return parsed.astimezone(timezone.utc)
+
+
+def validate_envelope(
+    envelope: Any,
+    *,
+    secret: bytes,
+    now: datetime,
+    seen_observation_ids: set[str] | None = None,
+) -> dict[str, Any]:
+    """Validate an envelope offline; does not persist or claim replay safety."""
+    blocked = {"accepted": False, "signal_eligible": False, "execution_enabled": False}
+    if not isinstance(envelope, dict):
+        return {**blocked, "reason": "ENVELOPE_MUST_BE_OBJECT"}
+    if set(envelope) != REQUIRED_FIELDS:
+        return {**blocked, "reason": "ENVELOPE_FIELDS_MISSING_OR_UNKNOWN"}
+    if not isinstance(secret, bytes) or len(secret) < 32:
+        return {**blocked, "reason": "INGEST_SECRET_INVALID"}
+    if now.tzinfo is None or now.utcoffset() is None:
+        return {**blocked, "reason": "VALIDATION_TIME_MUST_BE_TIMEZONE_AWARE"}
+    try:
+        encoded = canonical_envelope_bytes(envelope)
+    except (TypeError, ValueError, UnicodeError):
+        return {**blocked, "reason": "ENVELOPE_NOT_CANONICAL_JSON"}
+    if len(encoded) > MAX_ENVELOPE_BYTES:
+        return {**blocked, "reason": "ENVELOPE_TOO_LARGE"}
+
+    signature = envelope.get("signature")
+    if not isinstance(signature, str) or not re.fullmatch(r"[0-9a-f]{64}", signature):
+        return {**blocked, "reason": "SIGNATURE_MISSING_OR_MALFORMED"}
+    expected_signature = hmac.new(secret, encoded, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(signature, expected_signature):
+        return {**blocked, "reason": "SIGNATURE_INVALID"}
+
+    if envelope["schema_version"] != "1" or envelope["provider"] != "TSETMC":
+        return {**blocked, "reason": "SCHEMA_VERSION_OR_PROVIDER_UNSUPPORTED"}
+    if envelope["instrument_code"] != AYAR_INSTRUMENT_CODE:
+        return {**blocked, "reason": "INSTRUMENT_NOT_ALLOWLISTED"}
+    observation_type = envelope["observation_type"]
+    route = ROUTE_PATTERNS.get(observation_type)
+    if route is None or not isinstance(envelope["source_path"], str) or not route.fullmatch(envelope["source_path"]):
+        return {**blocked, "reason": "OBSERVATION_ROUTE_NOT_ALLOWLISTED"}
+    if envelope["source_host"] != ALLOWED_HOST:
+        return {**blocked, "reason": "SOURCE_HOST_NOT_ALLOWLISTED"}
+    if envelope["http_status"] != 200:
+        return {**blocked, "reason": "UPSTREAM_HTTP_STATUS_NOT_ACCEPTED"}
+    content_type = envelope["content_type"]
+    if not isinstance(content_type, str) or not content_type.lower().startswith("application/json"):
+        return {**blocked, "reason": "CONTENT_TYPE_NOT_JSON"}
+    response_bytes = envelope["response_bytes"]
+    if isinstance(response_bytes, bool) or not isinstance(response_bytes, int) or not 1 <= response_bytes <= MAX_ENVELOPE_BYTES:
+        return {**blocked, "reason": "SOURCE_RESPONSE_SIZE_INVALID"}
+    body_hash = envelope["source_body_sha256"]
+    if not isinstance(body_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", body_hash):
+        return {**blocked, "reason": "SOURCE_BODY_HASH_INVALID"}
+    payload = envelope["payload"]
+    if not isinstance(payload, (dict, list)):
+        return {**blocked, "reason": "PAYLOAD_SCHEMA_INVALID"}
+    try:
+        payload_bytes = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    except (TypeError, ValueError, UnicodeError):
+        return {**blocked, "reason": "PAYLOAD_NOT_VALID_JSON"}
+    if len(payload_bytes) > MAX_PAYLOAD_BYTES:
+        return {**blocked, "reason": "PAYLOAD_TOO_LARGE"}
+
+    retrieved_at = _parse_utc(envelope["retrieved_at"])
+    if retrieved_at is None:
+        return {**blocked, "reason": "RETRIEVAL_TIMESTAMP_INVALID"}
+    age = (now.astimezone(timezone.utc) - retrieved_at).total_seconds()
+    if age < -MAX_FUTURE_SKEW_SECONDS:
+        return {**blocked, "reason": "RETRIEVAL_TIMESTAMP_IN_FUTURE"}
+    if age > MAX_MESSAGE_AGE_SECONDS:
+        return {**blocked, "reason": "ENVELOPE_STALE"}
+    exchange_timestamp = envelope["exchange_timestamp"]
+    if exchange_timestamp is not None and _parse_utc(exchange_timestamp) is None:
+        return {**blocked, "reason": "EXCHANGE_TIMESTAMP_INVALID"}
+
+    observation_id = envelope["observation_id"]
+    if not isinstance(observation_id, str) or not re.fullmatch(r"[0-9a-f]{64}", observation_id):
+        return {**blocked, "reason": "OBSERVATION_ID_INVALID"}
+    if observation_id != expected_observation_id(envelope):
+        return {**blocked, "reason": "OBSERVATION_ID_MISMATCH"}
+    if seen_observation_ids is not None and observation_id in seen_observation_ids:
+        return {**blocked, "reason": "DUPLICATE_OBSERVATION"}
+
+    return {
+        "accepted": True,
+        "reason": "VALIDATED_RESEARCH_ONLY",
+        "observation_id": observation_id,
+        "signal_eligible": False,
+        "execution_enabled": False,
+        "replay_protection": "CALLER_SUPPLIED_SEEN_SET_ONLY_NOT_DURABLE",
+    }
