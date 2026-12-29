@@ -67,6 +67,8 @@ The relay sends one JSON envelope per bounded observation batch:
 
 This is a contract example, not a live payload. The actual source path and payload schema must be validated before an observation type is accepted.
 
+For this first contract version, `payload` must be the exact JSON value decoded from those raw bytes; normalization is deferred to a separately versioned parser after archival. The receiver rejects any mismatch between `payload` and the parsed source body.
+
 The receiver requires `source_body_base64` to contain the exact upstream response bytes. It independently decodes those bytes, checks `response_bytes`, recomputes `source_body_sha256`, and confirms the source body is valid UTF-8 JSON before accepting the envelope. A normalized `payload` alone is not sufficient evidence of the original upstream response. The raw body is size-bounded and stored with the signed envelope for later audit.
 
 Signature input must be a canonical UTF-8 serialization of all envelope fields except `signature`, with deterministic key ordering and separators. HMAC-SHA256 uses a dedicated relay-to-ingest secret stored only in the relay and Railway secret stores. Compare signatures in constant time. Never place the secret in source control, logs, diagnostic output, screenshots, or the payload.
