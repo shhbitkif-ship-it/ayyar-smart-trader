@@ -55,6 +55,7 @@ def test_device_registration_rejects_expired_pairing_token(tmp_path, monkeypatch
 
 def test_device_registration_rejects_extra_fields(tmp_path, monkeypatch):
     monkeypatch.setenv("AYAR_DEVICE_PAIRING_TOKEN", PAIRING)
+    monkeypatch.setenv("AYAR_DEVICE_PAIRING_EXPIRES_AT", "2099-12-31T23:59:59Z")
     monkeypatch.setenv("AYAR_RELAY_DB_PATH", str(tmp_path / "relay.sqlite3"))
     response = TestClient(app).post("/v1/relay/devices/register", json={
         "pairing_token": PAIRING,
