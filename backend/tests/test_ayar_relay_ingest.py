@@ -230,7 +230,7 @@ def test_atomic_store_does_not_record_replay_when_envelope_insert_fails(tmp_path
 
 
 def test_rejects_source_body_hash_mismatch_even_with_valid_hmac():
-    envelope = make_envelope(source_body_base64=base64.b64encode(b'{"sample":false}').decode("ascii"))
+    envelope = make_envelope(source_body_base64=base64.b64encode(b'{"sample":null}').decode("ascii"))
     result = validate_envelope(envelope, secret=SECRET, now=NOW)
     assert result["reason"] == "SOURCE_BODY_HASH_MISMATCH"
 
