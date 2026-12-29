@@ -356,3 +356,18 @@ def test_concurrent_distinct_envelopes_do_not_collide(tmp_path):
         ).fetchone()[0]
     assert replay_count == 1
     assert observation_count == 1
+
+
+
+def test_read_observation_does_not_hide_storage_failure_as_missing(tmp_path):
+    import sqlite3
+    from app.ayar_relay_ingest import SQLiteReplayStore
+
+    store = SQLiteReplayStore(str(tmp_path / "relay.sqlite3"))
+    # Initialize the database, then remove the observations table to simulate
+    # a broken/incomplete audit store rather than a genuinely missing record.
+    with store._connect() as connection:
+        connection.execute("DROP TABLE IF EXISTS ayar_relay_observations")
+
+    with pytest.raises(sqlite3.OperationalError):
+        store.read_observation("a" * 64)
