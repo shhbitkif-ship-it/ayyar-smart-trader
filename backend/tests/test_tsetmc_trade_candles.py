@@ -374,3 +374,38 @@ def test_network_error_diagnostic_classifies_sanitized_transport_failures():
     ])
     assert bool_flag["duplicate_extra_executed_quantity_sum"] == 0
     assert bool_flag["duplicate_extra_invalid_quantity_rows"] == 0
+
+def test_daily_reconciliation_requires_both_volume_and_trade_count_to_match():
+    from app.tsetmc_trade_candles import _reconcile_daily_volume
+
+    count_mismatch = _reconcile_daily_volume(
+        {"qTotTran5J": 200, "zTotTran": 3},
+        [
+            {"qTitTran": 120, "canceled": 0},
+            {"qTitTran": 80, "canceled": 0},
+        ],
+    )
+    assert count_mismatch["volume_match"] is True
+    assert count_mismatch["trade_count_match"] is False
+    assert count_mismatch["status"] == "MISMATCH"
+
+    volume_mismatch = _reconcile_daily_volume(
+        {"qTotTran5J": 201, "zTotTran": 2},
+        [
+            {"qTitTran": 120, "canceled": 0},
+            {"qTitTran": 80, "canceled": 0},
+        ],
+    )
+    assert volume_mismatch["volume_match"] is False
+    assert volume_mismatch["trade_count_match"] is True
+    assert volume_mismatch["status"] == "MISMATCH"
+
+    unavailable = _reconcile_daily_volume(
+        {"qTotTran5J": 200, "zTotTran": 2},
+        [
+            {"qTitTran": 120, "canceled": 0},
+            {"qTitTran": 80, "canceled": "0"},
+        ],
+    )
+    assert unavailable["status"] == "UNAVAILABLE"
+
