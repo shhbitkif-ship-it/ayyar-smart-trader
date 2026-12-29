@@ -8,9 +8,6 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
-import json
-import re
-import secrets
 import sqlite3
 import uuid
 from datetime import datetime, timezone
@@ -94,6 +91,20 @@ class SQLiteDeviceRegistry:
                 )
         except DevicePairingRejected:
             raise
+        except sqlite3.IntegrityError as error:
+            # A concurrent request may win the one-time token race after both
+            # callers performed the initial read. Re-check after rollback.
+            try:
+                with self._connect() as connection:
+                    used = connection.execute(
+                        "SELECT 1 FROM ayar_relay_pairing_uses WHERE token_sha256 = ?",
+                        (token_digest,),
+                    ).fetchone()
+            except sqlite3.Error as storage_error:
+                raise DeviceRegistryUnavailable("DEVICE_REGISTRY_STORAGE_UNAVAILABLE") from storage_error
+            if used:
+                raise DevicePairingRejected("PAIRING_TOKEN_ALREADY_USED") from error
+            raise DeviceRegistryUnavailable("DEVICE_REGISTRY_STORAGE_UNAVAILABLE") from error
         except sqlite3.Error as error:
             raise DeviceRegistryUnavailable("DEVICE_REGISTRY_STORAGE_UNAVAILABLE") from error
         return {"device_id": device_id, "status": "REGISTERED"}
