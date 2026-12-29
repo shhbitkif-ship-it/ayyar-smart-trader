@@ -142,3 +142,59 @@ def test_nav_rejects_naive_retrieval_timestamp():
     result = normalize_ayar_nav(SEARCH, _nav(), datetime(2026, 12, 2, 8, 0))
     assert result["status"] == "UNAVAILABLE"
     assert result["reason"] == "RETRIEVAL_TIMESTAMP_MUST_BE_TIMEZONE_AWARE"
+
+
+
+def test_premium_discount_requires_authoritative_nav_unit_evidence():
+    from app.tsetmc_ayar_nav import calculate_ayar_premium_discount
+
+    quote = {"status": "LIVE", "instrument_code": "34144395039913458",
+             "unit": "TOMAN_PER_UNIT", "price": 70000,
+             "timestamp": NOW.isoformat()}
+    nav = {"status": "FRESH_UNITS_VERIFIED", "instrument_code": "34144395039913458",
+           "source_unit": "RIAL_PER_UNIT", "redemption_value": 700000,
+           "exchange_timestamp": NOW.isoformat()}
+    result = calculate_ayar_premium_discount(quote, nav, unit_verification={})
+    assert result["status"] == "BLOCKED"
+    assert result["reason"] == "AUTHORITATIVE_NAV_UNIT_VERIFICATION_REQUIRED"
+
+
+def test_premium_discount_converts_rial_nav_and_checks_aligned_timestamps():
+    from app.tsetmc_ayar_nav import calculate_ayar_premium_discount
+
+    quote = {"status": "LIVE", "instrument_code": "34144395039913458",
+             "unit": "TOMAN_PER_UNIT", "price": 70700,
+             "timestamp": NOW.isoformat()}
+    nav = {"status": "FRESH_UNITS_VERIFIED", "instrument_code": "34144395039913458",
+           "source_unit": "RIAL_PER_UNIT", "redemption_value": 700000,
+           "exchange_timestamp": (NOW - timedelta(seconds=60)).isoformat()}
+    proof = {"status": "AUTHORITATIVELY_VERIFIED", "verified_unit": "RIAL_PER_UNIT",
+             "evidence_id": "approved-spec-fixture"}
+    result = calculate_ayar_premium_discount(quote, nav, unit_verification=proof)
+    assert result["status"] == "CALCULATED_DIAGNOSTIC_ONLY"
+    assert result["premium_discount_pct"] == 1.0
+    assert result["redemption_nav_toman_per_unit"] == 70000
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+
+
+def test_premium_discount_blocks_unaligned_timestamps_and_unit_mismatch():
+    from app.tsetmc_ayar_nav import calculate_ayar_premium_discount
+
+    quote = {"status": "LIVE", "instrument_code": "34144395039913458",
+             "unit": "TOMAN_PER_UNIT", "price": 70700,
+             "timestamp": NOW.isoformat()}
+    nav = {"status": "FRESH_UNITS_VERIFIED", "instrument_code": "34144395039913458",
+           "source_unit": "RIAL_PER_UNIT", "redemption_value": 700000,
+           "exchange_timestamp": (NOW - timedelta(minutes=5)).isoformat()}
+    proof = {"status": "AUTHORITATIVELY_VERIFIED", "verified_unit": "RIAL_PER_UNIT",
+             "evidence_id": "approved-spec-fixture"}
+    result = calculate_ayar_premium_discount(quote, nav, unit_verification=proof)
+    assert result["status"] == "BLOCKED"
+    assert result["reason"] == "QUOTE_NAV_TIMESTAMPS_NOT_ALIGNED"
+
+    nav["exchange_timestamp"] = NOW.isoformat()
+    proof["verified_unit"] = "TOMAN_PER_UNIT"
+    result = calculate_ayar_premium_discount(quote, nav, unit_verification=proof)
+    assert result["status"] == "BLOCKED"
+    assert result["reason"] == "NAV_UNIT_VERIFICATION_DOES_NOT_MATCH_PAYLOAD"
