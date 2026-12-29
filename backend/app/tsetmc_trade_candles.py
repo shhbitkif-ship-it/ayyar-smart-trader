@@ -566,8 +566,18 @@ def _reconcile_daily_volume(daily_row, trades):
         if daily_trade_count is not None and not unknown_cancellation_count
         else None
     )
+    # A reconciliation is complete only when both independent daily
+    # aggregate dimensions agree. A matching volume must never mask a
+    # transaction-count mismatch (or vice versa).
+    if volume_match is False or trade_count_match is False:
+        reconciliation_status = "MISMATCH"
+    elif volume_match is True and trade_count_match is True:
+        reconciliation_status = "MATCH"
+    else:
+        reconciliation_status = "UNAVAILABLE"
+
     return {
-        "status": "MATCH" if volume_match is True else "MISMATCH" if volume_match is False else "UNAVAILABLE",
+        "status": reconciliation_status,
         "daily_volume_field": "qTotTran5J",
         "daily_volume": daily_volume,
         "executed_trade_quantity_sum": trade_volume_sum,
