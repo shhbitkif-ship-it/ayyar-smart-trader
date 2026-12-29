@@ -217,3 +217,26 @@ def test_premium_discount_rejects_matching_but_non_ayar_instrument_codes():
     assert result["reason"] == "QUOTE_NAV_INSTRUMENT_MISMATCH"
     assert result["signal_eligible"] is False
     assert result["execution_enabled"] is False
+
+
+def test_premium_discount_rejects_non_integer_timestamp_skew_limits():
+    from app.tsetmc_ayar_nav import calculate_ayar_premium_discount
+
+    quote = {"status": "LIVE", "instrument_code": "34144395039913458",
+             "unit": "TOMAN_PER_UNIT", "price": 70700,
+             "timestamp": NOW.isoformat()}
+    nav = {"status": "FRESH_UNITS_VERIFIED", "instrument_code": "34144395039913458",
+           "source_unit": "RIAL_PER_UNIT", "redemption_value": 700000,
+           "exchange_timestamp": NOW.isoformat()}
+    proof = {"status": "AUTHORITATIVELY_VERIFIED", "verified_unit": "RIAL_PER_UNIT",
+             "evidence_id": "approved-spec-fixture"}
+
+    for invalid_limit in (True, -1, 1.5, "180", None):
+        result = calculate_ayar_premium_discount(
+            quote, nav, unit_verification=proof,
+            max_timestamp_skew_seconds=invalid_limit,
+        )
+        assert result["status"] == "BLOCKED"
+        assert result["reason"] == "TIMESTAMP_SKEW_LIMIT_INVALID"
+        assert result["signal_eligible"] is False
+        assert result["execution_enabled"] is False
