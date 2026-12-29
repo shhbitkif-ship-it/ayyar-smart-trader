@@ -245,3 +245,12 @@ def test_rejects_invalid_source_body_base64():
     envelope = make_envelope(source_body_base64="not-base64!")
     result = validate_envelope(envelope, secret=SECRET, now=NOW)
     assert result["reason"] == "SOURCE_BODY_BASE64_INVALID"
+
+
+
+def test_rejects_normalized_payload_that_does_not_match_raw_source_body():
+    envelope = make_envelope(payload={"sample": False})
+    result = validate_envelope(envelope, secret=SECRET, now=NOW)
+    assert result["reason"] == "PAYLOAD_SOURCE_BODY_MISMATCH"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
