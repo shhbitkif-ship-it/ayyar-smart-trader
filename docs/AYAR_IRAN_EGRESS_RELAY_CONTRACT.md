@@ -58,6 +58,7 @@ The relay sends one JSON envelope per bounded observation batch:
   "exchange_timestamp": null,
   "response_bytes": 1234,
   "source_body_sha256": "<64 lowercase hex characters>",
+  "source_body_base64": "<base64 of exact upstream response bytes>",
   "observation_id": "<stable idempotency key>",
   "payload": {},
   "signature": "<hex HMAC-SHA256>"
@@ -66,6 +67,8 @@ The relay sends one JSON envelope per bounded observation batch:
 
 This is a contract example, not a live payload. The actual source path and payload schema must be validated before an observation type is accepted.
 
+The receiver requires `source_body_base64` to contain the exact upstream response bytes. It independently decodes those bytes, checks `response_bytes`, recomputes `source_body_sha256`, and confirms the source body is valid UTF-8 JSON before accepting the envelope. A normalized `payload` alone is not sufficient evidence of the original upstream response. The raw body is size-bounded and stored with the signed envelope for later audit.
+
 Signature input must be a canonical UTF-8 serialization of all envelope fields except `signature`, with deterministic key ordering and separators. HMAC-SHA256 uses a dedicated relay-to-ingest secret stored only in the relay and Railway secret stores. Compare signatures in constant time. Never place the secret in source control, logs, diagnostic output, screenshots, or the payload.
 
 The receiver must reject:
@@ -73,7 +76,7 @@ The receiver must reject:
 - unknown schema version/provider/instrument/type;
 - any source host/path outside the fixed allowlist;
 - HTTP status other than an accepted success status;
-- payload or response hash mismatch;
+- payload or source-body hash mismatch, missing raw source body, or response byte-count mismatch;
 - message timestamps outside a small configured freshness window;
 - duplicate observation IDs or replayed signed envelopes;
 - payloads exceeding strict byte/row/depth limits.
