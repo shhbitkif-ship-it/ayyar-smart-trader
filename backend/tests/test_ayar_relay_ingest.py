@@ -371,3 +371,60 @@ def test_read_observation_does_not_hide_storage_failure_as_missing(tmp_path):
 
     with pytest.raises(sqlite3.OperationalError):
         store.read_observation("a" * 64)
+
+
+
+def test_fastapi_relay_ingest_requires_explicit_persistent_configuration(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    monkeypatch.delenv("AYAR_RELAY_HMAC_SECRET", raising=False)
+    monkeypatch.delenv("AYAR_RELAY_DB_PATH", raising=False)
+    response = TestClient(app).post("/v1/ingest/ayar-observation", json={})
+    assert response.status_code == 503
+    assert response.json()["detail"].startswith("AYAR relay ingestion is not configured")
+
+
+def test_fastapi_relay_ingest_accepts_once_and_rejects_replay(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    now = datetime.now(timezone.utc)
+    stamp = now.isoformat()
+    envelope = make_envelope(retrieved_at=stamp, exchange_timestamp=stamp)
+    monkeypatch.setenv("AYAR_RELAY_HMAC_SECRET", SECRET.decode("utf-8"))
+    monkeypatch.setenv("AYAR_RELAY_DB_PATH", str(tmp_path / "relay.sqlite3"))
+    client = TestClient(app)
+
+    accepted = client.post("/v1/ingest/ayar-observation", json=envelope)
+    assert accepted.status_code == 202
+    assert accepted.json()["accepted"] is True
+    assert accepted.json()["signal_eligible"] is False
+    assert accepted.json()["execution_enabled"] is False
+
+    duplicate = client.post("/v1/ingest/ayar-observation", json=envelope)
+    assert duplicate.status_code == 409
+    assert duplicate.json()["reason"] == "DUPLICATE_OBSERVATION"
+    assert duplicate.json()["signal_eligible"] is False
+    assert duplicate.json()["execution_enabled"] is False
+
+
+def test_fastapi_relay_ingest_enforces_content_type_and_body_limit(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    monkeypatch.setenv("AYAR_RELAY_HMAC_SECRET", SECRET.decode("utf-8"))
+    monkeypatch.setenv("AYAR_RELAY_DB_PATH", "/tmp/ayar-relay-test.sqlite3")
+    client = TestClient(app)
+    wrong_type = client.post(
+        "/v1/ingest/ayar-observation",
+        content="{}",
+        headers={"content-type": "text/plain"},
+    )
+    assert wrong_type.status_code == 415
+    oversized = client.post(
+        "/v1/ingest/ayar-observation",
+        content=b" " * (1_500_001),
+        headers={"content-type": "application/json"},
+    )
+    assert oversized.status_code == 413
