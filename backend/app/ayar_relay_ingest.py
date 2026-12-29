@@ -215,6 +215,62 @@ class SQLiteReplayStore:
             return False
 
 
+    def accept_envelope_once(
+        self, observation_id: str, envelope_sha256: str,
+        accepted_at: datetime, envelope: dict[str, Any],
+    ) -> bool:
+        """Atomically persist replay key and signed research envelope in one DB."""
+        if not re.fullmatch(r"[0-9a-f]{64}", observation_id or ""):
+            raise ValueError("Invalid observation ID")
+        if not re.fullmatch(r"[0-9a-f]{64}", envelope_sha256 or ""):
+            raise ValueError("Invalid envelope hash")
+        if accepted_at.tzinfo is None or accepted_at.utcoffset() is None:
+            raise ValueError("Acceptance timestamp must be timezone-aware")
+        try:
+            serialized = json.dumps(
+                envelope, sort_keys=True, separators=(",", ":"),
+                ensure_ascii=False, allow_nan=False,
+            )
+        except (TypeError, ValueError, UnicodeError) as error:
+            raise ValueError("Envelope cannot be serialized") from error
+        import sqlite3
+        try:
+            with self._connect() as connection:
+                connection.execute("""
+                    CREATE TABLE IF NOT EXISTS ayar_relay_observations (
+                        observation_id TEXT PRIMARY KEY,
+                        accepted_at TEXT NOT NULL,
+                        envelope_sha256 TEXT NOT NULL,
+                        envelope_json TEXT NOT NULL
+                    )
+                """)
+                connection.execute(
+                    "INSERT INTO ayar_relay_replay(observation_id, accepted_at, envelope_sha256) VALUES (?, ?, ?)",
+                    (observation_id, accepted_at.astimezone(timezone.utc).isoformat(), envelope_sha256),
+                )
+                connection.execute(
+                    "INSERT INTO ayar_relay_observations(observation_id, accepted_at, envelope_sha256, envelope_json) VALUES (?, ?, ?, ?)",
+                    (observation_id, accepted_at.astimezone(timezone.utc).isoformat(), envelope_sha256, serialized),
+                )
+            return True
+        except sqlite3.IntegrityError:
+            return False
+
+    def read_observation(self, observation_id: str) -> dict[str, Any] | None:
+        """Read a previously accepted research envelope by its stable ID."""
+        import sqlite3
+        try:
+            with self._connect() as connection:
+                connection.row_factory = sqlite3.Row
+                row = connection.execute(
+                    "SELECT envelope_json FROM ayar_relay_observations WHERE observation_id = ?",
+                    (observation_id,),
+                ).fetchone()
+        except sqlite3.Error:
+            return None
+        return json.loads(row["envelope_json"]) if row else None
+
+
 def accept_signed_envelope(
     envelope: Any,
     *,
@@ -229,7 +285,11 @@ def accept_signed_envelope(
     import sqlite3
     try:
         digest = hashlib.sha256(canonical_envelope_bytes(envelope)).hexdigest()
-        inserted = replay_store.accept_once(result["observation_id"], digest, now)
+        persist = getattr(replay_store, "accept_envelope_once", None)
+        if callable(persist):
+            inserted = persist(result["observation_id"], digest, now, envelope)
+        else:
+            inserted = replay_store.accept_once(result["observation_id"], digest, now)
     except (OSError, ValueError, sqlite3.Error):
         return {
             "accepted": False,
