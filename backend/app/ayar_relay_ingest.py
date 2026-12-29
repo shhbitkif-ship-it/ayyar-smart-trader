@@ -7,6 +7,8 @@ rotation/configuration path; an in-memory cache is not sufficient.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import base64
+import binascii
 import hashlib
 import hmac
 import json
@@ -15,7 +17,8 @@ from typing import Any
 
 AYAR_INSTRUMENT_CODE = "34144395039913458"
 ALLOWED_HOST = "cdn.tsetmc.com"
-MAX_ENVELOPE_BYTES = 1_000_000
+MAX_ENVELOPE_BYTES = 1_500_000
+MAX_SOURCE_BODY_BYTES = 512_000
 MAX_PAYLOAD_BYTES = 512_000
 MAX_FUTURE_SKEW_SECONDS = 30
 MAX_MESSAGE_AGE_SECONDS = 180
@@ -32,7 +35,7 @@ REQUIRED_FIELDS = {
     "schema_version", "provider", "instrument_code", "observation_type",
     "source_host", "source_path", "http_status", "content_type",
     "retrieved_at", "exchange_timestamp", "response_bytes",
-    "source_body_sha256", "observation_id", "payload", "signature",
+    "source_body_sha256", "source_body_base64", "observation_id", "payload", "signature",
 }
 
 
@@ -129,6 +132,25 @@ def validate_envelope(
     body_hash = envelope["source_body_sha256"]
     if not isinstance(body_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", body_hash):
         return {**blocked, "reason": "SOURCE_BODY_HASH_INVALID"}
+    body_encoded = envelope["source_body_base64"]
+    if not isinstance(body_encoded, str):
+        return {**blocked, "reason": "SOURCE_BODY_MISSING"}
+    try:
+        source_body = base64.b64decode(body_encoded, validate=True)
+    except (binascii.Error, ValueError):
+        return {**blocked, "reason": "SOURCE_BODY_BASE64_INVALID"}
+    if not source_body or len(source_body) > MAX_SOURCE_BODY_BYTES:
+        return {**blocked, "reason": "SOURCE_BODY_SIZE_INVALID"}
+    if len(source_body) != response_bytes:
+        return {**blocked, "reason": "SOURCE_BODY_BYTE_COUNT_MISMATCH"}
+    if hashlib.sha256(source_body).hexdigest() != body_hash:
+        return {**blocked, "reason": "SOURCE_BODY_HASH_MISMATCH"}
+    try:
+        decoded_source = json.loads(source_body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return {**blocked, "reason": "SOURCE_BODY_NOT_VALID_JSON"}
+    if not isinstance(decoded_source, (dict, list)):
+        return {**blocked, "reason": "SOURCE_BODY_JSON_SHAPE_INVALID"}
     payload = envelope["payload"]
     if not isinstance(payload, (dict, list)):
         return {**blocked, "reason": "PAYLOAD_SCHEMA_INVALID"}
