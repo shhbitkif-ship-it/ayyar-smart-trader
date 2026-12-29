@@ -160,6 +160,10 @@ def validate_envelope(
         return {**blocked, "reason": "PAYLOAD_NOT_VALID_JSON"}
     if len(payload_bytes) > MAX_PAYLOAD_BYTES:
         return {**blocked, "reason": "PAYLOAD_TOO_LARGE"}
+    # Keep ingestion lossless: until a separately versioned parser is
+    # introduced, payload must be the exact JSON value in the raw source body.
+    if payload != decoded_source:
+        return {**blocked, "reason": "PAYLOAD_SOURCE_BODY_MISMATCH"}
 
     retrieved_at = _parse_utc(envelope["retrieved_at"])
     if retrieved_at is None:
