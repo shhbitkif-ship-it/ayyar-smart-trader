@@ -254,3 +254,38 @@ def test_rejects_normalized_payload_that_does_not_match_raw_source_body():
     assert result["reason"] == "PAYLOAD_SOURCE_BODY_MISMATCH"
     assert result["signal_eligible"] is False
     assert result["execution_enabled"] is False
+
+
+
+@pytest.mark.parametrize("observation_type,source_path", [
+    ("QUOTE", "/api/ClosingPrice/GetClosingPriceInfo/34144395039913458"),
+    ("NAV", "/api/Fund/GetETFByInsCode/34144395039913458"),
+    ("ORDER_BOOK", "/api/BestLimits/34144395039913458"),
+    ("TRADE_BATCH", "/api/Trade/GetTradeHistory/34144395039913458/20261229/false"),
+    ("DAILY_RECONCILIATION", "/api/ClosingPrice/GetClosingPriceDailyList/34144395039913458/30"),
+])
+def test_each_observation_type_accepts_only_its_reviewed_route(observation_type, source_path):
+    envelope = make_envelope(observation_type=observation_type, source_path=source_path)
+    result = validate_envelope(envelope, secret=SECRET, now=NOW)
+    assert result["accepted"] is True
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+
+
+@pytest.mark.parametrize("observation_type,source_path", [
+    ("QUOTE", "/api/ClosingPrice/GetClosingPriceInfo/34144395039913458/"),
+    ("QUOTE", "/api/ClosingPrice/GetClosingPriceInfo/34144395039913458?x=1"),
+    ("QUOTE", "/api/ClosingPrice/GetClosingPriceInfo/34144395039913459"),
+    ("NAV", "/api/Fund/GetETFByInsCode/34144395039913458/extra"),
+    ("ORDER_BOOK", "/api/BestLimits/34144395039913458?depth=10"),
+    ("TRADE_BATCH", "/api/Trade/GetTradeHistory/34144395039913458/2026122/false"),
+    ("TRADE_BATCH", "/api/Trade/GetTradeHistory/34144395039913458/20261229/true"),
+    ("DAILY_RECONCILIATION", "/api/ClosingPrice/GetClosingPriceDailyList/34144395039913458/0"),
+])
+def test_rejects_route_suffix_query_and_parameter_variants(observation_type, source_path):
+    envelope = make_envelope(observation_type=observation_type, source_path=source_path)
+    result = validate_envelope(envelope, secret=SECRET, now=NOW)
+    assert result["accepted"] is False
+    assert result["reason"] == "OBSERVATION_ROUTE_NOT_ALLOWLISTED"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
