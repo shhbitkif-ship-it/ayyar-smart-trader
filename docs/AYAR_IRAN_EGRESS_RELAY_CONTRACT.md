@@ -124,6 +124,7 @@ Do not create a generic fetch endpoint. Do not expose the HMAC secret to Android
 - Replay and duplicate idempotency.
 - Stale, future, naive and malformed timestamps.
 - Wrong instrument, provider, source host, source path and observation type.
+- Route allowlist boundary cases: query strings, trailing slashes, extra path segments, wrong instrument code, invalid trade date/mode and invalid daily-history limits.
 - Oversized request, oversized trade batch, malformed JSON and schema drift.
 - Empty HTTP 200 response distinguished from network failure and legitimate no-trade session.
 - Wrong source-body hash and mismatched payload metadata.
