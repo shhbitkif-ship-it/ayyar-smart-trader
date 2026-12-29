@@ -254,7 +254,20 @@ class SQLiteReplayStore:
                 )
             return True
         except sqlite3.IntegrityError:
-            return False
+            # Treat only the replay-key uniqueness conflict as a duplicate.
+            # Other integrity failures (e.g. schema/constraint failures) must
+            # fail closed as storage errors, not masquerade as harmless replays.
+            try:
+                with self._connect() as connection:
+                    exists = connection.execute(
+                        "SELECT 1 FROM ayar_relay_replay WHERE observation_id = ?",
+                        (observation_id,),
+                    ).fetchone()
+            except sqlite3.Error:
+                raise
+            if exists:
+                return False
+            raise
 
     def read_observation(self, observation_id: str) -> dict[str, Any] | None:
         """Read a previously accepted research envelope by its stable ID."""
