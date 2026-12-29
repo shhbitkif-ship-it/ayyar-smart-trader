@@ -226,10 +226,11 @@ def accept_signed_envelope(
     result = validate_envelope(envelope, secret=secret, now=now)
     if not result.get("accepted"):
         return result
+    import sqlite3
     try:
         digest = hashlib.sha256(canonical_envelope_bytes(envelope)).hexdigest()
         inserted = replay_store.accept_once(result["observation_id"], digest, now)
-    except (OSError, ValueError):
+    except (OSError, ValueError, sqlite3.Error):
         return {
             "accepted": False,
             "reason": "REPLAY_STORE_UNAVAILABLE",
