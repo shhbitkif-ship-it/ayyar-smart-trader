@@ -167,3 +167,87 @@ def validate_envelope(
         "execution_enabled": False,
         "replay_protection": "CALLER_SUPPLIED_SEEN_SET_ONLY_NOT_DURABLE",
     }
+
+
+class SQLiteReplayStore:
+    """Durable atomic replay ledger; configure its path on persistent storage.
+
+    Accepted IDs are retained (not automatically purged), so process restarts
+    and concurrent requests cannot re-accept an already committed envelope.
+    """
+
+    def __init__(self, path: str):
+        from pathlib import Path
+        if not isinstance(path, str) or not path.strip() or path == ":memory:":
+            raise ValueError("A persistent SQLite file path is required")
+        self.path = Path(path)
+
+    def _connect(self):
+        import sqlite3
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        connection = sqlite3.connect(str(self.path), timeout=10, isolation_level="IMMEDIATE")
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS ayar_relay_replay (
+                observation_id TEXT PRIMARY KEY,
+                accepted_at TEXT NOT NULL,
+                envelope_sha256 TEXT NOT NULL
+            )
+        """)
+        return connection
+
+    def accept_once(self, observation_id: str, envelope_sha256: str, accepted_at: datetime) -> bool:
+        """Atomically record an ID. False means it was already accepted."""
+        if not re.fullmatch(r"[0-9a-f]{64}", observation_id or ""):
+            raise ValueError("Invalid observation ID")
+        if not re.fullmatch(r"[0-9a-f]{64}", envelope_sha256 or ""):
+            raise ValueError("Invalid envelope hash")
+        if accepted_at.tzinfo is None or accepted_at.utcoffset() is None:
+            raise ValueError("Acceptance timestamp must be timezone-aware")
+        import sqlite3
+        try:
+            with self._connect() as connection:
+                connection.execute(
+                    "INSERT INTO ayar_relay_replay(observation_id, accepted_at, envelope_sha256) VALUES (?, ?, ?)",
+                    (observation_id, accepted_at.astimezone(timezone.utc).isoformat(), envelope_sha256),
+                )
+            return True
+        except sqlite3.IntegrityError:
+            return False
+
+
+def accept_signed_envelope(
+    envelope: Any,
+    *,
+    secret: bytes,
+    now: datetime,
+    replay_store: SQLiteReplayStore,
+) -> dict[str, Any]:
+    """Validate then atomically persist replay ID; research-only acceptance."""
+    result = validate_envelope(envelope, secret=secret, now=now)
+    if not result.get("accepted"):
+        return result
+    try:
+        digest = hashlib.sha256(canonical_envelope_bytes(envelope)).hexdigest()
+        inserted = replay_store.accept_once(result["observation_id"], digest, now)
+    except (OSError, ValueError):
+        return {
+            "accepted": False,
+            "reason": "REPLAY_STORE_UNAVAILABLE",
+            "signal_eligible": False,
+            "execution_enabled": False,
+        }
+    if not inserted:
+        return {
+            "accepted": False,
+            "reason": "DUPLICATE_OBSERVATION",
+            "signal_eligible": False,
+            "execution_enabled": False,
+        }
+    return {
+        "accepted": True,
+        "reason": "ACCEPTED_RESEARCH_ONLY",
+        "observation_id": result["observation_id"],
+        "signal_eligible": False,
+        "execution_enabled": False,
+        "replay_protection": "DURABLE_SQLITE_UNIQUE_CONSTRAINT",
+    }
