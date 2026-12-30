@@ -2785,6 +2785,89 @@ export default {
   },
   async fetch(request, env) {
     const url=new URL(request.url);
+
+    // Narrow, authenticated-by-payload relay bridge to the separately hosted
+    // FastAPI backend. Never accept caller-supplied origins or arbitrary paths.
+    const deviceObservationMatch=url.pathname.match(/^\\/v1\\/relay\\/devices\\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\\/observations$/i);
+    const deviceRegistrationPath=url.pathname==="/v1/relay/devices/register";
+    const deviceObservationPath=/^\\/v1\\/relay\\/devices\\/[^/]+\\/observations$/.test(url.pathname);
+    if(deviceRegistrationPath||deviceObservationPath) {
+      if(request.method!=="POST") return json({error:"Method not allowed",
+        signal_eligible:false,execution_enabled:false},405);
+      if(url.search||url.hash) return json({error:"Query parameters are not accepted",
+        signal_eligible:false,execution_enabled:false},400);
+      if(deviceObservationPath&&!deviceObservationMatch)
+        return json({error:"Device ID path is invalid",
+          signal_eligible:false,execution_enabled:false},400);
+      const contentType=(request.headers.get("content-type")||"").split(";",1)[0].trim().toLowerCase();
+      if(contentType!=="application/json") return json({error:"Content-Type must be application/json",
+        signal_eligible:false,execution_enabled:false},415);
+      const maxBytes=deviceRegistrationPath?8192:1_500_000;
+      const rawLength=request.headers.get("content-length");
+      if(rawLength!==null&&(!/^\\d+$/.test(rawLength)||Number(rawLength)>maxBytes))
+        return json({error:"Relay request size is invalid or too large",
+          signal_eligible:false,execution_enabled:false},413);
+      if(!request.body) return json({error:"Relay request body is required",
+        signal_eligible:false,execution_enabled:false},400);
+      const reader=request.body.getReader();
+      const chunks=[];
+      let total=0;
+      try {
+        while(true) {
+          const {done,value}=await reader.read();
+          if(done) break;
+          total+=value.byteLength;
+          if(total>maxBytes) {
+            await reader.cancel();
+            return json({error:"Relay request body is too large",
+              signal_eligible:false,execution_enabled:false},413);
+          }
+          chunks.push(value);
+        }
+      } catch {
+        return json({error:"Relay request body could not be read",
+          signal_eligible:false,execution_enabled:false},400);
+      }
+      const body=new Uint8Array(total);
+      let offset=0;
+      for(const chunk of chunks) { body.set(chunk,offset); offset+=chunk.byteLength; }
+      let backendOrigin;
+      try {
+        backendOrigin=new URL(env?.AYAR_BACKEND_ORIGIN||"");
+      } catch {
+        return json({status:"UNAVAILABLE",error:"AYAR backend origin is not configured",
+          signal_eligible:false,execution_enabled:false},503);
+      }
+      if(backendOrigin.protocol!=="https:"||!backendOrigin.hostname||
+        backendOrigin.username||backendOrigin.password||
+        backendOrigin.pathname!=="/"||backendOrigin.search||backendOrigin.hash)
+        return json({status:"UNAVAILABLE",error:"AYAR backend origin must be a plain HTTPS origin",
+          signal_eligible:false,execution_enabled:false},503);
+      const targetPath=deviceRegistrationPath
+        ?"/v1/relay/devices/register"
+        :url.pathname;
+      try {
+        const upstream=await fetch(new URL(targetPath,backendOrigin.origin).toString(),{
+          method:"POST",
+          headers:{"content-type":"application/json","accept":"application/json"},
+          body,
+          redirect:"manual",
+          signal:AbortSignal.timeout(10000)
+        });
+        if(upstream.status>=300&&upstream.status<400)
+          return json({status:"UNAVAILABLE",error:"Backend redirect was refused",
+            signal_eligible:false,execution_enabled:false},502);
+        const responseHeaders=new Headers({
+          "content-type":upstream.headers.get("content-type")||"application/json",
+          "cache-control":"no-store",
+          "x-content-type-options":"nosniff"
+        });
+        return new Response(upstream.body,{status:upstream.status,headers:responseHeaders});
+      } catch {
+        return json({status:"UNAVAILABLE",error:"AYAR backend relay request failed",
+          signal_eligible:false,execution_enabled:false},502);
+      }
+    }
     if(request.method==="OPTIONS") return new Response(null,{headers:{
       "access-control-allow-origin":"*","access-control-allow-methods":"GET,POST,OPTIONS",
       "access-control-allow-headers":"content-type,authorization",
