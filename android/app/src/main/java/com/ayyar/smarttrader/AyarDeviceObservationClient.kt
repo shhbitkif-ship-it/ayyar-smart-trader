@@ -61,8 +61,8 @@ class AyarDeviceObservationClient(
             .put("source_body_base64", Base64.encodeToString(sourceBody, Base64.NO_WRAP))
             .put("observation_id", observationId)
             .put("payload", payload)
-            .put("signature", "")
 
+        // The backend canonicalizes every field except the detached signature.
         envelope.put("signature", identity.signCanonicalJson(envelope))
         val response = postEnvelope(deviceId, envelope.toString())
         val accepted = response.optBoolean("accepted", false)
