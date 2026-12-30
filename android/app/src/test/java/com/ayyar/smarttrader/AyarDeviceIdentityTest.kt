@@ -54,4 +54,15 @@ class AyarDeviceIdentityTest {
     fun canonicalJsonRejectsNonFiniteNumbers() {
         AyarDeviceIdentity.canonicalJson(Double.NaN)
     }
+    @Test
+    fun canonicalJsonMatchesCrossLanguageGoldenVector() {
+        val value = JSONObject(
+            """{"z":"پسته","a":[1,1.0,0.0001,0.00001,1e15,1e16],"nested":{"b":"line\\nbreak","a":"slash/quote\\\""}}"""
+        )
+        assertEquals(
+            """{"a":[1,1.0,0.0001,1e-05,1000000000000000.0,1e+16],"nested":{"a":"slash/quote\\\"","b":"line\\nbreak"},"z":"پسته"}""",
+            AyarDeviceIdentity.canonicalJson(value)
+        )
+    }
+
 }
