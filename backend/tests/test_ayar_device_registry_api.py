@@ -64,3 +64,37 @@ def test_device_registration_rejects_extra_fields(tmp_path, monkeypatch):
         "backend_url": "https://attacker.example",
     })
     assert response.status_code == 400
+
+
+
+def test_device_revocation_requires_operator_token_and_revokes_key(tmp_path, monkeypatch):
+    from app.ayar_device_registry import SQLiteDeviceRegistry
+
+    admin = "operator-admin-token-that-is-at-least-32-bytes"
+    monkeypatch.setenv("AYAR_DEVICE_ADMIN_TOKEN", admin)
+    monkeypatch.setenv("AYAR_RELAY_DB_PATH", str(tmp_path / "relay.sqlite3"))
+    registry = SQLiteDeviceRegistry(str(tmp_path / "relay.sqlite3"))
+    registered = registry.register_once(
+        pairing_token=PAIRING,
+        expected_token=PAIRING,
+        public_key_b64=PUBLIC_KEY,
+    )
+    client = TestClient(app)
+
+    denied = client.post(f"/v1/relay/devices/{registered['device_id']}/revoke")
+    assert denied.status_code == 401
+
+    revoked = client.post(
+        f"/v1/relay/devices/{registered['device_id']}/revoke",
+        headers={"X-AYAR-Admin-Token": admin},
+    )
+    assert revoked.status_code == 200
+    assert revoked.json()["status"] == "REVOKED"
+    assert registry.get_active_public_key(registered["device_id"]) is None
+
+
+def test_device_revocation_fails_closed_without_admin_configuration(tmp_path, monkeypatch):
+    monkeypatch.delenv("AYAR_DEVICE_ADMIN_TOKEN", raising=False)
+    monkeypatch.setenv("AYAR_RELAY_DB_PATH", str(tmp_path / "relay.sqlite3"))
+    response = TestClient(app).post("/v1/relay/devices/device-unknown/revoke")
+    assert response.status_code == 503
