@@ -110,3 +110,16 @@ def test_ed25519_rejects_malformed_signature(signature):
 
 def test_ed25519_rejects_invalid_public_key_length():
     assert verify_device_signature({"signature": base64.b64encode(bytes(64)).decode()}, b"short") is False
+
+
+
+def test_revoked_device_key_is_no_longer_active(tmp_path):
+    registry = SQLiteDeviceRegistry(str(tmp_path / "registry.sqlite3"))
+    registered = registry.register_once(
+        pairing_token=PAIRING, expected_token=PAIRING,
+        public_key_b64=PUBLIC_KEY, now=NOW,
+    )
+    assert registry.get_active_public_key(registered["device_id"]) == bytes(range(32))
+    assert registry.revoke(registered["device_id"], now=NOW) is True
+    assert registry.get_active_public_key(registered["device_id"]) is None
+    assert registry.revoke(registered["device_id"], now=NOW) is False
