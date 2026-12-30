@@ -315,14 +315,6 @@ class SQLiteReplayStore:
         try:
             with self._connect() as connection:
                 connection.row_factory = sqlite3.Row
-                connection.execute("""
-                    CREATE TABLE IF NOT EXISTS ayar_relay_observations (
-                        observation_id TEXT PRIMARY KEY,
-                        accepted_at TEXT NOT NULL,
-                        envelope_sha256 TEXT NOT NULL,
-                        envelope_json TEXT NOT NULL
-                    )
-                """)
                 row = connection.execute(
                     "SELECT envelope_json FROM ayar_relay_observations WHERE observation_id = ?",
                     (observation_id,),
