@@ -156,3 +156,21 @@ def verify_device_signature(envelope: dict[str, Any], public_key: bytes) -> bool
         return True
     except (ValueError, base64.binascii.Error, InvalidSignature, DevicePairingRejected):
         return False
+
+
+    def revoke(self, device_id: str, *, now: datetime | None = None) -> bool:
+        """Revoke an enrolled device; subsequent key lookups return no key."""
+        if not isinstance(device_id, str) or not device_id or len(device_id) > 64:
+            return False
+        timestamp = now or datetime.now(timezone.utc)
+        if timestamp.tzinfo is None or timestamp.utcoffset() is None:
+            raise ValueError("Revocation timestamp must be timezone-aware")
+        try:
+            with self._connect() as connection:
+                cursor = connection.execute(
+                    "UPDATE ayar_relay_devices SET revoked_at = ? WHERE device_id = ? AND revoked_at IS NULL",
+                    (timestamp.astimezone(timezone.utc).isoformat(), device_id),
+                )
+                return cursor.rowcount == 1
+        except sqlite3.Error as error:
+            raise DeviceRegistryUnavailable("DEVICE_REGISTRY_STORAGE_UNAVAILABLE") from error
