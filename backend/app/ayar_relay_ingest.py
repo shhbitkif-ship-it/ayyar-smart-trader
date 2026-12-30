@@ -13,7 +13,7 @@ import hashlib
 import hmac
 import json
 import re
-from typing import Any
+from typing import Any, Callable
 
 AYAR_INSTRUMENT_CODE = "34144395039913458"
 ALLOWED_HOST = "cdn.tsetmc.com"
@@ -83,18 +83,24 @@ def _parse_utc(value: Any) -> datetime | None:
 def validate_envelope(
     envelope: Any,
     *,
-    secret: bytes,
+    secret: bytes | None,
     now: datetime,
     seen_observation_ids: set[str] | None = None,
+    signature_verifier: Callable[[dict[str, Any]], bool] | None = None,
 ) -> dict[str, Any]:
     """Validate an envelope offline; does not persist or claim replay safety."""
     blocked = {"accepted": False, "signal_eligible": False, "execution_enabled": False}
     if not isinstance(envelope, dict):
         return {**blocked, "reason": "ENVELOPE_MUST_BE_OBJECT"}
-    if set(envelope) != REQUIRED_FIELDS:
+    expected_fields = REQUIRED_FIELDS if signature_verifier is None else REQUIRED_FIELDS | {"device_id"}
+    if set(envelope) != expected_fields:
         return {**blocked, "reason": "ENVELOPE_FIELDS_MISSING_OR_UNKNOWN"}
-    if not isinstance(secret, bytes) or len(secret) < 32:
+    if signature_verifier is None and (not isinstance(secret, bytes) or len(secret) < 32):
         return {**blocked, "reason": "INGEST_SECRET_INVALID"}
+    if signature_verifier is not None:
+        device_id = envelope.get("device_id")
+        if not isinstance(device_id, str) or not device_id or len(device_id) > 64:
+            return {**blocked, "reason": "DEVICE_ID_INVALID"}
     if now.tzinfo is None or now.utcoffset() is None:
         return {**blocked, "reason": "VALIDATION_TIME_MUST_BE_TIMEZONE_AWARE"}
     try:
@@ -104,12 +110,20 @@ def validate_envelope(
     if len(encoded) > MAX_ENVELOPE_BYTES:
         return {**blocked, "reason": "ENVELOPE_TOO_LARGE"}
 
-    signature = envelope.get("signature")
-    if not isinstance(signature, str) or not re.fullmatch(r"[0-9a-f]{64}", signature):
-        return {**blocked, "reason": "SIGNATURE_MISSING_OR_MALFORMED"}
-    expected_signature = hmac.new(secret, encoded, hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(signature, expected_signature):
-        return {**blocked, "reason": "SIGNATURE_INVALID"}
+    if signature_verifier is not None:
+        try:
+            verified = signature_verifier(envelope)
+        except Exception:
+            verified = False
+        if verified is not True:
+            return {**blocked, "reason": "DEVICE_SIGNATURE_INVALID"}
+    else:
+        signature = envelope.get("signature")
+        if not isinstance(signature, str) or not re.fullmatch(r"[0-9a-f]{64}", signature):
+            return {**blocked, "reason": "SIGNATURE_MISSING_OR_MALFORMED"}
+        expected_signature = hmac.new(secret, encoded, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(signature, expected_signature):
+            return {**blocked, "reason": "SIGNATURE_INVALID"}
 
     if envelope["schema_version"] != "1" or envelope["provider"] != "TSETMC":
         return {**blocked, "reason": "SCHEMA_VERSION_OR_PROVIDER_UNSUPPORTED"}
@@ -348,6 +362,54 @@ def accept_signed_envelope(
     return {
         "accepted": True,
         "reason": "ACCEPTED_RESEARCH_ONLY",
+        "observation_id": result["observation_id"],
+        "signal_eligible": False,
+        "execution_enabled": False,
+        "replay_protection": "DURABLE_SQLITE_UNIQUE_CONSTRAINT",
+    }
+
+
+def accept_device_signed_envelope(
+    envelope: Any,
+    *,
+    registry: Any,
+    replay_store: SQLiteReplayStore,
+    now: datetime,
+) -> dict[str, Any]:
+    """Verify an enrolled Ed25519 device, validate source data, and persist once."""
+    blocked = {"accepted": False, "signal_eligible": False, "execution_enabled": False}
+    if not isinstance(envelope, dict):
+        return {**blocked, "reason": "ENVELOPE_MUST_BE_OBJECT"}
+    device_id = envelope.get("device_id")
+    if not isinstance(device_id, str) or not device_id or len(device_id) > 64:
+        return {**blocked, "reason": "DEVICE_ID_INVALID"}
+    try:
+        public_key = registry.get_active_public_key(device_id)
+    except Exception:
+        return {**blocked, "reason": "DEVICE_REGISTRY_UNAVAILABLE"}
+    if public_key is None:
+        return {**blocked, "reason": "DEVICE_UNKNOWN_OR_REVOKED"}
+    from .ayar_device_registry import verify_device_signature
+    result = validate_envelope(
+        envelope, secret=None, now=now,
+        signature_verifier=lambda candidate: verify_device_signature(candidate, public_key),
+    )
+    if not result.get("accepted"):
+        return result
+    import sqlite3
+    try:
+        digest = hashlib.sha256(canonical_envelope_bytes(envelope)).hexdigest()
+        inserted = replay_store.accept_envelope_once(
+            result["observation_id"], digest, now, envelope,
+        )
+    except (OSError, ValueError, sqlite3.Error):
+        return {**blocked, "reason": "REPLAY_STORE_UNAVAILABLE"}
+    if not inserted:
+        return {**blocked, "reason": "DUPLICATE_OBSERVATION"}
+    return {
+        "accepted": True,
+        "reason": "ACCEPTED_DEVICE_RESEARCH_ONLY",
+        "device_id": device_id,
         "observation_id": result["observation_id"],
         "signal_eligible": False,
         "execution_enabled": False,
