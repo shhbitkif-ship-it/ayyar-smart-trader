@@ -18,6 +18,14 @@ class AyarDeviceObservationClientTest {
     }
 
     @Test
+    fun relayResponseMustDeclareJsonContentType() {
+        assertEquals(true, AyarDeviceObservationClient.isJsonContentType("application/json"))
+        assertEquals(true, AyarDeviceObservationClient.isJsonContentType("Application/JSON; charset=utf-8"))
+        assertEquals(false, AyarDeviceObservationClient.isJsonContentType("text/plain"))
+        assertEquals(false, AyarDeviceObservationClient.isJsonContentType(null))
+    }
+
+    @Test
     fun quoteRouteIsFixedToAyarInstrument() {
         assertEquals(
             "/api/ClosingPrice/GetClosingPriceInfo/34144395039913458",
