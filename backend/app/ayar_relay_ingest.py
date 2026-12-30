@@ -138,7 +138,7 @@ def validate_envelope(
     if envelope["http_status"] != 200:
         return {**blocked, "reason": "UPSTREAM_HTTP_STATUS_NOT_ACCEPTED"}
     content_type = envelope["content_type"]
-    if not isinstance(content_type, str) or not content_type.lower().startswith("application/json"):
+    if not isinstance(content_type, str) or content_type.split(";", 1)[0].strip().lower() != "application/json":
         return {**blocked, "reason": "CONTENT_TYPE_NOT_JSON"}
     response_bytes = envelope["response_bytes"]
     if isinstance(response_bytes, bool) or not isinstance(response_bytes, int) or not 1 <= response_bytes <= MAX_ENVELOPE_BYTES:
