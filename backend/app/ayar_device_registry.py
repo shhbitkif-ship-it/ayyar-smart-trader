@@ -8,11 +8,15 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import json
 import sqlite3
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 
 class DeviceRegistryUnavailable(RuntimeError):
@@ -120,3 +124,35 @@ class SQLiteDeviceRegistry:
             return bytes(row[0]) if row else None
         except sqlite3.Error as error:
             raise DeviceRegistryUnavailable("DEVICE_REGISTRY_STORAGE_UNAVAILABLE") from error
+
+
+def canonical_device_message(envelope: dict[str, Any]) -> bytes:
+    """Canonical JSON bytes authenticated by a registered device key."""
+    if not isinstance(envelope, dict) or "signature" not in envelope:
+        raise DevicePairingRejected("DEVICE_ENVELOPE_INVALID")
+    unsigned = {key: value for key, value in envelope.items() if key != "signature"}
+    try:
+        return json.dumps(
+            unsigned, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+            allow_nan=False,
+        ).encode("utf-8")
+    except (TypeError, ValueError, UnicodeError) as error:
+        raise DevicePairingRejected("DEVICE_ENVELOPE_NOT_CANONICAL_JSON") from error
+
+
+def verify_device_signature(envelope: dict[str, Any], public_key: bytes) -> bool:
+    """Verify a detached Ed25519 signature against a 32-byte registered key."""
+    if not isinstance(public_key, bytes) or len(public_key) != 32:
+        return False
+    signature_value = envelope.get("signature") if isinstance(envelope, dict) else None
+    if not isinstance(signature_value, str) or len(signature_value) > 128:
+        return False
+    try:
+        signature = base64.b64decode(signature_value, validate=True)
+        if len(signature) != 64:
+            return False
+        message = canonical_device_message(envelope)
+        Ed25519PublicKey.from_public_bytes(public_key).verify(signature, message)
+        return True
+    except (ValueError, base64.binascii.Error, InvalidSignature, DevicePairingRejected):
+        return False
