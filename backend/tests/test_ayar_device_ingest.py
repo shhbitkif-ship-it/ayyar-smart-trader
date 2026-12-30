@@ -126,3 +126,17 @@ def test_rejects_duplicate_device_observation_across_store_instances(tmp_path):
     assert second["reason"] == "DUPLICATE_OBSERVATION"
     assert second["signal_eligible"] is False
     assert second["execution_enabled"] is False
+
+
+def test_rejects_jsonp_content_type_even_with_valid_device_signature(tmp_path):
+    private, _, registry, device_id, path = setup_device(tmp_path)
+    envelope = build_device_envelope(
+        private, device_id, content_type="application/jsonp",
+    )
+    result = accept_device_signed_envelope(
+        envelope, registry=registry, replay_store=SQLiteReplayStore(path), now=NOW,
+    )
+    assert result["accepted"] is False
+    assert result["reason"] == "CONTENT_TYPE_NOT_JSON"
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
