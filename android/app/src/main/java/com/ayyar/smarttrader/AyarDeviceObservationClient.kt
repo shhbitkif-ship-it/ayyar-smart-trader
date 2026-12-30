@@ -100,6 +100,12 @@ class AyarDeviceObservationClient(
         try {
             connection.outputStream.use { it.write(body) }
             val status = connection.responseCode
+            val responseContentType = connection.getHeaderField("Content-Type")
+            if (status in 200..299) {
+                check(isJsonContentType(responseContentType)) {
+                    "Relay response Content-Type must be application/json"
+                }
+            }
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val responseText = stream?.use { input ->
                 val output = ByteArrayOutputStream()
@@ -131,6 +137,9 @@ class AyarDeviceObservationClient(
         const val CONNECT_TIMEOUT_MS = 8000
         const val READ_TIMEOUT_MS = 10000
         private val DEVICE_ID_PATTERN = Regex("^[A-Za-z0-9_-]{16,128}$")
+
+        internal fun isJsonContentType(value: String?): Boolean =
+            value?.substringBefore(';')?.trim()?.equals("application/json", ignoreCase = true) == true
 
         internal fun sha256Hex(bytes: ByteArray): String =
             MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") {
