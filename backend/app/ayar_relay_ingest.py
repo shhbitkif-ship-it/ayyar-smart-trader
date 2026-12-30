@@ -1,8 +1,8 @@
-"""Offline validation for signed, read-only AYAR relay envelopes.
+"""Validation and durable ingestion for signed, read-only AYAR relay envelopes.
 
-This module is deliberately not wired to FastAPI yet. Production replay
-protection requires a durable atomic store and a separately reviewed secret
-rotation/configuration path; an in-memory cache is not sufficient.
+Server-to-server HMAC and enrolled-device Ed25519 signatures are supported.
+Both paths persist accepted observations with a durable atomic replay ledger;
+all accepted data remains research-only.
 """
 from __future__ import annotations
 
@@ -315,6 +315,14 @@ class SQLiteReplayStore:
         try:
             with self._connect() as connection:
                 connection.row_factory = sqlite3.Row
+                connection.execute("""
+                    CREATE TABLE IF NOT EXISTS ayar_relay_observations (
+                        observation_id TEXT PRIMARY KEY,
+                        accepted_at TEXT NOT NULL,
+                        envelope_sha256 TEXT NOT NULL,
+                        envelope_json TEXT NOT NULL
+                    )
+                """)
                 row = connection.execute(
                     "SELECT envelope_json FROM ayar_relay_observations WHERE observation_id = ?",
                     (observation_id,),
