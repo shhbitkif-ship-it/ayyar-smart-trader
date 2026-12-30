@@ -146,7 +146,7 @@ def test_canonical_device_message_matches_cross_language_golden_vector():
     import json
 
     value = json.loads(
-        r'{"z":"پسته","a":[1,1.0,0.0001,0.00001,1e15,1e16],"nested":{"b":"line\\nbreak","a":"slash/value"}}'
+        r'{"z":"پسته","a":[1,1.0,0.0001,0.00001,1e15,1e16],"nested":{"b":"line\nbreak","a":"slash/value"}}'
     )
     expected = (
         '{"a":[1,1.0,0.0001,1e-05,1000000000000000.0,1e+16],'
