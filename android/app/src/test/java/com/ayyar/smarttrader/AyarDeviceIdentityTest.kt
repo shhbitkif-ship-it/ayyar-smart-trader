@@ -38,6 +38,6 @@ class AyarDeviceIdentityTest {
 
     @Test(expected = IllegalArgumentException::class)
     fun canonicalJsonRejectsNonFiniteNumbers() {
-        AyarDeviceIdentity.canonicalJson(JSONObject().put("bad", Double.NaN))
+        AyarDeviceIdentity.canonicalJson(Double.NaN)
     }
 }
