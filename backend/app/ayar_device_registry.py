@@ -147,8 +147,10 @@ class SQLiteDeviceRegistry:
 
 def canonical_device_message(envelope: dict[str, Any]) -> bytes:
     """Canonical JSON bytes authenticated by a registered device key."""
-    if not isinstance(envelope, dict) or "signature" not in envelope:
+    if not isinstance(envelope, dict):
         raise DevicePairingRejected("DEVICE_ENVELOPE_INVALID")
+    # Signing callers canonicalize the unsigned envelope before adding the
+    # detached signature; verification uses the same bytes after removing it.
     unsigned = {key: value for key, value in envelope.items() if key != "signature"}
     try:
         return json.dumps(
