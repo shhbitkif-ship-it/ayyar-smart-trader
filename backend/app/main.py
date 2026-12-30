@@ -85,6 +85,33 @@ async def register_ayar_relay_device(request: Request):
     }
 
 
+@app.post("/v1/relay/devices/{device_id}/revoke")
+async def revoke_ayar_relay_device(device_id: str, request: Request):
+    """Revoke a registered relay device using a separately provisioned operator token."""
+    admin_token = os.environ.get("AYAR_DEVICE_ADMIN_TOKEN", "")
+    supplied_token = request.headers.get("x-ayar-admin-token", "")
+    if len(admin_token.encode("utf-8")) < 32:
+        raise HTTPException(status_code=503, detail="Device administration is not configured.")
+    import hmac
+    if not hmac.compare_digest(supplied_token, admin_token):
+        raise HTTPException(status_code=401, detail="Device administration authorization failed.")
+    database_path = os.environ.get("AYAR_RELAY_DB_PATH", "")
+    if not database_path or database_path == ":memory:":
+        raise HTTPException(status_code=503, detail="Persistent device registry is unavailable.")
+    try:
+        revoked = SQLiteDeviceRegistry(database_path).revoke(device_id)
+    except DeviceRegistryUnavailable as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    if not revoked:
+        raise HTTPException(status_code=404, detail="Active device was not found.")
+    return {
+        "device_id": device_id,
+        "status": "REVOKED",
+        "signal_eligible": False,
+        "execution_enabled": False,
+    }
+
+
 @app.post("/v1/ingest/ayar-observation")
 async def ingest_ayar_observation(request: Request):
     """Accept signed, bounded AYAR relay observations; persist research-only evidence."""
