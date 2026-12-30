@@ -1,6 +1,7 @@
 package com.ayyar.smarttrader
 
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -21,10 +22,12 @@ class AyarDevicePairingClient(
         require(pairingToken.toByteArray(Charsets.UTF_8).size >= 32) {
             "A valid one-time pairing token is required"
         }
-        val endpoint = URL(apiBaseUrl.trimEnd('/') + "/v1/relay/devices/register")
-        require(endpoint.protocol == "https" && endpoint.userInfo == null &&
-            endpoint.query == null && endpoint.ref == null
+        val origin = URL(apiBaseUrl)
+        require(origin.protocol == "https" && origin.userInfo == null &&
+            origin.query == null && origin.ref == null &&
+            (origin.path.isNullOrEmpty() || origin.path == "/")
         ) { "Device registration requires a clean HTTPS API origin" }
+        val endpoint = URL(origin, "/v1/relay/devices/register")
 
         val body = registrationBody(pairingToken, identity.publicKeyBase64())
             .toByteArray(Charsets.UTF_8)
@@ -45,9 +48,17 @@ class AyarDevicePairingClient(
             val stream = if (statusCode in 200..299) connection.inputStream
                 else connection.errorStream
             val response = stream?.use { input ->
-                val bytes = input.readNBytes(MAX_RESPONSE_BYTES + 1)
-                require(bytes.size <= MAX_RESPONSE_BYTES) { "Pairing response is too large" }
-                bytes.toString(Charsets.UTF_8)
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    if (output.size() + count > MAX_RESPONSE_BYTES) {
+                        error("Pairing response is too large")
+                    }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray().toString(Charsets.UTF_8)
             }.orEmpty()
             check(statusCode in 200..299) { "Device registration rejected (HTTP $statusCode)" }
 
