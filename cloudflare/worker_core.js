@@ -2788,9 +2788,9 @@ export default {
 
     // Narrow, authenticated-by-payload relay bridge to the separately hosted
     // FastAPI backend. Never accept caller-supplied origins or arbitrary paths.
-    const deviceObservationMatch=url.pathname.match(/^\\/v1\\/relay\\/devices\\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\\/observations$/i);
+    const deviceObservationMatch=url.pathname.match(/^\/v1\/relay\/devices\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/observations$/i);
     const deviceRegistrationPath=url.pathname==="/v1/relay/devices/register";
-    const deviceObservationPath=/^\\/v1\\/relay\\/devices\\/[^/]+\\/observations$/.test(url.pathname);
+    const deviceObservationPath=/^\/v1\/relay\/devices\/[^/]+\/observations$/.test(url.pathname);
     if(deviceRegistrationPath||deviceObservationPath) {
       if(request.method!=="POST") return json({error:"Method not allowed",
         signal_eligible:false,execution_enabled:false},405);
