@@ -2,9 +2,12 @@ import base64
 from datetime import datetime, timezone
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from app.ayar_device_registry import (
     DevicePairingRejected, DeviceRegistryUnavailable, SQLiteDeviceRegistry,
+    canonical_device_message, verify_device_signature,
 )
 
 PAIRING = "one-time-pairing-token-that-is-at-least-32-bytes"
@@ -67,3 +70,43 @@ def test_rejects_naive_registration_time(tmp_path):
 def test_registry_requires_persistent_path():
     with pytest.raises(ValueError):
         SQLiteDeviceRegistry(":memory:")
+
+
+
+def _device_keypair():
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    return private_key, public_key
+
+
+def test_ed25519_signature_verifies_for_registered_device_key():
+    private_key, public_key = _device_keypair()
+    envelope = {"device_id": "device-1", "observation_id": "abc123", "value": 654321}
+    envelope["signature"] = base64.b64encode(
+        private_key.sign(canonical_device_message(envelope))
+    ).decode("ascii")
+    assert verify_device_signature(envelope, public_key) is True
+
+
+def test_ed25519_rejects_tampered_payload_and_wrong_device_key():
+    private_key, public_key = _device_keypair()
+    _, other_public_key = _device_keypair()
+    envelope = {"device_id": "device-1", "observation_id": "abc123", "value": 654321}
+    envelope["signature"] = base64.b64encode(
+        private_key.sign(canonical_device_message(envelope))
+    ).decode("ascii")
+    tampered = {**envelope, "value": 654322}
+    assert verify_device_signature(tampered, public_key) is False
+    assert verify_device_signature(envelope, other_public_key) is False
+
+
+@pytest.mark.parametrize("signature", ["", "not-base64!", base64.b64encode(b"short").decode()])
+def test_ed25519_rejects_malformed_signature(signature):
+    assert verify_device_signature({"device_id": "device-1", "signature": signature}, bytes(range(32))) is False
+
+
+def test_ed25519_rejects_invalid_public_key_length():
+    assert verify_device_signature({"signature": base64.b64encode(bytes(64)).decode()}, b"short") is False
