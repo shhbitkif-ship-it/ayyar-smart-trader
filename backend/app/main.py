@@ -20,7 +20,10 @@ from .risk import PositionSizeRequest, calculate_position_size, TradePlanRequest
 from .backtest import BacktestRequest, WalkForwardRequest, backtest, run_walk_forward_backtest
 from .historical_quality import CandleQualityRequest, inspect_candle_series
 from .historical_session_audit import audit_session_candles
-from .ayar_relay_ingest import MAX_ENVELOPE_BYTES, SQLiteReplayStore, accept_signed_envelope
+from .ayar_relay_ingest import (
+    MAX_ENVELOPE_BYTES, SQLiteReplayStore, accept_signed_envelope,
+    accept_device_signed_envelope,
+)
 from .ayar_device_registry import (
     DevicePairingRejected, DeviceRegistryUnavailable, SQLiteDeviceRegistry,
 )
@@ -110,6 +113,65 @@ async def revoke_ayar_relay_device(device_id: str, request: Request):
         "signal_eligible": False,
         "execution_enabled": False,
     }
+
+
+@app.post("/v1/relay/devices/{device_id}/observations")
+async def ingest_ayar_device_observation(device_id: str, request: Request):
+    """Accept read-only observations signed by an enrolled Ed25519 device."""
+    database_path = os.environ.get("AYAR_RELAY_DB_PATH", "")
+    if not database_path or database_path == ":memory:":
+        raise HTTPException(status_code=503, detail="Persistent device registry is unavailable.")
+    if not device_id or len(device_id) > 64:
+        raise HTTPException(status_code=400, detail="Device ID is invalid.")
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type != "application/json":
+        raise HTTPException(status_code=415, detail="Content-Type must be application/json.")
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > MAX_ENVELOPE_BYTES:
+                raise HTTPException(status_code=413, detail="Relay envelope is too large.")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid Content-Length.")
+    chunks = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > MAX_ENVELOPE_BYTES:
+            raise HTTPException(status_code=413, detail="Relay envelope is too large.")
+        chunks.append(chunk)
+    try:
+        envelope = json.loads(b"".join(chunks).decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise HTTPException(status_code=400, detail="Relay envelope must be valid UTF-8 JSON.")
+    if not isinstance(envelope, dict) or envelope.get("device_id") != device_id:
+        raise HTTPException(status_code=400, detail="Path and signed device ID must match.")
+    try:
+        result = accept_device_signed_envelope(
+            envelope,
+            registry=SQLiteDeviceRegistry(database_path),
+            replay_store=SQLiteReplayStore(database_path),
+            now=datetime.now(timezone.utc),
+        )
+    except DeviceRegistryUnavailable as error:
+        raise HTTPException(status_code=503, detail="Device registry is unavailable.") from error
+    reason = result.get("reason")
+    if reason == "DUPLICATE_OBSERVATION":
+        status_code = 409
+    elif result.get("accepted") is True:
+        status_code = 202
+    elif reason in {"REPLAY_STORE_UNAVAILABLE", "DEVICE_REGISTRY_UNAVAILABLE"}:
+        status_code = 503
+    elif reason in {"DEVICE_UNKNOWN_OR_REVOKED", "DEVICE_SIGNATURE_INVALID"}:
+        status_code = 401
+    else:
+        status_code = 400
+    from fastapi.responses import JSONResponse
+    return JSONResponse(status_code=status_code, content={
+        **result,
+        "signal_eligible": False,
+        "execution_enabled": False,
+    })
 
 
 @app.post("/v1/ingest/ayar-observation")
