@@ -58,10 +58,25 @@ Implemented in the repository (not deployed):
 - Tests cover successful registration, restart persistence, duplicate token use, invalid token/key, missing configuration, and unexpected request fields.
 
 Still not implemented:
-- Ed25519 observation signature verification and signed-observation ingestion.
-- Device revocation endpoint and operator rotation/re-pairing procedure.
+- Signed-observation ingestion that composes device signature verification with the full TSETMC envelope validation and durable replay store.
+- Device pairing-token brute-force throttling, admin-token rotation/re-pairing procedure, and operational audit controls.
 - Worker fixed-path proxy and backend-origin binding.
 - Android Keystore key generation and registration UI/client.
 - Rate limiting and end-to-end Worker-to-test-backend verification.
 
 The registration endpoint alone does not establish a trusted data relay. Do not configure `AYAR_DEVICE_PAIRING_TOKEN`, expose the endpoint through the Worker, or enable mobile ingestion until the remaining controls and end-to-end tests are complete and explicitly approved.
+
+
+## Follow-up implementation (2026-12-30)
+
+Implemented in the repository (not deployed):
+- Added a pinned `cryptography` dependency and an Ed25519 detached-signature verifier. It verifies canonical JSON bytes (all envelope fields except `signature`) against the registered 32-byte public key.
+- Added tests for valid signatures, payload tampering, wrong public keys, malformed signatures, and invalid key lengths.
+- Added persistent device revocation in SQLite. Revoked keys are no longer returned by active-key lookup.
+- Added an operator-authenticated revocation endpoint, guarded by a separately provisioned `AYAR_DEVICE_ADMIN_TOKEN`; it is not exposed through the Worker.
+- Added API tests for authorized/unauthorized revocation and fail-closed behavior when admin configuration is absent.
+
+Important remaining gate:
+- The Ed25519 verifier is currently a tested primitive, not yet connected to a complete signed-observation ingest route. The existing HMAC ingestion endpoint remains server-to-server only; do not send mobile device signatures to it.
+- No Worker proxy, Android Keystore signer, rate limiter, or end-to-end relay has been implemented.
+- No pairing/admin secrets have been configured and no deployment has been performed.
