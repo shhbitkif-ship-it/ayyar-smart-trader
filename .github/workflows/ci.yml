@@ -548,3 +548,18 @@ jobs:
           result["elapsed_ms"] = round((time.monotonic() - started) * 1000)
           print("TSE_WEBGW_DIAGNOSTIC", json.dumps(result, ensure_ascii=False))
           PY
+
+
+  tsetmc-official-rest-discovery:
+    name: Probe official TSETMC REST documentation
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Probe official docs host and discover OpenAPI schema
+        run: python scripts/probe_tsetmc_official_rest_docs.py
