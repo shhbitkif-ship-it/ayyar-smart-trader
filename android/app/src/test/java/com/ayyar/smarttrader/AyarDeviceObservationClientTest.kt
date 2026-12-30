@@ -21,6 +21,7 @@ class AyarDeviceObservationClientTest {
     fun relayResponseMustDeclareJsonContentType() {
         assertEquals(true, AyarDeviceObservationClient.isJsonContentType("application/json"))
         assertEquals(true, AyarDeviceObservationClient.isJsonContentType("Application/JSON; charset=utf-8"))
+        assertEquals(false, AyarDeviceObservationClient.isJsonContentType("application/jsonp"))
         assertEquals(false, AyarDeviceObservationClient.isJsonContentType("text/plain"))
         assertEquals(false, AyarDeviceObservationClient.isJsonContentType(null))
     }
