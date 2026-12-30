@@ -24,6 +24,26 @@ class AyarDeviceIdentity(
     companion object {
         const val DEFAULT_ALIAS = "ayyar.relay.ed25519.v1"
 
+        private fun canonicalNumber(value: Number): String {
+            val raw = value.toString()
+            val doubleValue = value.toDouble()
+            require(doubleValue.isFinite()) { "Non-finite JSON number" }
+            if (doubleValue == 0.0 && raw.startsWith("-")) return "-0.0"
+            if (value is Byte || value is Short || value is Int || value is Long) return raw
+
+            // Match Python json.dumps(float): plain decimal for exponents -4..15.
+            val decimal = java.math.BigDecimal(raw).stripTrailingZeros()
+            val exponent = decimal.precision() - decimal.scale() - 1
+            if (exponent in -4..15) {
+                val plain = decimal.toPlainString()
+                return if (plain.contains(".")) plain else "$plain.0"
+            }
+            val mantissa = decimal.movePointLeft(exponent).stripTrailingZeros().toPlainString()
+            val sign = if (exponent >= 0) "+" else "-"
+            val digits = kotlin.math.abs(exponent).toString().padStart(2, '0')
+            return "${mantissa}e${sign}${digits}"
+        }
+
         fun canonicalJson(value: Any?): String = when (value) {
             null, JSONObject.NULL -> "null"
             is JSONObject -> {
@@ -37,14 +57,7 @@ class AyarDeviceIdentity(
             ) { index -> canonicalJson(value.get(index)) }
             is String -> JSONObject.quote(value)
             is Boolean -> value.toString()
-            is Number -> {
-                val doubleValue = value.toDouble()
-                require(doubleValue.isFinite()) { "Non-finite JSON number" }
-                when (value) {
-                    is Byte, is Short, is Int, is Long -> value.toString()
-                    else -> java.math.BigDecimal(value.toString()).stripTrailingZeros().toPlainString()
-                }
-            }
+            is Number -> canonicalNumber(value)
             else -> throw IllegalArgumentException("Unsupported canonical JSON value")
         }
     }
