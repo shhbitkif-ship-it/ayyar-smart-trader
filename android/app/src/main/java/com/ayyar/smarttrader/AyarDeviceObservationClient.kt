@@ -27,7 +27,7 @@ class AyarDeviceObservationClient(
     ): Submission {
         require(deviceId.isNotBlank()) { "Registered device ID is required" }
         require(httpStatus == 200) { "Only successful TSETMC responses can be relayed" }
-        require(contentType?.lowercase()?.startsWith("application/json") == true) {
+        require(isJsonContentType(contentType)) {
             "TSETMC response must be JSON"
         }
         require(sourceBody.isNotEmpty() && sourceBody.size <= MAX_SOURCE_BODY_BYTES) {
