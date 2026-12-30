@@ -36,6 +36,20 @@ class AyarDeviceIdentityTest {
         assertTrue(encoded.contains("\"fraction\":1.25"))
     }
 
+    @Test
+    fun canonicalJsonMatchesBackendFloatNotation() {
+        val value = JSONObject()
+            .put("wholeFloat", 1.0)
+            .put("smallPlain", 0.0001)
+            .put("smallExponent", 0.00001)
+            .put("largePlain", 1.0e15)
+            .put("largeExponent", 1.0e16)
+        assertEquals(
+            """{"largeExponent":1e+16,"largePlain":1000000000000000.0,"smallExponent":1e-05,"smallPlain":0.0001,"wholeFloat":1.0}""",
+            AyarDeviceIdentity.canonicalJson(value)
+        )
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun canonicalJsonRejectsNonFiniteNumbers() {
         AyarDeviceIdentity.canonicalJson(Double.NaN)
