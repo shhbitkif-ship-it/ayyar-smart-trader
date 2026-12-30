@@ -105,7 +105,12 @@ def test_rejects_stale_device_observation_before_persistence(tmp_path):
         envelope, registry=registry, replay_store=SQLiteReplayStore(path), now=NOW,
     )
     assert result["reason"] == "ENVELOPE_STALE"
-    assert SQLiteReplayStore(path).read_observation(envelope["observation_id"]) is None
+    with SQLiteReplayStore(path)._connect() as connection:
+        count = connection.execute(
+            "SELECT COUNT(*) FROM ayar_relay_replay WHERE observation_id = ?",
+            (envelope["observation_id"],),
+        ).fetchone()[0]
+    assert count == 0
 
 
 def test_rejects_duplicate_device_observation_across_store_instances(tmp_path):
