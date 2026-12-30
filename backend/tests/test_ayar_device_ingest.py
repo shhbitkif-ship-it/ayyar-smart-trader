@@ -140,3 +140,16 @@ def test_rejects_jsonp_content_type_even_with_valid_device_signature(tmp_path):
     assert result["reason"] == "CONTENT_TYPE_NOT_JSON"
     assert result["signal_eligible"] is False
     assert result["execution_enabled"] is False
+
+
+def test_canonical_device_message_matches_cross_language_golden_vector():
+    import json
+
+    value = json.loads(
+        r'{"z":"پسته","a":[1,1.0,0.0001,0.00001,1e15,1e16],"nested":{"b":"line\\nbreak","a":"slash/quote\\""}}'
+    )
+    expected = (
+        '{"a":[1,1.0,0.0001,1e-05,1000000000000000.0,1e+16],'
+        '"nested":{"a":"slash/quote\\"","b":"line\\nbreak"},"z":"پسته"}'
+    ).encode("utf-8")
+    assert canonical_device_message(value) == expected
