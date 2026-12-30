@@ -80,3 +80,22 @@ Important remaining gate:
 - The Ed25519 verifier is currently a tested primitive, not yet connected to a complete signed-observation ingest route. The existing HMAC ingestion endpoint remains server-to-server only; do not send mobile device signatures to it.
 - No Worker proxy, Android Keystore signer, rate limiter, or end-to-end relay has been implemented.
 - No pairing/admin secrets have been configured and no deployment has been performed.
+
+
+## Follow-up implementation (2026-12-30, Cloudflare bridge)
+
+Implemented in the repository (not deployed):
+- FastAPI now exposes POST /v1/relay/devices/{device_id}/observations. It resolves only active registered Ed25519 public keys, verifies the signature over the canonical envelope, reuses the strict TSETMC host/path/body/freshness checks, and persists the accepted envelope with the durable replay ledger.
+- Unknown/revoked devices, invalid signatures, stale/future data, malformed source metadata, and duplicate observations are rejected. The response always sets signal_eligible=false and execution_enabled=false.
+- Cloudflare Worker now proxies only POST /v1/relay/devices/register and UUID-scoped POST /v1/relay/devices/{device_id}/observations to AYAR_BACKEND_ORIGIN.
+- The Worker accepts only a plain HTTPS origin, enforces route-specific streaming body limits, strips caller headers other than JSON content type, refuses redirects, applies a 10-second upstream timeout, and never accepts a caller-supplied target URL.
+- The Worker deliberately does not proxy the privileged device-revocation route.
+- Added Worker tests for exact destination paths, byte-preserving forwarding, non-HTTPS/invalid origin rejection, method/query/body-size checks, redirect refusal, and keeping revocation private.
+
+Not yet complete / not approved for production:
+- Set AYAR_BACKEND_ORIGIN in the Cloudflare Worker environment only after an operator confirms the actual backend's HTTPS origin. It is not configured in source and no deployment has been performed.
+- Configure Cloudflare edge rate limits for the registration path before exposing it. The one-time pairing token must be short-lived, high-entropy, and provisioned out-of-band; the API currently enforces expiry and one-time use but does not itself provide brute-force throttling.
+- Configure the backend's persistent AYAR_RELAY_DB_PATH and short-lived AYAR_DEVICE_PAIRING_TOKEN plus AYAR_DEVICE_PAIRING_EXPIRES_AT only during an approved pairing window. Never place these values in the Worker source, Android app, or repository.
+- Android Keystore key generation, pairing client, signed-observation submission, and an end-to-end Worker-to-test-backend test are still outstanding.
+- The Worker proxy is a code path only; CI success does not prove a live backend is reachable or configured.
+- Mobile observations remain research-only. No signals, trades, or execution are authorized.
