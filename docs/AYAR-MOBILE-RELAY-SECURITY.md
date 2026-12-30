@@ -99,3 +99,22 @@ Not yet complete / not approved for production:
 - Android Keystore key generation, pairing client, signed-observation submission, and an end-to-end Worker-to-test-backend test are still outstanding.
 - The Worker proxy is a code path only; CI success does not prove a live backend is reachable or configured.
 - Mobile observations remain research-only. No signals, trades, or execution are authorized.
+
+
+## Verification update (2026-12-30, CI run 1857)
+
+Verified on the current pull-request head:
+- Android `testDebugUnitTest` and `assembleDebug` completed successfully.
+- Backend test suite completed successfully: 572 passed.
+- Cloudflare Worker tests completed successfully.
+- Railway Docker image build/smoke test completed successfully; this is a build check only and did not deploy a service.
+- Shared Kotlin/Python canonical-JSON golden vector passed in both test suites, covering Persian text, nested keys, escaped newline, integer/float forms, and Python-compatible exponent formatting.
+- Android and backend now require the exact JSON media type (parameters such as charset are allowed); `application/jsonp` is rejected.
+
+Still blocked:
+- CI diagnostics continue to resolve DNS for `cdn.tsetmc.com` but time out on TCP/443 to all returned addresses. TLS and HTTP therefore cannot be tested from the runner. The `webgw.tse.ir` instrument-search probe also times out.
+- Historical-candle and executed-trade diagnostics report source unavailable at instrument search; successful workflow completion means the diagnostic ran, not that market data was retrieved.
+- No physical Android device test has verified Keystore Ed25519 generation/signing on API 33+, and no live registration or signed observation has been sent through a configured Worker/backend.
+- Production API smoke tests remain skipped. No production configuration, pairing secrets, deployment, signal eligibility, or execution has been enabled.
+
+The debug APK and Android unit-test report were produced as CI artifacts only; no installation is requested or required at this stage.
