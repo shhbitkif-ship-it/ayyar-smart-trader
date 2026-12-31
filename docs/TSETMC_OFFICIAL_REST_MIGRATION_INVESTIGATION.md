@@ -53,3 +53,21 @@ The new official host `api.tsetmc.com` has not yet been independently verified f
 - No new live-data success is claimed.
 - Signal eligibility and execution remain disabled; fail-closed WAIT/NO_TRADE behavior must remain in force.
 - No deployment or app installation is required for this investigation.
+
+
+## CI discovery result — 2026-12-30
+
+The new read-only discovery workflow completed in GitHub Actions run 3 (run ID 52798337704), and the main CI workflow completed in run 1861 (run ID 52798337626), both for PR head 26efcdd169de7e4293759e42993bf7c0bbbe4a93.
+
+Observed from the GitHub-hosted runner:
+- DNS for `api.tsetmc.com` succeeded and resolved to `212.16.75.250`.
+- TCP/443 to that address timed out.
+- HTTPS requests to `/docs/`, `/openapi.json`, `/swagger.json`, and `/swagger/v1/swagger.json` all timed out.
+- No OpenAPI schema or HTTP response was obtained. This is a transport reachability failure, not evidence that these paths are invalid or that the service requires authentication.
+- The legacy `cdn.tsetmc.com` probe in the same CI run resolved three addresses; TCP/443 timed out to all three. TLS and HTTP were not reached.
+- The independent `webgw.tse.ir` instrument-search probe also timed out at the network layer.
+- Backend tests passed: 572 passed, 1 warning. The workflow's Docker build/smoke test, Android debug APK build, and Cloudflare Worker tests completed successfully; production API smoke tests were skipped because no production deployment is configured.
+
+Interpretation: the official REST host has now been independently probed from GitHub Actions, and the same pre-HTTP connectivity failure is observed there. This strengthens the diagnosis of a runner-to-Iran-network-path reachability problem, but does not identify which network operator or policy is responsible. It does not prove that the API is down or that access from an Iran-based client/mobile network fails.
+
+Next gate: do not implement a guessed adapter. Obtain the official OpenAPI contract and a sanitized AYAR response through an authorized reachable read-only route, then validate identity, timestamps, units, and coverage before shadow comparison. Until then all signal and execution gates remain disabled.
