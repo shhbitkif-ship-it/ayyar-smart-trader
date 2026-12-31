@@ -950,15 +950,18 @@ private fun fetchAyarQuoteFromServer(): AyarQuoteUi {
     try {
         if (connection.responseCode !in 200..299) throw IllegalStateException("AYAR HTTP " + connection.responseCode)
         val root = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+        val status = root.optString("status", "UNAVAILABLE")
         val rawPrice = if (root.isNull("price")) null else root.optDouble("price")
-        val price = if (rawPrice != null && rawPrice.isFinite() && rawPrice > 0)
+        // A server response may retain a historical/reference value while its
+        // status is STALE, PARTIAL or UNAVAILABLE. Never render it as a quote.
+        val price = if (status == "LIVE" && rawPrice != null && rawPrice.isFinite() && rawPrice > 0)
             String.format(Locale.US, "%,.2f", rawPrice) else "—"
         return AyarQuoteUi(
             root.optString("name", "صندوق طلای عیار"),
             price,
             root.optString("unit", "تومان/واحد"),
             root.optString("source", "TSETMC"),
-            root.optString("status", "UNAVAILABLE"),
+            status,
             root.optString("timestamp", "—"),
             root.optString("notice", "")
         )
