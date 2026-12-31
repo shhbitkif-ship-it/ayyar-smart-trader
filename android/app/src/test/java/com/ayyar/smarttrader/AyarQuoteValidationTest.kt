@@ -69,6 +69,10 @@ class AyarQuoteValidationTest {
 
         val unknown = evaluate(state = "")
         assertEquals("MARKET_STATE_UNKNOWN", unknown.status)
+
+        val explicitlyNotPermitted = evaluate(state = "غیرمجاز")
+        assertEquals("MARKET_STATE_UNKNOWN", explicitlyNotPermitted.status)
+        assertNull(explicitlyNotPermitted.priceToman)
     }
 
     @Test fun acceptsFreshQuoteAtAgeBoundaryAndRejectsBeyondIt() {
