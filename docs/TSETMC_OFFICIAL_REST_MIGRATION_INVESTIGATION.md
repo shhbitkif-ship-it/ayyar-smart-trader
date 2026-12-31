@@ -33,7 +33,7 @@ Therefore no endpoint paths, authentication scheme, response fields, or data sem
 
 The previously recorded CI probes for `cdn.tsetmc.com` and `webgw.tse.ir` failed at TCP connection establishment from GitHub-hosted runners. That is a network-path failure before TLS/HTTP; it is not evidence that an endpoint path, request headers, JSON parser, or API authentication is wrong.
 
-The new official host `api.tsetmc.com` has not yet been independently verified from the CI runner. Do not treat the old-host timeout as proof that the new official host is unreachable.
+The new official host `api.tsetmc.com` was independently probed from the CI runner on 2026-12-30; DNS succeeded but TCP/443 timed out. See the CI discovery result below.
 
 ## Required migration gates
 
@@ -71,3 +71,18 @@ Observed from the GitHub-hosted runner:
 Interpretation: the official REST host has now been independently probed from GitHub Actions, and the same pre-HTTP connectivity failure is observed there. This strengthens the diagnosis of a runner-to-Iran-network-path reachability problem, but does not identify which network operator or policy is responsible. It does not prove that the API is down or that access from an Iran-based client/mobile network fails.
 
 Next gate: do not implement a guessed adapter. Obtain the official OpenAPI contract and a sanitized AYAR response through an authorized reachable read-only route, then validate identity, timestamps, units, and coverage before shadow comparison. Until then all signal and execution gates remain disabled.
+
+
+## Free-source fallback review — 2026-12-31
+
+A public AYAR page at `https://alanchand.com/gold-fund/ayar` was reviewed as a candidate display source. The page identifies the instrument as صندوق طلای عیار مفید / عیار and displays a timestamp, price, and exchange-derived market statistics. Its methodology page states that prices for stocks, gold ETFs, and commodity-exchange data come from the official Tehran Stock Exchange / Iran Mercantile Exchange sources, and that these categories are updated every five minutes during market hours.
+
+Important limitation: the same methodology page explicitly says automatic, high-volume data retrieval is available only through its API. The API page advertises a three-day free trial followed by paid subscription. Therefore:
+- Do not scrape the public HTML page on a schedule or treat it as a free public API.
+- Do not use the paid API or start a trial without explicit user approval.
+- The page is an aggregator of official exchange data, not an independent second market-data authority; it may be useful for human cross-checking, but it does not independently validate TSETMC values.
+- Do not parse search-engine snippets or cached page text as live quotes.
+
+A community read-only TSETMC MCP implementation was also reviewed. It calls the same legacy TSETMC public endpoints and documents that some networks are blocked and an Iran-exit proxy may be needed. This is not a distinct source and does not solve the runner's TCP timeout by itself. No proxy, paid host, or new service is to be configured without explicit approval.
+
+Decision: no alternative free, documented, authorized machine-readable AYAR quote feed has yet been established. Preserve the fail-closed design. Next engineering step is to keep the existing Android direct-read path isolated and add provider-independent contract tests/diagnostics only; a real mobile-path response or an official authorized feed is still required before any live-data adapter can be accepted.
