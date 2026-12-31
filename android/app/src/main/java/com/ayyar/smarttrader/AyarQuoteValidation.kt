@@ -70,7 +70,7 @@ object AyarQuoteValidation {
         }
 
         val allowed = instrumentState.contains("مجاز") &&
-            listOf("ممنوع", "متوقف", "تعلیق").none { instrumentState.contains(it) }
+            listOf("غیرمجاز", "ممنوع", "متوقف", "تعلیق").none { instrumentState.contains(it) }
         if (!allowed) {
             return AyarQuoteValidationResult(
                 status = "MARKET_STATE_UNKNOWN",
