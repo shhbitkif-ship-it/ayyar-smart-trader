@@ -20,6 +20,8 @@ API_BASES = (
     "https://cdn8.tsetmc.com/api",
     "https://tsetmc.com/api",
 )
+# Backward-compatible primary base for modules that share TSETMC parsing helpers.
+API_BASE = API_BASES[0]
 SYMBOL = "عیار"
 EXPECTED_NAME_PART = "عیار"
 MAX_AGE_SECONDS = 180
