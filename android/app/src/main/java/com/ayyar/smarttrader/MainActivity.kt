@@ -971,43 +971,62 @@ private fun fetchAyarQuoteFromServer(): AyarQuoteUi {
 }
 
 private fun fetchAyarQuoteDirectFromPhone(): AyarQuoteUi {
-    val base = "https://cdn.tsetmc.com/api"
+    // Follow the same read-only CDN failover pattern used by community TSETMC
+    // clients: primary CDN, known numbered nodes, then the root host.
+    val apiBases = listOf(
+        "https://cdn.tsetmc.com/api",
+        "https://cdn4.tsetmc.com/api",
+        "https://cdn8.tsetmc.com/api",
+        "https://tsetmc.com/api"
+    )
+    val allowedHosts = setOf("cdn.tsetmc.com", "cdn4.tsetmc.com", "cdn8.tsetmc.com", "tsetmc.com")
     val headers = mapOf(
         "Accept" to "application/json",
-        "User-Agent" to "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36"
+        "User-Agent" to "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36",
+        "Referer" to "https://www.tsetmc.com/",
+        "Origin" to "https://www.tsetmc.com"
     )
     fun getJson(path: String): JSONObject {
         require(path.startsWith("/Instrument/GetInstrumentSearch/") ||
             path.matches(Regex("/ClosingPrice/GetClosingPriceInfo/[0-9]{17}"))) {
             "مسیر TSETMC در فهرست مجاز نیست."
         }
-        val url = URL(base + path)
-        require(url.protocol == "https" && url.host == "cdn.tsetmc.com") { "میزبان TSETMC معتبر نیست." }
-        val connection = url.openConnection() as HttpURLConnection
-        connection.requestMethod = "GET"
-        connection.instanceFollowRedirects = false
-        connection.connectTimeout = 7000
-        connection.readTimeout = 9000
-        headers.forEach { (key, value) -> connection.setRequestProperty(key, value) }
-        try {
-            if (connection.responseCode != 200) throw IllegalStateException("TSETMC HTTP " + connection.responseCode)
-            val bytes = connection.inputStream.use { input ->
-                val output = java.io.ByteArrayOutputStream()
-                val buffer = ByteArray(8192)
-                var total = 0
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    total += count
-                    if (total > 512_000) throw IllegalStateException("پاسخ TSETMC بیش از حد بزرگ است.")
-                    output.write(buffer, 0, count)
-                }
-                output.toByteArray()
+        var lastFailure: Exception? = null
+        for (base in apiBases) {
+            val url = URL(base + path)
+            require(url.protocol == "https" && url.host in allowedHosts) {
+                "میزبان TSETMC معتبر نیست."
             }
-            return JSONObject(String(bytes, Charsets.UTF_8))
-        } finally {
-            connection.disconnect()
+            val connection = url.openConnection() as HttpURLConnection
+            connection.requestMethod = "GET"
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 5000
+            connection.readTimeout = 7000
+            headers.forEach { (key, value) -> connection.setRequestProperty(key, value) }
+            try {
+                if (connection.responseCode != 200)
+                    throw IllegalStateException("TSETMC HTTP " + connection.responseCode)
+                val bytes = connection.inputStream.use { input ->
+                    val output = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > 512_000) throw IllegalStateException("پاسخ TSETMC بیش از حد بزرگ است.")
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray()
+                }
+                return JSONObject(String(bytes, Charsets.UTF_8))
+            } catch (failure: Exception) {
+                lastFailure = failure
+            } finally {
+                connection.disconnect()
+            }
         }
+        throw IllegalStateException("همه مسیرهای مجاز CDN برای دریافت TSETMC ناموفق بودند.", lastFailure)
     }
 
     val searchPath = "/Instrument/GetInstrumentSearch/%D8%B9%DB%8C%D8%A7%D8%B1"
