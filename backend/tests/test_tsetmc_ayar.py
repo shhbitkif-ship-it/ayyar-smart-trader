@@ -88,3 +88,64 @@ def test_quote_rejects_naive_retrieval_timestamp():
     result = normalize_ayar_quote(SEARCH, _quote(), datetime(2026, 12, 2, 8, 0))
     assert result["status"] == "UNAVAILABLE"
     assert result["reason"] == "RETRIEVAL_TIMESTAMP_MUST_BE_TIMEZONE_AWARE"
+
+
+def test_cdn_failover_uses_required_headers_and_validates_quote(monkeypatch):
+    import asyncio
+    import httpx
+    from zoneinfo import ZoneInfo
+    import app.tsetmc_ayar as adapter
+
+    now = datetime.now(timezone.utc)
+    tehran = now.astimezone(ZoneInfo("Asia/Tehran"))
+    search_payload = {"instrumentSearch": [{
+        "insCode": "34144395039913458",
+        "lVal18AFC": "عیار",
+        "lVal30": "صندوق طلای عیار مفید",
+    }]}
+    quote_payload = {"closingPriceInfo": {
+        "insCode": "34144395039913458",
+        "pDrCotVal": 700000,
+        "pClosing": 699000,
+        "finalLastDate": int(tehran.strftime("%Y%m%d")),
+        "lastHEven": int(tehran.strftime("%H%M%S")),
+        "instrumentState": {"cEtavalTitle": "مجاز"},
+    }}
+
+    class Response:
+        def __init__(self, payload):
+            self.payload = payload
+        def raise_for_status(self):
+            return None
+        def json(self):
+            return self.payload
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            self.calls = []
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return None
+        async def get(self, url, headers):
+            self.calls.append((url, headers))
+            if "cdn.tsetmc.com" in url and "cdn4." not in url:
+                raise httpx.ConnectError("primary CDN unreachable", request=httpx.Request("GET", url))
+            if "GetInstrumentSearch" in url:
+                return Response(search_payload)
+            return Response(quote_payload)
+
+    fake = FakeClient()
+    monkeypatch.setattr(adapter.httpx, "AsyncClient", lambda **kwargs: fake)
+    result = asyncio.run(adapter.fetch_ayar_shadow_quote())
+
+    assert result["source_host"] == "cdn4.tsetmc.com"
+    assert result["status"] == "LIVE"
+    assert result["price"] == 70000
+    assert result["signal_eligible"] is False
+    assert result["execution_enabled"] is False
+    assert len(fake.calls) == 3
+    for _, headers in fake.calls:
+        assert headers["User-Agent"]
+        assert headers["Referer"] == "https://www.tsetmc.com/"
+        assert headers["Origin"] == "https://www.tsetmc.com"
