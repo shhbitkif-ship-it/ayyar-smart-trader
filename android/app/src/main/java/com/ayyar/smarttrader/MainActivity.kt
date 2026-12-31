@@ -1032,33 +1032,25 @@ private fun fetchAyarQuoteDirectFromPhone(): AyarQuoteUi {
     if (body.optString("insCode") != instrumentCode)
         throw IllegalStateException("قیمت دریافتی متعلق به نماد دیگری است.")
 
-    val lastRial = body.optDouble("pDrCotVal", Double.NaN)
-    val dateValue = body.optLong("finalLastDate", body.optLong("dEven", 0L))
-    val timeValue = body.optLong("lastHEven", body.optLong("hEven", -1L))
-    if (!lastRial.isFinite() || lastRial <= 0 || dateValue <= 0 || timeValue < 0)
-        throw IllegalStateException("قیمت یا زمان آخرین معامله نامعتبر است.")
-    val dateText = dateValue.toString().padStart(8, '0')
-    val timeText = timeValue.toString().padStart(6, '0')
-    val exchangeLocal = java.time.LocalDateTime.parse(
-        dateText + timeText,
-        java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHHmmss", Locale.US)
-    )
-    val exchangeInstant = exchangeLocal.atZone(ZoneId.of("Asia/Tehran")).toInstant()
-    val ageSeconds = java.time.Duration.between(exchangeInstant, java.time.Instant.now()).seconds
     val state = body.optJSONObject("instrumentState")?.optString("cEtavalTitle", "") ?: ""
-    val stateAllowed = state.contains("مجاز") &&
-        !listOf("ممنوع", "متوقف", "تعلیق").any { state.contains(it) }
-    val fresh = ageSeconds in -30..180
-    val live = fresh && stateAllowed
+    val validation = AyarQuoteValidation.evaluate(
+        instrumentCode = instrumentCode,
+        quoteInstrumentCode = body.optString("insCode"),
+        lastPriceRial = body.optDouble("pDrCotVal", Double.NaN),
+        dateValue = body.optLong("finalLastDate", body.optLong("dEven", 0L)),
+        timeValue = body.optLong("lastHEven", body.optLong("hEven", -1L)),
+        instrumentState = state,
+        now = java.time.Instant.now()
+    )
     return AyarQuoteUi(
         instrument.optString("lVal30", "صندوق طلای عیار"),
-        if (live) String.format(Locale.US, "%,.2f", lastRial / 10.0) else "—",
+        validation.priceToman?.let { String.format(Locale.US, "%,.2f", it) } ?: "—",
         "تومان/واحد",
         "TSETMC مستقیم از گوشی",
-        if (live) "LIVE" else if (!fresh) "STALE" else "MARKET_STATE_UNKNOWN",
-        exchangeInstant.toString(),
-        "دریافت مستقیم فقط‌خواندنی از گوشی؛ داده تا تأیید مستقل به موتور سیگنال متصل نیست. وضعیت نماد: " +
-            if (state.isBlank()) "نامشخص" else state
+        validation.status,
+        validation.exchangeTimestamp ?: "—",
+        "دریافت مستقیم فقط‌خواندنی از گوشی؛ داده تا تأیید مستقل به موتور سیگنال متصل نیست. " +
+            validation.reason + " وضعیت نماد: " + if (state.isBlank()) "نامشخص" else state
     )
 }
 
