@@ -244,9 +244,12 @@ def _reconcile_unique_transaction_numbers(daily_row, trades):
             continue
         number = row.get("nTran")
         if type(number) is int and number >= 0:
-            key = ("int", number)
+            key = int(number)
         elif isinstance(number, str) and number.isdigit():
-            key = ("string", number)
+            # TSETMC may serialize the same transaction number as an integer
+            # in one row and a digit string in another. Canonicalize both so
+            # representation changes cannot evade duplicate detection.
+            key = int(number)
         else:
             invalid_id_rows += 1
             continue
@@ -413,6 +416,79 @@ def aggregate_trade_candles(rows, date_yyyymmdd, interval_minutes):
 
 
 
+
+def assess_candle_grid_completeness(candles, expected_bucket_timestamps):
+    """Compare observed candle timestamps with an externally verified session grid.
+
+    The caller must supply the authoritative expected grid; this function does
+    not guess market hours, create empty candles, or make data signal-eligible.
+    """
+    if not isinstance(candles, list) or not isinstance(expected_bucket_timestamps, list):
+        return {"status": "UNAVAILABLE", "reason": "INVALID_INPUT"}
+    if not expected_bucket_timestamps:
+        return {"status": "UNAVAILABLE", "reason": "EXPECTED_GRID_EMPTY"}
+
+    def parse_aware(value):
+        if not isinstance(value, str):
+            return None
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return parsed if parsed.tzinfo is not None and parsed.utcoffset() is not None else None
+
+    expected = []
+    for value in expected_bucket_timestamps:
+        parsed = parse_aware(value)
+        if parsed is None:
+            return {"status": "UNAVAILABLE", "reason": "EXPECTED_TIMESTAMP_INVALID_OR_NAIVE"}
+        expected.append(parsed.astimezone(timezone.utc))
+
+    observed = []
+    for candle in candles:
+        if not isinstance(candle, dict):
+            return {"status": "UNAVAILABLE", "reason": "CANDLE_ROW_INVALID"}
+        parsed = parse_aware(candle.get("timestamp"))
+        if parsed is None:
+            return {"status": "UNAVAILABLE", "reason": "CANDLE_TIMESTAMP_INVALID_OR_NAIVE"}
+        observed.append(parsed.astimezone(timezone.utc))
+
+    expected_counts = defaultdict(int)
+    observed_counts = defaultdict(int)
+    for stamp in expected:
+        expected_counts[stamp] += 1
+    for stamp in observed:
+        observed_counts[stamp] += 1
+
+    duplicate_expected = sum(count - 1 for count in expected_counts.values() if count > 1)
+    duplicate_observed = sum(count - 1 for count in observed_counts.values() if count > 1)
+    expected_set = set(expected_counts)
+    observed_set = set(observed_counts)
+    missing = sorted(expected_set - observed_set)
+    unexpected = sorted(observed_set - expected_set)
+    matched_unique = len(expected_set & observed_set)
+    status = (
+        "MATCH"
+        if not duplicate_expected and not duplicate_observed and not missing and not unexpected
+        else "MISMATCH"
+    )
+    return {
+        "status": status,
+        "expected_bucket_count": len(expected),
+        "observed_candle_count": len(observed),
+        "matched_unique_bucket_count": matched_unique,
+        "missing_bucket_count": len(missing),
+        "unexpected_bucket_count": len(unexpected),
+        "duplicate_expected_bucket_count": duplicate_expected,
+        "duplicate_observed_candle_count": duplicate_observed,
+        "missing_bucket_timestamps": [stamp.isoformat() for stamp in missing],
+        "unexpected_candle_timestamps": [stamp.isoformat() for stamp in unexpected],
+        "authoritative_grid_required": True,
+        "signal_eligible": False,
+        "execution_enabled": False,
+    }
+
+
 def _network_error_diagnostic(error):
     """Return sanitized transport diagnostics without exposing URLs or response data."""
     reason = error.reason if isinstance(error, urllib.error.URLError) else error
@@ -439,8 +515,13 @@ def _network_error_diagnostic(error):
     return diagnostic
 
 
-def _get_json(path, timeout=8):
-    request = urllib.request.Request(BASE + path, headers=HEADERS)
+def _get_json(path, timeout=8, base_url=BASE):
+    """Fetch JSON only from the verified primary TSETMC API host."""
+    if base_url != BASE:
+        raise ValueError("only the primary TSETMC API host is currently verified")
+    if not isinstance(path, str) or path.startswith("/") or "://" in path or ".." in path:
+        raise ValueError("invalid TSETMC API path")
+    request = urllib.request.Request(base_url + path, headers=HEADERS)
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             content_type = response.headers.get("Content-Type", "")
@@ -558,8 +639,18 @@ def _reconcile_daily_volume(daily_row, trades):
         if daily_trade_count is not None and not unknown_cancellation_count
         else None
     )
+    # A reconciliation is complete only when both independent daily
+    # aggregate dimensions agree. A matching volume must never mask a
+    # transaction-count mismatch (or vice versa).
+    if volume_match is False or trade_count_match is False:
+        reconciliation_status = "MISMATCH"
+    elif volume_match is True and trade_count_match is True:
+        reconciliation_status = "MATCH"
+    else:
+        reconciliation_status = "UNAVAILABLE"
+
     return {
-        "status": "MATCH" if volume_match is True else "MISMATCH" if volume_match is False else "UNAVAILABLE",
+        "status": reconciliation_status,
         "daily_volume_field": "qTotTran5J",
         "daily_volume": daily_volume,
         "executed_trade_quantity_sum": trade_volume_sum,

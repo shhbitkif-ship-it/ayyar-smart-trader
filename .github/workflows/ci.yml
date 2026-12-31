@@ -321,3 +321,245 @@ jobs:
               "execution_enabled": policy["execution_enabled"]
           }, ensure_ascii=False))
           PY
+
+  docker-image-smoke:
+    name: Build and smoke-test Railway Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Build API image from repository root
+        run: docker build --pull -f Dockerfile -t ayyar-smart-trader-api:ci .
+      - name: Start API container
+        run: |
+          docker run -d --name ayyar-api-ci \
+            -p 8000:8000 \
+            -e AYAR_HISTORY_DB_PATH=/tmp/ayar_history.sqlite3 \
+            ayyar-smart-trader-api:ci
+      - name: Verify API health endpoint
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8000/health; then
+              echo
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs ayyar-api-ci
+          exit 1
+      - name: Stop API container
+        if: always()
+        run: docker rm -f ayyar-api-ci || true
+
+
+  tsetmc-transport-diagnostic:
+    name: Diagnose TSETMC HTTPS transport
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check DNS, TCP, TLS and bounded HTTP response
+        run: |
+          python - <<'PY'
+          import json
+          import socket
+          import ssl
+          import time
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+
+          host = "cdn.tsetmc.com"
+          port = 443
+          path = "/api/Instrument/GetInstrumentSearch/" + urllib.parse.quote("عیار")
+          url = "https://" + host + path
+          result = {"host": host, "signal_eligible": False, "execution_enabled": False}
+          started = time.monotonic()
+
+          try:
+              addresses = sorted({item[4][0] for item in socket.getaddrinfo(
+                  host, port, type=socket.SOCK_STREAM
+              )})
+              result["dns"] = {"status": "OK", "addresses": addresses}
+          except Exception as exc:
+              result["dns"] = {"status": "FAILED", "error_type": type(exc).__name__}
+              print("TSETMC_TRANSPORT", json.dumps(result, ensure_ascii=False))
+              raise SystemExit(0)
+
+          tcp = []
+          for address in addresses:
+              family = socket.AF_INET6 if ":" in address else socket.AF_INET
+              try:
+                  with socket.socket(family, socket.SOCK_STREAM) as sock:
+                      sock.settimeout(4)
+                      sock.connect((address, port))
+                  tcp.append({"address": address, "status": "OK"})
+              except Exception as exc:
+                  tcp.append({"address": address, "status": "FAILED",
+                              "error_type": type(exc).__name__})
+          result["tcp"] = tcp
+          if not any(item["status"] == "OK" for item in tcp):
+              result["tls"] = {"status": "NOT_TESTED"}
+              result["http"] = {"status": "NOT_TESTED"}
+              result["elapsed_ms"] = round((time.monotonic() - started) * 1000)
+              print("TSETMC_TRANSPORT", json.dumps(result, ensure_ascii=False))
+              raise SystemExit(0)
+
+          try:
+              context = ssl.create_default_context()
+              with socket.create_connection((host, port), timeout=6) as raw:
+                  with context.wrap_socket(raw, server_hostname=host) as secure:
+                      result["tls"] = {"status": "OK", "version": secure.version(),
+                                       "certificate_verified": True}
+          except Exception as exc:
+              result["tls"] = {"status": "FAILED", "error_type": type(exc).__name__}
+              result["http"] = {"status": "NOT_TESTED"}
+              result["elapsed_ms"] = round((time.monotonic() - started) * 1000)
+              print("TSETMC_TRANSPORT", json.dumps(result, ensure_ascii=False))
+              raise SystemExit(0)
+
+          request = urllib.request.Request(url, headers={
+              "User-Agent": "Mozilla/5.0 (compatible; AYAR-read-only-diagnostic/1.0)",
+              "Accept": "application/json,text/plain,*/*",
+              "Referer": "https://www.tsetmc.com/"
+          })
+          try:
+              with urllib.request.urlopen(request, timeout=8) as response:
+                  body = response.read(65536)
+                  try:
+                      payload = json.loads(body.decode("utf-8"))
+                      valid_json = isinstance(payload, dict) and isinstance(
+                          payload.get("instrumentSearch"), list
+                      )
+                  except Exception:
+                      valid_json = False
+                  result["http"] = {"status": "OK", "status_code": response.status,
+                                    "content_type": response.headers.get("Content-Type"),
+                                    "bytes_sampled": len(body),
+                                    "instrument_search_schema": valid_json}
+          except urllib.error.HTTPError as exc:
+              result["http"] = {"status": "HTTP_ERROR", "status_code": exc.code}
+          except Exception as exc:
+              result["http"] = {"status": "FAILED", "error_type": type(exc).__name__}
+
+          result["elapsed_ms"] = round((time.monotonic() - started) * 1000)
+          print("TSETMC_TRANSPORT", json.dumps(result, ensure_ascii=False))
+          PY
+
+
+  webgw-ayar-diagnostic:
+    name: Probe TSE WebGW search, AYAR quote and L1 book
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Discover AYAR ISIN then probe live quote and order book
+        run: |
+          python - <<'PY'
+          import json
+          import time
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+
+          base = "https://webgw.tse.ir/InstrumentProvider/api/v1"
+          result = {"host": "webgw.tse.ir", "signal_eligible": False,
+                    "execution_enabled": False, "isin_source": "live WebGW search"}
+          headers = {
+              "User-Agent": "Mozilla/5.0 (compatible; AYAR-read-only-diagnostic/1.0)",
+              "Accept": "application/json,text/plain,*/*",
+              "Referer": "https://www.tse.ir/",
+          }
+          started = time.monotonic()
+
+          def get_json(url):
+              request = urllib.request.Request(url, headers=headers)
+              with urllib.request.urlopen(request, timeout=8) as response:
+                  body = response.read(65536)
+                  return response.status, response.headers.get("Content-Type"), json.loads(
+                      body.decode("utf-8-sig")
+                  ), len(body)
+
+          stage = "INSTRUMENT_SEARCH"
+          try:
+              search_url = base + "/Instrument/InstrumentShortcut/fa?" + urllib.parse.urlencode({
+                  "SimpleSearchText": "عیار", "PageNumber": 1, "PageSize": 20
+              })
+              status, content_type, payload, size = get_json(search_url)
+              items = payload.get("items", []) if isinstance(payload, dict) else []
+              exact = [
+                  item for item in items
+                  if str(item.get("instrument_Name", "")).strip() == "عیار"
+                  or str(item.get("instrument_English", "")).strip().lower() == "ayar"
+              ]
+              result["search"] = {
+                  "status": "OK", "http_status": status, "content_type": content_type,
+                  "bytes_sampled": size, "result_count": len(items),
+                  "exact_match_count": len(exact),
+              }
+              if len(exact) != 1:
+                  result["identity"] = "NOT_UNIQUELY_RESOLVED"
+                  result["quote_and_book"] = "NOT_TESTED"
+              else:
+                  isin = str(exact[0].get("instrumentid", "")).strip()
+                  name = str(exact[0].get("instrument_Name", "")).strip()
+                  result["identity"] = {
+                      "status": "RESOLVED_FROM_WEBGW_SEARCH",
+                      "instrument_name": name,
+                      "isin_present": bool(isin),
+                      "isin_suffix": isin[-4:] if len(isin) >= 4 else None,
+                  }
+                  if not isin:
+                      result["quote_and_book"] = "NOT_TESTED_MISSING_ISIN"
+                  else:
+                      stage = "LIVE_QUOTE_AND_ORDER_BOOK"
+                      live_url = base + "/Instrument/LiveInstrumentByIdQuery/fa?" + urllib.parse.urlencode({
+                          "InstrumentId": isin
+                      })
+                      live_status, live_type, live, live_size = get_json(live_url)
+                      if not isinstance(live, dict):
+                          raise ValueError("Live endpoint returned non-object JSON")
+                      buy = live.get("listOrderBookBuy")
+                      sell = live.get("listOrderBookSell")
+                      result["quote_and_book"] = {
+                          "status": "OK", "http_status": live_status,
+                          "content_type": live_type, "bytes_sampled": live_size,
+                          "response_name": live.get("instrumentName"),
+                          "response_isin_matches_search": str(live.get("instrumentId", "")) == isin,
+                          "last_price_present": live.get("lastPrice") is not None,
+                          "order_book_buy_levels": len(buy) if isinstance(buy, list) else None,
+                          "order_book_sell_levels": len(sell) if isinstance(sell, list) else None,
+                      }
+          except urllib.error.HTTPError as exc:
+              result["failure"] = {
+                  "status": "HTTP_ERROR", "stage": stage, "http_status": exc.code
+              }
+          except urllib.error.URLError as exc:
+              reason = getattr(exc, "reason", None)
+              result["failure"] = {
+                  "status": "NETWORK_ERROR",
+                  "stage": stage,
+                  "error_type": type(exc).__name__,
+                  "reason_type": type(reason).__name__ if reason is not None else None,
+              }
+          except Exception as exc:
+              result["failure"] = {
+                  "status": "FAILED", "stage": stage, "error_type": type(exc).__name__
+              }
+
+          result["elapsed_ms"] = round((time.monotonic() - started) * 1000)
+          print("TSE_WEBGW_DIAGNOSTIC", json.dumps(result, ensure_ascii=False))
+          PY
+
+
+  tsetmc-official-rest-discovery:
+    name: Probe official TSETMC REST documentation
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Probe official docs host and discover OpenAPI schema
+        run: python scripts/probe_tsetmc_official_rest_docs.py

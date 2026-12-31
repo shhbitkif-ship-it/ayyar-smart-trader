@@ -1,0 +1,36 @@
+name: TSETMC official REST documentation discovery
+
+on:
+  pull_request:
+    paths:
+      - "scripts/probe_tsetmc_official_rest_docs.py"
+      - ".github/workflows/tsetmc-official-rest-discovery.yml"
+  push:
+    branches:
+      - feat/ayar-signal-engine-spec
+    paths:
+      - "scripts/probe_tsetmc_official_rest_docs.py"
+      - ".github/workflows/tsetmc-official-rest-discovery.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tsetmc-official-rest-discovery-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  discover:
+    name: Probe official docs host and OpenAPI schema
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Probe official documentation without credentials
+        run: python scripts/probe_tsetmc_official_rest_docs.py

@@ -929,6 +929,20 @@ private fun fetchPaperMonitorStatus():PaperMonitorStatusUi{
 }
 
 private fun fetchAyarQuote(): AyarQuoteUi {
+    // Prefer the server snapshot; if its network route to TSETMC is blocked,
+    // retry directly from this Android device (which may have a different route).
+    val serverResult = runCatching { fetchAyarQuoteFromServer() }.getOrNull()
+    if (serverResult?.status == "LIVE" && serverResult.price != "—") return serverResult
+    val phoneResult = runCatching { fetchAyarQuoteDirectFromPhone() }.getOrNull()
+    if (phoneResult != null) return phoneResult
+    return serverResult ?: AyarQuoteUi(
+        "صندوق طلای عیار", "—", "تومان/واحد", "TSETMC",
+        "UNAVAILABLE", "—",
+        "دریافت اطلاعات از سرور و اتصال مستقیم گوشی به TSETMC ناموفق بود."
+    )
+}
+
+private fun fetchAyarQuoteFromServer(): AyarQuoteUi {
     val connection = URL(BuildConfig.API_BASE_URL + "/v1/market/ayar").openConnection() as HttpURLConnection
     connection.requestMethod = "GET"
     connection.connectTimeout = 8000
@@ -936,21 +950,130 @@ private fun fetchAyarQuote(): AyarQuoteUi {
     try {
         if (connection.responseCode !in 200..299) throw IllegalStateException("AYAR HTTP " + connection.responseCode)
         val root = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+        val status = root.optString("status", "UNAVAILABLE")
         val rawPrice = if (root.isNull("price")) null else root.optDouble("price")
-        val price = if (rawPrice != null && rawPrice.isFinite() && rawPrice > 0)
+        // A server response may retain a historical/reference value while its
+        // status is STALE, PARTIAL or UNAVAILABLE. Never render it as a quote.
+        val price = if (status == "LIVE" && rawPrice != null && rawPrice.isFinite() && rawPrice > 0)
             String.format(Locale.US, "%,.2f", rawPrice) else "—"
         return AyarQuoteUi(
             root.optString("name", "صندوق طلای عیار"),
             price,
             root.optString("unit", "تومان/واحد"),
             root.optString("source", "TSETMC"),
-            root.optString("status", "UNAVAILABLE"),
+            status,
             root.optString("timestamp", "—"),
             root.optString("notice", "")
         )
     } finally {
         connection.disconnect()
     }
+}
+
+private fun fetchAyarQuoteDirectFromPhone(): AyarQuoteUi {
+    // Follow the same read-only CDN failover pattern used by community TSETMC
+    // clients: primary CDN, known numbered nodes, then the root host.
+    val apiBases = listOf(
+        "https://cdn.tsetmc.com/api",
+        "https://cdn4.tsetmc.com/api",
+        "https://cdn8.tsetmc.com/api",
+        "https://tsetmc.com/api"
+    )
+    val allowedHosts = setOf("cdn.tsetmc.com", "cdn4.tsetmc.com", "cdn8.tsetmc.com", "tsetmc.com")
+    val headers = mapOf(
+        "Accept" to "application/json",
+        "User-Agent" to "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36",
+        "Referer" to "https://www.tsetmc.com/",
+        "Origin" to "https://www.tsetmc.com"
+    )
+    fun getJson(path: String): JSONObject {
+        require(path.startsWith("/Instrument/GetInstrumentSearch/") ||
+            path.matches(Regex("/ClosingPrice/GetClosingPriceInfo/[0-9]{17}"))) {
+            "مسیر TSETMC در فهرست مجاز نیست."
+        }
+        var lastFailure: Exception? = null
+        for (base in apiBases) {
+            val url = URL(base + path)
+            require(url.protocol == "https" && url.host in allowedHosts) {
+                "میزبان TSETMC معتبر نیست."
+            }
+            val connection = url.openConnection() as HttpURLConnection
+            connection.requestMethod = "GET"
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 5000
+            connection.readTimeout = 7000
+            headers.forEach { (key, value) -> connection.setRequestProperty(key, value) }
+            try {
+                if (connection.responseCode != 200)
+                    throw IllegalStateException("TSETMC HTTP " + connection.responseCode)
+                val bytes = connection.inputStream.use { input ->
+                    val output = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > 512_000) throw IllegalStateException("پاسخ TSETMC بیش از حد بزرگ است.")
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray()
+                }
+                return JSONObject(String(bytes, Charsets.UTF_8))
+            } catch (failure: Exception) {
+                lastFailure = failure
+            } finally {
+                connection.disconnect()
+            }
+        }
+        throw IllegalStateException("همه مسیرهای مجاز CDN برای دریافت TSETMC ناموفق بودند.", lastFailure)
+    }
+
+    val searchPath = "/Instrument/GetInstrumentSearch/%D8%B9%DB%8C%D8%A7%D8%B1"
+    val search = getJson(searchPath)
+    val rows = search.optJSONArray("instrumentSearch")
+        ?: throw IllegalStateException("فهرست نمادهای TSETMC معتبر نیست.")
+    val matches = mutableListOf<JSONObject>()
+    for (i in 0 until rows.length()) {
+        val row = rows.optJSONObject(i) ?: continue
+        val ticker = row.optString("lVal18AFC")
+        val name = row.optString("lVal30")
+        val code = row.optString("insCode")
+        if (ticker == "عیار" && name.contains("عیار") && name.contains("صندوق") &&
+            code.matches(Regex("[0-9]{17}"))) matches.add(row)
+    }
+    if (matches.size != 1) throw IllegalStateException("هویت نماد عیار یکتا و قابل تأیید نیست.")
+    val instrument = matches.single()
+    val instrumentCode = instrument.getString("insCode")
+    if (instrumentCode != "34144395039913458")
+        throw IllegalStateException("شناسه نماد با شناسه تأییدشده عیار مطابقت ندارد.")
+
+    val quote = getJson("/ClosingPrice/GetClosingPriceInfo/" + instrumentCode)
+    val body = quote.optJSONObject("closingPriceInfo")
+        ?: throw IllegalStateException("ساختار قیمت TSETMC معتبر نیست.")
+    if (body.optString("insCode") != instrumentCode)
+        throw IllegalStateException("قیمت دریافتی متعلق به نماد دیگری است.")
+
+    val state = body.optJSONObject("instrumentState")?.optString("cEtavalTitle", "") ?: ""
+    val validation = AyarQuoteValidation.evaluate(
+        instrumentCode = instrumentCode,
+        quoteInstrumentCode = body.optString("insCode"),
+        lastPriceRial = body.optDouble("pDrCotVal", Double.NaN),
+        dateValue = body.optLong("finalLastDate", body.optLong("dEven", 0L)),
+        timeValue = body.optLong("lastHEven", body.optLong("hEven", -1L)),
+        instrumentState = state,
+        now = java.time.Instant.now()
+    )
+    return AyarQuoteUi(
+        instrument.optString("lVal30", "صندوق طلای عیار"),
+        validation.priceToman?.let { String.format(Locale.US, "%,.2f", it) } ?: "—",
+        "تومان/واحد",
+        "TSETMC مستقیم از گوشی",
+        validation.status,
+        validation.exchangeTimestamp ?: "—",
+        "دریافت مستقیم فقط‌خواندنی از گوشی؛ داده تا تأیید مستقل به موتور سیگنال متصل نیست. " +
+            validation.reason + " وضعیت نماد: " + if (state.isBlank()) "نامشخص" else state
+    )
 }
 
 private fun fetchQuotes():List<QuoteUi>{

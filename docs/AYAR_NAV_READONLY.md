@@ -32,3 +32,19 @@ timestamps are not sufficiently aligned.
 
 This endpoint is unofficial and may change, be delayed, or be unavailable.
 It is diagnostic only and is not connected to the signal engine.
+
+
+## Timestamp provenance and historical limits
+
+Each successful snapshot now carries two separate timestamps:
+
+- `timestamp` / `exchange_timestamp`: the timestamp supplied by TSETMC for the last trade or NAV record.
+- `retrieved_at`: the UTC time at which this backend received the provider response.
+
+The response also identifies the endpoint template and the meaning assigned to
+its provider timestamp. These fields must not be conflated: retrieval time does
+not make an old exchange observation fresh. This adapter currently fetches one
+current ETF payload; no historical NAV endpoint or archived NAV series has been
+verified. The system must not synthesize historical NAV points by repeating a
+current value. A future history store must append actual fetched snapshots and
+preserve both timestamps, raw payload identity, and source metadata.

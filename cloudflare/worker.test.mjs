@@ -5359,3 +5359,104 @@ test("AYAR discovery timeout fails closed with explicit display-only safety meta
     assert.equal(body.price,undefined);
   }finally{globalThis.fetch=originalFetch;}
 });
+
+
+test("AYAR device registration is proxied only to the configured HTTPS backend origin",async()=>{
+  const originalFetch=globalThis.fetch;
+  let captured;
+  globalThis.fetch=async(url,init)=>{
+    captured={url:String(url),init};
+    return new Response(JSON.stringify({device_id:"123e4567-e89b-42d3-a456-426614174000",
+      status:"REGISTERED",signal_eligible:false,execution_enabled:false}),
+      {status:201,headers:{"content-type":"application/json","set-cookie":"must-not-forward"}});
+  };
+  try{
+    const payload={pairing_token:"one-time-token",public_key:"public-key-base64"};
+    const response=await worker.fetch(new Request("https://unit.test/v1/relay/devices/register",{
+      method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)
+    }),{AYAR_BACKEND_ORIGIN:"https://api.example.test"});
+    const body=await response.json();
+    assert.equal(response.status,201);
+    assert.equal(body.status,"REGISTERED");
+    assert.equal(captured.url,"https://api.example.test/v1/relay/devices/register");
+    assert.equal(captured.init.method,"POST");
+    assert.equal(captured.init.redirect,"manual");
+    assert.deepEqual(JSON.parse(new TextDecoder().decode(captured.init.body)),payload);
+    assert.deepEqual(Object.keys(captured.init.headers).sort(),["accept","content-type"]);
+    assert.equal(response.headers.get("set-cookie"),null);
+    assert.equal(response.headers.get("cache-control"),"no-store");
+  }finally{globalThis.fetch=originalFetch;}
+});
+
+test("AYAR device observation proxy accepts only UUID path and forwards exact signed bytes",async()=>{
+  const originalFetch=globalThis.fetch;
+  let captured;
+  globalThis.fetch=async(url,init)=>{
+    captured={url:String(url),init};
+    return new Response(JSON.stringify({accepted:true,signal_eligible:false,execution_enabled:false}),
+      {status:202,headers:{"content-type":"application/json"}});
+  };
+  try{
+    const deviceId="123e4567-e89b-42d3-a456-426614174000";
+    const raw=JSON.stringify({device_id:deviceId,signature:"detached-signature",payload:{price:123}});
+    const response=await worker.fetch(new Request(
+      "https://unit.test/v1/relay/devices/"+deviceId+"/observations",{
+        method:"POST",headers:{"content-type":"application/json"},body:raw
+      }),{AYAR_BACKEND_ORIGIN:"https://api.example.test/"});
+    const body=await response.json();
+    assert.equal(response.status,202);
+    assert.equal(body.accepted,true);
+    assert.equal(captured.url,"https://api.example.test/v1/relay/devices/"+deviceId+"/observations");
+    assert.equal(new TextDecoder().decode(captured.init.body),raw);
+  }finally{globalThis.fetch=originalFetch;}
+});
+
+test("AYAR relay proxy fails closed on unconfigured or non-HTTPS backend origins",async()=>{
+  const originalFetch=globalThis.fetch;
+  let calls=0;
+  globalThis.fetch=async()=>{calls++;return new Response("unexpected",{status:200});};
+  try{
+    const request=()=>new Request("https://unit.test/v1/relay/devices/register",{
+      method:"POST",headers:{"content-type":"application/json"},body:"{}"
+    });
+    const missing=await worker.fetch(request(),{});
+    assert.equal(missing.status,503);
+    const insecure=await worker.fetch(request(),{AYAR_BACKEND_ORIGIN:"http://api.example.test"});
+    assert.equal(insecure.status,503);
+    const path=await worker.fetch(request(),{AYAR_BACKEND_ORIGIN:"https://api.example.test/untrusted"});
+    assert.equal(path.status,503);
+    assert.equal(calls,0);
+  }finally{globalThis.fetch=originalFetch;}
+});
+
+test("AYAR relay proxy refuses redirects and does not expose arbitrary revoke routes",async()=>{
+  const originalFetch=globalThis.fetch;
+  let calls=0;
+  globalThis.fetch=async()=>{calls++;return new Response(null,{status:307,headers:{location:"https://evil.example/"}});};
+  try{
+    const register=await worker.fetch(new Request("https://unit.test/v1/relay/devices/register",{
+      method:"POST",headers:{"content-type":"application/json"},body:"{}"
+    }),{AYAR_BACKEND_ORIGIN:"https://api.example.test"});
+    assert.equal(register.status,502);
+    const revoke=await worker.fetch(new Request(
+      "https://unit.test/v1/relay/devices/123e4567-e89b-42d3-a456-426614174000/revoke",{
+        method:"POST",headers:{"content-type":"application/json"},body:"{}"
+      }),{AYAR_BACKEND_ORIGIN:"https://api.example.test"});
+    assert.equal(revoke.status,404);
+    assert.equal(calls,1);
+  }finally{globalThis.fetch=originalFetch;}
+});
+
+test("AYAR relay proxy enforces route methods, query rejection and body limits",async()=>{
+  const origin="https://unit.test/v1/relay/devices/register";
+  const get=await worker.fetch(new Request(origin));
+  assert.equal(get.status,405);
+  const query=await worker.fetch(new Request(origin+"?next=https://evil.example",{
+    method:"POST",headers:{"content-type":"application/json"},body:"{}"
+  }),{AYAR_BACKEND_ORIGIN:"https://api.example.test"});
+  assert.equal(query.status,400);
+  const large=await worker.fetch(new Request(origin,{
+    method:"POST",headers:{"content-type":"application/json"},body:"x".repeat(8193)
+  }),{AYAR_BACKEND_ORIGIN:"https://api.example.test"});
+  assert.equal(large.status,413);
+});

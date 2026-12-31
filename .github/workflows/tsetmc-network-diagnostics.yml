@@ -2,6 +2,11 @@ name: TSETMC network path diagnostics
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/tsetmc-network-diagnostics.yml"
+      - "backend/app/tsetmc_ayar.py"
+      - "scripts/probe_tsetmc_cdn_failover.py"
 
 permissions:
   contents: read
@@ -22,7 +27,7 @@ jobs:
           import urllib.parse
           import urllib.request
 
-          HOSTS = ["cdn.tsetmc.com", "www.tsetmc.com", "tsetmc.com"]
+          HOSTS = ["cdn.tsetmc.com", "cdn4.tsetmc.com", "cdn8.tsetmc.com", "tsetmc.com", "www.tsetmc.com"]
           API_URL = (
               "https://cdn.tsetmc.com/api/Instrument/GetInstrumentSearch/"
               + urllib.parse.quote("عیار", safe="")
@@ -107,12 +112,12 @@ jobs:
 
           results = {}
           for host in HOSTS:
+              api_url = "https://" + host + "/api/Instrument/GetInstrumentSearch/" + urllib.parse.quote("عیار", safe="")
               results[host] = {
                   "dns": dns_probe(host),
                   "https": http_probe("https://" + host + "/", parse_json=False),
+                  "ayar_instrument_search": http_probe(api_url, parse_json=True),
               }
-
-          results["tsetmc_ayar_instrument_search"] = http_probe(API_URL, parse_json=True)
           print(json.dumps({
               "probe": "github_runner_only_read_only",
               "results": results,
