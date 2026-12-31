@@ -191,9 +191,12 @@ async def fetch_ayar_shadow_quote() -> dict:
                     search_payload = search_response.json()
                     instrument = _find_ayar_instrument(search_payload)
                     if instrument is None:
-                        # A valid JSON response without one exact match is an
-                        # identity failure, not a reason to guess another symbol.
-                        return normalize_ayar_quote(search_payload, {})
+                        # A CDN node may return an incomplete or differently
+                        # populated search index. Never guess an instrument;
+                        # continue to the next allow-listed node and fail closed
+                        # only after every candidate has been checked.
+                        last_error = "AYAR_INSTRUMENT_IDENTITY_MISSING_OR_AMBIGUOUS"
+                        continue
                     quote_response = await client.get(
                         f"{api_base}/ClosingPrice/GetClosingPriceInfo/{instrument['insCode']}",
                         headers=headers,
