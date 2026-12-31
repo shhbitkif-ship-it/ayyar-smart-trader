@@ -12,7 +12,14 @@ from urllib.parse import quote
 
 import httpx
 
-API_BASE = "https://cdn.tsetmc.com/api"
+# TSETMC clients commonly use the primary CDN plus its documented numbered
+# CDN nodes. Keep this list explicit: no arbitrary redirects or user-supplied hosts.
+API_BASES = (
+    "https://cdn.tsetmc.com/api",
+    "https://cdn4.tsetmc.com/api",
+    "https://cdn8.tsetmc.com/api",
+    "https://tsetmc.com/api",
+)
 SYMBOL = "عیار"
 EXPECTED_NAME_PART = "عیار"
 MAX_AGE_SECONDS = 180
@@ -156,32 +163,58 @@ def normalize_ayar_quote(search_payload: dict, quote_payload: dict,
 
 
 async def fetch_ayar_shadow_quote() -> dict:
-    """Resolve Ayar by exact ticker/name and fetch one read-only TSETMC snapshot."""
-    headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
-    timeout = httpx.Timeout(8.0, connect=4.0)
+    """Fetch AYAR through a bounded, read-only TSETMC CDN failover sequence.
+
+    Each candidate is tried with the same JSON API contract and browser-like
+    request headers. A valid identity must be resolved before requesting its
+    quote. No stale response is promoted to LIVE and no data enters signals.
+    """
+    headers = {
+        "Accept": "application/json",
+        "User-Agent": USER_AGENT,
+        "Referer": "https://www.tsetmc.com/",
+        "Origin": "https://www.tsetmc.com",
+    }
+    timeout = httpx.Timeout(5.0, connect=3.0)
+    last_error = "TSETMC_PROVIDER_UNREACHABLE_OR_INVALID_RESPONSE"
     try:
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
-            search_response = await client.get(
-                f"{API_BASE}/Instrument/GetInstrumentSearch/{quote(SYMBOL, safe='')}",
-                headers=headers,
-            )
-            search_response.raise_for_status()
-            search_payload = search_response.json()
-            instrument = _find_ayar_instrument(search_payload)
-            if instrument is None:
-                return normalize_ayar_quote(search_payload, {})
-            quote_response = await client.get(
-                f"{API_BASE}/ClosingPrice/GetClosingPriceInfo/{instrument['insCode']}",
-                headers=headers,
-            )
-            quote_response.raise_for_status()
-            retrieved_at = datetime.now(timezone.utc)
-            return normalize_ayar_quote(search_payload, quote_response.json(), retrieved_at)
+            for api_base in API_BASES:
+                try:
+                    search_response = await client.get(
+                        f"{api_base}/Instrument/GetInstrumentSearch/{quote(SYMBOL, safe='')}",
+                        headers=headers,
+                    )
+                    search_response.raise_for_status()
+                    search_payload = search_response.json()
+                    instrument = _find_ayar_instrument(search_payload)
+                    if instrument is None:
+                        # A valid JSON response without one exact match is an
+                        # identity failure, not a reason to guess another symbol.
+                        return normalize_ayar_quote(search_payload, {})
+                    quote_response = await client.get(
+                        f"{api_base}/ClosingPrice/GetClosingPriceInfo/{instrument['insCode']}",
+                        headers=headers,
+                    )
+                    quote_response.raise_for_status()
+                    retrieved_at = datetime.now(timezone.utc)
+                    result = normalize_ayar_quote(
+                        search_payload, quote_response.json(), retrieved_at
+                    )
+                    result["source_host"] = api_base.split("/")[2]
+                    return result
+                except (httpx.HTTPError, ValueError, TypeError, KeyError):
+                    # Try the next explicitly allow-listed TSETMC host only.
+                    last_error = "TSETMC_CDN_FAILOVER_EXHAUSTED_OR_INVALID_RESPONSE"
+                    continue
     except (httpx.HTTPError, ValueError, TypeError):
-        return {
-            "symbol": "AYAR", "name": "صندوق طلای عیار مفید",
-            "status": "UNAVAILABLE", "price": None, "unit": "تومان/واحد",
-            "source": "TSETMC", "timestamp": None,
-            "reason": "TSETMC_PROVIDER_UNREACHABLE_OR_INVALID_RESPONSE",
-            "signal_eligible": False, "execution_enabled": False,
-        }
+        pass
+
+    return {
+        "symbol": "AYAR", "name": "صندوق طلای عیار مفید",
+        "status": "UNAVAILABLE", "price": None, "unit": "تومان/واحد",
+        "source": "TSETMC", "timestamp": None,
+        "reason": last_error,
+        "attempted_hosts": [base.split("/")[2] for base in API_BASES],
+        "signal_eligible": False, "execution_enabled": False,
+    }
