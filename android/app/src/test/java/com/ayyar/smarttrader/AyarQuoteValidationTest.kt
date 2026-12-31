@@ -72,7 +72,7 @@ class AyarQuoteValidationTest {
     }
 
     @Test fun acceptsFreshQuoteAtAgeBoundaryAndRejectsBeyondIt() {
-        assertEquals("LIVE", evaluate(time = 185900L).status)
-        assertEquals("STALE", evaluate(time = 185859L).status)
+        assertEquals("LIVE", evaluate(time = 185800L).status)
+        assertEquals("STALE", evaluate(time = 185759L).status)
     }
 }
